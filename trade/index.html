@@ -13,7 +13,7 @@
   --text:#1B1F24; --muted:#5A636E; --faint:#7A838D;
   --go:#16794A; --go-ink:#FFFFFF; --go-soft:#E3F3EA; --go-text:#0F6A3E;
   --stop:#B42318; --stop-ink:#FFFFFF; --stop-soft:#FCE8E6; --stop-text:#A01F15;
-  --warn-soft:#FFF4DB; --warn-text:#7A4A00;
+  --warn-soft:#FFF4DB; --warn-text:#7A4A00; --warn-line:#B7791F;
   --info-soft:#E6EEFB; --info-text:#1F4B99;
   --focus:#2463EB;
   --r:12px; --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -25,7 +25,7 @@
     --text:#E6E8EB; --muted:#A3ABB5; --faint:#8C949E;
     --go:#2E9E66; --go-ink:#07160E; --go-soft:#16301F; --go-text:#7FD3A4;
     --stop:#E5534B; --stop-ink:#1A0605; --stop-soft:#3A1715; --stop-text:#F4A29C;
-    --warn-soft:#352A12; --warn-text:#F2C46B;
+    --warn-soft:#352A12; --warn-text:#F2C46B; --warn-line:#C9952E;
     --info-soft:#18263D; --info-text:#9CBCF5;
     --focus:#7AA7FF;
   }
@@ -39,72 +39,79 @@ button,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 [hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--go-text)} .neg{color:var(--stop-text)}
 
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0 16px}
-h1{font-size:20px;line-height:1.2;margin:0;font-weight:700}
+h1{font-size:20px;line-height:1.2;margin:0;font-weight:700;white-space:nowrap}
 h1 small{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
   color:var(--info-text);background:var(--info-soft);padding:2px 8px;border-radius:999px;vertical-align:3px}
-.agent{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);text-align:right;min-width:0}
-.agent span:last-child{display:grid;line-height:1.3}
-.agent small{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);text-align:right;min-width:0}
+.status span:last-child{display:grid;line-height:1.3}
+.status small{font-size:12px;color:var(--faint);white-space:nowrap}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--faint);flex:none}
 .dot.on{background:var(--go);box-shadow:0 0 0 4px var(--go-soft)}
 .dot.off{background:var(--stop)}
 
 .strip{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;display:grid;
-  grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+  grid-template-columns:repeat(3,1fr);gap:8px}
 .strip div{min-width:0}
 .k{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .v{display:block;font-weight:600;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{display:block;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 
-.banner{border-radius:var(--r);padding:16px;margin-bottom:16px;display:flex;gap:16px;align-items:center;justify-content:space-between}
+.scan{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:8px;padding:8px 8px 8px 16px;
+  font-size:14px;color:var(--muted)}
+.scan p{margin:0;min-width:0}
+.btn.small{min-height:44px;font-size:14px;padding:0 16px;white-space:nowrap}
+
+.banner{border-radius:var(--r);padding:16px;margin-top:16px;display:flex;gap:16px;align-items:center;justify-content:space-between}
 .banner.stop{background:var(--stop-soft);color:var(--stop-text)}
-.banner.warn{background:var(--warn-soft);color:var(--warn-text)}
 .banner p{margin:0;font-size:14px}
 .banner strong{display:block;font-size:16px}
 
 h2{font-size:14px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:32px 0 8px;
   display:flex;justify-content:space-between;align-items:baseline}
-h2 .count{font-variant-numeric:tabular-nums}
 .empty{color:var(--muted);font-size:14px;padding:16px;background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);margin:0}
 
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:16px;
+.card{background:var(--surface);border:2px solid var(--warn-line);border-radius:var(--r);padding:15px;margin-bottom:16px;
   box-shadow:0 1px 2px rgba(16,24,40,.06)}
-.card.pending{border-color:var(--warn-text);border-width:2px;padding:15px}
-.top{display:flex;align-items:center;gap:8px}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dir{font-size:12px;font-weight:700;letter-spacing:.06em;padding:4px 8px;border-radius:6px}
 .dir.BUY{background:var(--go-soft);color:var(--go-text)}
 .dir.SELL{background:var(--stop-soft);color:var(--stop-text)}
 .sym{font-size:20px;font-weight:700;line-height:1.2}
 .alias{font-size:14px;color:var(--muted)}
 .timer{margin-left:auto;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--warn-text)}
+.basis{margin:8px 0 0;font-size:14px;color:var(--muted)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 8px;margin:16px 0 0}
 .grid .v{font-family:var(--mono);font-size:15px}
-.grid .sub{display:block;font-size:12px;color:var(--muted);font-family:var(--mono)}
+.grid .sub{font-family:var(--mono)}
 .why{margin:16px 0 0;padding:12px 16px;background:var(--warn-soft);color:var(--warn-text);border-radius:8px;font-size:14px}
 .why ul{margin:4px 0 0;padding-left:20px}
 .actions{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:16px}
 .btn{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;padding:0 16px}
 .btn.go{background:var(--go);border-color:var(--go);color:var(--go-ink)}
-.btn.go.confirm{background:var(--text);border-color:var(--text);color:var(--bg)}
-.btn.stop{background:var(--stop);border-color:var(--stop);color:var(--stop-ink)}
+.btn.armed{background:var(--text);border-color:var(--text);color:var(--bg)}
 .btn.ghost-stop{color:var(--stop-text);border-color:var(--stop)}
 .btn:disabled{opacity:.55;cursor:wait}
 .btn.wide{width:100%}
 
-.row{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;background:var(--surface);border:1px solid var(--line);
+.row{display:flex;gap:12px;align-items:center;padding:12px 16px;background:var(--surface);border:1px solid var(--line);
   border-radius:var(--r);margin-bottom:8px}
 .row .main{min-width:0;flex:1}
 .row .line1{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row .sym{font-size:16px}
 .row .detail{font-size:14px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
-.row time{font-size:12px;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .right{text-align:right;flex:none}
+.row .pl{font-weight:700;font-variant-numeric:tabular-nums}
+.row time{display:block;font-size:12px;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
 .chip{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunken);color:var(--muted)}
 .chip.executed{background:var(--go-soft);color:var(--go-text)}
 .chip.rejected,.chip.failed,.chip.blocked,.chip.suspended{background:var(--stop-soft);color:var(--stop-text)}
 .chip.pending,.chip.approved,.chip.received{background:var(--warn-soft);color:var(--warn-text)}
 
-details.new{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin-top:16px}
+details.new{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin-top:32px}
 details.new summary{min-height:48px;display:flex;align-items:center;padding:0 16px;font-weight:600;cursor:pointer;list-style:none}
 details.new summary::-webkit-details-marker{display:none}
 details.new summary::before{content:"+";font-size:20px;width:24px;color:var(--muted)}
@@ -130,7 +137,7 @@ input[type=text],input[type=password],input[inputmode]{min-height:48px;border:1p
 .login p{color:var(--muted);margin:0 0 24px}
 .login form{padding:0}
 footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
-@media (max-width:380px){.strip,.grid{grid-template-columns:1fr 1fr}}
+@media (max-width:380px){.grid{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -147,26 +154,30 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
 
 <main class="wrap" id="app" hidden>
   <header>
-    <h1>Trade desk<small>Demo</small></h1>
-    <div class="agent" aria-live="polite"><span class="dot" id="agentDot"></span><span id="agentText">Connecting…</span></div>
+    <h1>Trade desk<small>Paper</small></h1>
+    <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
   </header>
 
-  <div class="strip" aria-label="Account">
-    <div><span class="k">Equity</span><span class="v" id="equity">–</span></div>
-    <div><span class="k">Open risk</span><span class="v" id="openRisk">–</span></div>
-    <div><span class="k">Auto-execute</span><span class="v" id="auto">–</span></div>
+  <div class="strip" aria-label="Paper account">
+    <div><span class="k">Balance</span><span class="v" id="balance">–</span><span class="sub" id="sinceStart"></span></div>
+    <div><span class="k">Equity</span><span class="v" id="equity">–</span><span class="sub" id="floating"></span></div>
+    <div><span class="k">Open risk</span><span class="v" id="openRisk">–</span><span class="sub" id="openCount"></span></div>
+  </div>
+  <div class="scan">
+    <p id="scanText">Signals are scanned every hour.</p>
+    <button class="btn small" id="scanBtn" type="button">Scan now</button>
   </div>
 
   <div class="banner stop" id="killBanner" hidden role="alert">
-    <p><strong>All trading stopped</strong>The PC will not place any order until you resume.</p>
+    <p><strong>All trading stopped</strong>No new signals or fills until you resume. Open stops and targets still apply.</p>
     <button class="btn" id="resumeBtn" type="button">Resume</button>
   </div>
-  <div class="banner warn" id="offlineBanner" hidden>
-    <p><strong>PC agent is offline</strong><span id="offlineText">Approvals wait until it reconnects. Signals older than 30 minutes are rejected.</span></p>
-  </div>
 
-  <h2>Needs your decision <span class="count" id="pendingCount"></span></h2>
+  <h2>Needs your decision <span class="num" id="pendingCount"></span></h2>
   <div id="pending"></div>
+
+  <h2>Open positions <span class="num" id="openPL"></span></h2>
+  <div id="positions"></div>
 
   <details class="new" id="newBox">
     <summary>Enter a signal</summary>
@@ -184,15 +195,18 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
         <label>Take-profit<input name="tp" inputmode="decimal" autocomplete="off"></label>
       </div>
       <p class="msg" id="signalMsg" role="status"></p>
-      <button class="btn go wide" type="submit">Send to the risk check</button>
+      <button class="btn go wide" type="submit">Run the risk check</button>
     </form>
   </details>
 
-  <h2>Recent</h2>
+  <h2>Closed trades</h2>
+  <div id="closed"></div>
+
+  <h2>Signal history</h2>
   <div id="recent"></div>
 
   <button class="btn ghost-stop wide" id="killBtn" type="button" style="margin-top:32px">Stop all trading</button>
-  <footer>Every order is re-checked against the 1–2% rule book on live prices before it is sent.</footer>
+  <footer>Paper account on live prices. Every approval is re-checked against the 1–2% rule book before it fills.</footer>
 </main>
 
 <script>
@@ -200,8 +214,11 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
   const API = '/api/trade';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const fmtNum = (v) => (v === null || v === undefined || v === '' ? '–' : String(v));
-  const money = (v, cur) => (typeof v === 'number' ? v.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + (cur ? ' ' + cur : '') : '–');
+  const show = (v) => (v === null || v === undefined || v === '' ? '–' : String(v));
+  const usd = (v) => (typeof v === 'number' ? v.toLocaleString(undefined, {style:'currency', currency:'USD'}) : '–');
+  const signed = (v) => (typeof v === 'number' ? (v > 0 ? '+' : v < 0 ? '−' : '') + usd(Math.abs(v)) : '–');
+  const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+  const clock = (iso) => new Date(iso).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
   const ago = (iso) => { const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
     return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
 
@@ -212,10 +229,10 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
     return !!k;
   }
   keyFromHash();
-  window.addEventListener('hashchange', () => { if (keyFromHash()) { key = localStorage.getItem('tradeKey'); start(); } });
   let key = localStorage.getItem('tradeKey');
-  let skew = 0, last = null, seenPending = new Set(), timer = null;
-  const confirmArm = {};
+  window.addEventListener('hashchange', () => { if (keyFromHash()) { key = localStorage.getItem('tradeKey'); start(); } });
+  let skew = 0, last = null, seen = null, timer = null;
+  const armed = {};
 
   async function call(op, payload) {
     const res = await fetch(`${API}?op=${op}`, {
@@ -234,110 +251,128 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
     $('app').hidden = true; $('login').hidden = false; $('loginMsg').textContent = msg || '';
     clearTimeout(timer);
   }
-
   $('loginForm').addEventListener('submit', (e) => {
-    e.preventDefault(); key = $('key').value.trim();
-    if (!key) return;
+    e.preventDefault(); key = $('key').value.trim(); if (!key) return;
     localStorage.setItem('tradeKey', key); start();
   });
-
-  function start() {
-    $('login').hidden = true; $('app').hidden = false; refresh();
-  }
+  function start() { $('login').hidden = true; $('app').hidden = false; refresh(); }
 
   async function refresh() {
     clearTimeout(timer);
     try {
       const s = await call('state');
-      skew = Date.parse(s.now) - Date.now();
-      last = s; render(s);
+      skew = Date.parse(s.now) - Date.now(); last = s; render(s);
     } catch (e) {
       if (e.message === 'locked') return;
-      $('agentText').textContent = 'Cannot reach epical.art';
-      $('agentDot').className = 'dot off';
+      $('statusText').innerHTML = 'Offline<small>cannot reach epical.art</small>'; $('dot').className = 'dot off';
     }
-    timer = setTimeout(refresh, document.hidden ? 15000 : 4000);
+    timer = setTimeout(refresh, document.hidden ? 30000 : 8000);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
 
   function render(s) {
-    const a = s.agent;
-    const online = a && (Date.now() + skew - Date.parse(a.seen_at)) < 90000;
-    $('agentDot').className = 'dot ' + (online ? 'on' : 'off');
-    $('agentText').innerHTML = online
-      ? (a.connected ? `PC online<small>${esc(a.server || 'MT5')}</small>` : 'PC online<small>MT5 not connected</small>')
-      : 'PC offline';
-    $('offlineBanner').hidden = !!online;
-    $('offlineText').textContent = a ? `Last seen ${ago(a.seen_at)}. Approvals wait until it reconnects.`
-      : 'Start scripts\\agent.py on the PC. Approvals wait until it connects.';
-    $('equity').textContent = a && typeof a.equity === 'number' ? money(a.equity, a.currency) : '–';
-    $('openRisk').textContent = a && typeof a.open_risk_pct === 'number' ? a.open_risk_pct.toFixed(2) + '%' : '–';
-    $('auto').textContent = a ? (a.auto ? 'On' : 'Off') : '–';
+    const a = s.account;
+    $('dot').className = 'dot ' + (s.kill ? 'off' : 'on');
+    $('statusText').innerHTML = s.kill ? 'Stopped<small>cloud · paper</small>' : 'Running<small>cloud · paper</small>';
+    $('balance').textContent = usd(a.balance);
+    const since = a.balance - a.start_balance;
+    $('sinceStart').innerHTML = `<span class="${tone(since)}">${signed(since)}</span> since start`;
+    $('equity').textContent = usd(a.equity);
+    $('floating').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span> open` : 'no open trades';
+    $('openRisk').textContent = a.equity > 0 ? (a.open_risk / a.equity * 100).toFixed(2) + '%' : '–';
+    $('openCount').textContent = `${usd(a.open_risk)} at stops`;
+
+    const sc = s.lastscan;
+    $('scanText').textContent = sc
+      ? `Last scan ${clock(sc.at)}: ${sc.symbol ? 'proposed ' + sc.symbol : (sc.note || 'nothing proposed')}. Next on the hour.`
+      : 'Signals are scanned every hour, on the hour.';
     $('killBanner').hidden = !s.kill; $('killBtn').hidden = !!s.kill;
 
     const pending = s.items.filter((i) => i.status === 'pending');
-    const rest = s.items.filter((i) => i.status !== 'pending');
+    const history = s.items.filter((i) => i.status !== 'pending');
     $('pendingCount').textContent = pending.length || '';
     document.title = pending.length ? `(${pending.length}) Trade desk` : 'Trade desk';
-    const fresh = pending.filter((i) => !seenPending.has(i.id));
-    if (fresh.length && seenPending.size && navigator.vibrate) navigator.vibrate([120, 60, 120]);
-    pending.forEach((i) => seenPending.add(i.id));
-    if (!seenPending.size) seenPending.add('_');
+    if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    seen = new Set(pending.map((i) => i.id));
 
     $('pending').innerHTML = pending.length ? pending.map(cardHTML).join('')
-      : '<p class="empty">Nothing waiting. New signals that need you will appear here.</p>';
-    $('recent').innerHTML = rest.length ? rest.map(rowHTML).join('')
+      : '<p class="empty">Nothing waiting. The next hourly signal will appear here.</p>';
+    $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
+    $('positions').innerHTML = a.positions.length ? a.positions.map(positionHTML).join('')
+      : '<p class="empty">No open positions.</p>';
+    $('closed').innerHTML = s.closed.length ? s.closed.slice(0, 10).map(closedHTML).join('')
+      : '<p class="empty">No closed trades yet.</p>';
+    $('recent').innerHTML = history.length ? history.slice(0, 15).map(rowHTML).join('')
       : '<p class="empty">No signals yet.</p>';
     tick();
   }
 
-  function rr(sig) {
-    const e = sig.entry ?? null; if (e === null || sig.sl == null || sig.tp == null) return null;
-    const risk = Math.abs(e - sig.sl); return risk ? (Math.abs(sig.tp - e) / risk).toFixed(1) : null;
+  function rr(entry, sl, tp) {
+    if (entry == null || sl == null || tp == null) return null;
+    const risk = Math.abs(entry - sl); return risk ? (Math.abs(tp - entry) / risk).toFixed(1) : null;
   }
+  const isArmed = (k) => armed[k] && armed[k] > Date.now();
 
   function cardHTML(i) {
-    const sig = i.signal || {}, r = rr(Object.assign({}, sig, {entry: sig.entry ?? i.entry_used}));
-    const alias = i.broker_symbol && i.broker_symbol !== sig.symbol ? `<span class="alias">${esc(sig.symbol)}</span>` : '';
-    const reasons = (i.reviews || []).map((x) => `<li>${esc(x)}</li>`).join('');
-    const armed = confirmArm[i.id] && confirmArm[i.id] > Date.now();
-    return `<article class="card pending" aria-label="${esc(sig.direction)} ${esc(i.broker_symbol || sig.symbol)}">
+    const sig = i.signal || {}, r = rr(sig.entry ?? i.entry_used, sig.sl, sig.tp);
+    const name = i.broker_symbol || sig.symbol;
+    const alias = name !== sig.symbol ? `<span class="alias">${esc(sig.symbol)}</span>` : '';
+    const reasons = (i.reviews || []).filter((x) => !/switched off/.test(x)).map((x) => `<li>${esc(x)}</li>`).join('');
+    const go = isArmed('a' + i.id);
+    return `<article class="card" aria-label="${esc(sig.direction)} ${esc(name)}">
       <div class="top"><span class="dir ${esc(sig.direction)}">${esc(sig.direction)}</span>
-        <span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>${alias}
+        <span class="sym">${esc(name)}</span>${alias}
         <span class="timer" data-exp="${esc(i.expires_at || '')}"></span></div>
+      <p class="basis">${i.source === 'strategy' ? 'Hourly scan · ' : 'Entered by you · '}${esc(sig.note || 'manual signal')}</p>
       <div class="grid">
         <div><span class="k">Entry</span><span class="v">${sig.entry == null ? 'Market' : esc(sig.entry)}</span></div>
-        <div><span class="k">Stop-loss</span><span class="v">${esc(fmtNum(sig.sl))}</span></div>
-        <div><span class="k">Take-profit</span><span class="v">${esc(fmtNum(sig.tp))}</span></div>
-        <div><span class="k">Volume</span><span class="v">${esc(fmtNum(i.volume))} lot</span></div>
-        <div><span class="k">Risk</span><span class="v">${typeof i.risk_pct === 'number' ? i.risk_pct.toFixed(2) + '%' : '–'}</span><span class="sub">${money(i.risk_amount, i.currency)}</span></div>
+        <div><span class="k">Stop-loss</span><span class="v">${esc(show(sig.sl))}</span></div>
+        <div><span class="k">Take-profit</span><span class="v">${esc(show(sig.tp))}</span></div>
+        <div><span class="k">Volume</span><span class="v">${esc(show(i.volume))} lot</span></div>
+        <div><span class="k">Risk</span><span class="v">${typeof i.risk_pct === 'number' ? i.risk_pct.toFixed(2) + '%' : '–'}</span><span class="sub">${usd(i.risk_amount)}</span></div>
         <div><span class="k">Reward : risk</span><span class="v">${r ? r + ' : 1' : '–'}</span></div>
       </div>
-      ${reasons ? `<div class="why">Why it needs you<ul>${reasons}</ul></div>` : ''}
+      ${reasons ? `<div class="why">Check before approving<ul>${reasons}</ul></div>` : ''}
       <div class="actions">
         <button class="btn" type="button" data-act="deny" data-id="${esc(i.id)}">Deny</button>
-        <button class="btn go${armed ? ' confirm' : ''}" type="button" data-act="approve" data-id="${esc(i.id)}">${armed ? 'Tap again to place order' : 'Approve'}</button>
+        <button class="btn go${go ? ' armed' : ''}" type="button" data-act="approve" data-id="${esc(i.id)}">${go ? 'Tap again to place order' : 'Approve'}</button>
       </div>
     </article>`;
   }
 
-  const LABEL = {received:'Waiting for PC', approved:'Approved · sending', executed:'Executed', rejected:'Rejected',
-    denied:'Denied', expired:'Expired', failed:'Failed', blocked:'Blocked on recheck', suspended:'Suspended'};
+  function positionHTML(p) {
+    const armedClose = isArmed('c' + p.id);
+    return `<div class="row"><div class="main">
+        <div class="line1"><span class="dir ${esc(p.direction)}">${esc(p.direction)}</span><span class="sym">${esc(p.symbol)}</span>
+          <span class="detail num">${esc(p.volume)} lot</span></div>
+        <div class="detail num">${esc(p.entry)} → ${esc(show(p.mark != null ? +p.mark.toFixed(6) : null))} · SL ${esc(p.sl)} · TP ${esc(show(p.tp))}</div></div>
+      <div class="right"><span class="pl ${tone(p.pnl)}">${signed(p.pnl)}</span>
+        <button class="btn small${armedClose ? ' armed' : ''}" type="button" data-close="${esc(p.id)}">${armedClose ? 'Confirm' : 'Close'}</button></div></div>`;
+  }
 
+  function closedHTML(c) {
+    return `<div class="row"><div class="main">
+        <div class="line1"><span class="dir ${esc(c.direction)}">${esc(c.direction)}</span><span class="sym">${esc(c.symbol)}</span>
+          <span class="chip">${esc(c.reason)}</span></div>
+        <div class="detail num">${esc(c.volume)} lot · ${esc(c.entry)} → ${esc(c.exit)}</div></div>
+      <div class="right"><span class="pl ${tone(c.pnl)}">${signed(c.pnl)}</span><time>${esc(ago(c.closed_at))}</time></div></div>`;
+  }
+
+  const LABEL = {received:'Checking', approved:'Approved', executed:'Filled', rejected:'Rejected', denied:'Denied',
+    expired:'Expired', failed:'Failed', blocked:'Blocked on recheck', suspended:'Suspended'};
   function rowHTML(i) {
     const sig = i.signal || {}, res = i.result || {};
-    let detail = '';
-    if (i.status === 'executed') detail = `${esc(res.volume ?? i.volume)} lot at ${esc(res.price ?? '')}${res.ticket ? ' · ticket ' + esc(res.ticket) : ''}`;
+    let detail;
+    if (i.status === 'executed') detail = `${esc(res.volume ?? i.volume)} lot at ${esc(res.price ?? '')}`;
     else if (['rejected', 'blocked', 'suspended'].includes(i.status)) detail = esc([...(i.suspends || []), ...(i.rejects || [])].join(' · ') || res.message || '');
-    else if (i.status === 'failed') detail = esc(res.message || 'Order was not filled');
-    else if (i.status === 'received') detail = 'Risk check runs when the PC agent picks it up';
-    else detail = `SL ${esc(fmtNum(sig.sl))} · TP ${esc(fmtNum(sig.tp))}`;
+    else if (i.status === 'failed') detail = esc(res.message || 'not filled');
+    else detail = `SL ${esc(show(sig.sl))} · TP ${esc(show(sig.tp))}`;
     return `<div class="row"><div class="main">
         <div class="line1"><span class="dir ${esc(sig.direction)}">${esc(sig.direction)}</span>
           <span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>
           <span class="chip ${esc(i.status)}">${esc(LABEL[i.status] || i.status)}</span></div>
         <div class="detail">${detail}</div></div>
-      <time datetime="${esc(i.status_at)}">${esc(ago(i.status_at || i.created_at))}</time></div>`;
+      <div class="right"><time>${esc(ago(i.status_at || i.created_at))}</time></div></div>`;
   }
 
   function tick() {
@@ -349,17 +384,34 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
   }
   setInterval(tick, 1000);
 
+  // Two-tap pattern for anything that moves money.
+  function arm(k) { armed[k] = Date.now() + 4000; render(last); setTimeout(() => last && render(last), 4100); }
+
   $('pending').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const id = b.dataset.id, act = b.dataset.act;
-    if (act === 'approve' && !(confirmArm[id] > Date.now())) {
-      confirmArm[id] = Date.now() + 4000; render(last);
-      setTimeout(() => { if (last) render(last); }, 4100); return;
-    }
+    if (act === 'approve' && !isArmed('a' + id)) return arm('a' + id);
     b.disabled = true;
-    try { await call('decide', {id, decision: act}); }
-    catch (err) { if (err.message !== 'locked') alert(err.message); }
-    delete confirmArm[id]; refresh();
+    try {
+      const out = await call('decide', {id, decision: act});
+      if (out.item && out.item.status === 'blocked') alert('Blocked on recheck: ' + [...(out.item.suspends || []), ...(out.item.rejects || [])].join('; '));
+    } catch (err) { if (err.message !== 'locked') alert(err.message); }
+    delete armed['a' + id]; refresh();
+  });
+
+  $('positions').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-close]'); if (!b) return;
+    const id = b.dataset.close;
+    if (!isArmed('c' + id)) return arm('c' + id);
+    b.disabled = true;
+    try { await call('close', {id}); } catch (err) { if (err.message !== 'locked') alert(err.message); }
+    delete armed['c' + id]; refresh();
+  });
+
+  $('scanBtn').addEventListener('click', async () => {
+    const b = $('scanBtn'); b.disabled = true; b.textContent = 'Scanning…';
+    try { await call('scan', {}); } catch (err) { if (err.message !== 'locked') alert(err.message); }
+    b.disabled = false; b.textContent = 'Scan now'; refresh();
   });
 
   $('signalForm').addEventListener('submit', async (e) => {
@@ -369,15 +421,17 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
     if (!payload.symbol || !payload.sl) { msg.className = 'msg err'; msg.textContent = 'Instrument and stop-loss are required.'; return; }
     const btn = e.target.querySelector('button'); btn.disabled = true;
     try {
-      await call('signal', payload);
-      msg.className = 'msg ok'; msg.textContent = 'Sent. The PC sizes it and it appears above if it needs you.';
-      e.target.reset(); refresh();
+      const out = await call('signal', payload), it = out.item;
+      if (it.status === 'pending') { msg.className = 'msg ok'; msg.textContent = `Sized at ${it.volume} lot (${it.risk_pct}% risk). It is waiting for you above.`; e.target.reset(); }
+      else if (it.status === 'executed') { msg.className = 'msg ok'; msg.textContent = 'Filled.'; e.target.reset(); }
+      else { msg.className = 'msg err'; msg.textContent = `${LABEL[it.status]}: ${[...(it.suspends || []), ...(it.rejects || [])].join('; ')}`; }
+      refresh();
     } catch (err) { if (err.message !== 'locked') { msg.className = 'msg err'; msg.textContent = err.message; } }
     btn.disabled = false;
   });
 
   $('killBtn').addEventListener('click', async () => {
-    if (!confirm('Stop all trading? The PC will not place any order until you resume.')) return;
+    if (!confirm('Stop all trading? No new signals or fills until you resume. Stops and targets on open trades still apply.')) return;
     await call('kill', {on: true}).catch(() => {}); refresh();
   });
   $('resumeBtn').addEventListener('click', async () => { await call('kill', {on: false}).catch(() => {}); refresh(); });

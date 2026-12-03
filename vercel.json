@@ -2,9 +2,36 @@
   "version": 2,
   "name": "epical-studio",
   "rewrites": [
-    { "source": "/product", "destination": "/product.html" },
-    { "source": "/product/buy", "destination": "/buy.html" },
-    { "source": "/product/checkout", "destination": "/checkout.html" },
-    { "source": "/(.*)", "destination": "/index.html" }
-  ]
+    {
+      "source": "/product",
+      "destination": "/product.html"
+    },
+    {
+      "source": "/product/buy",
+      "destination": "/buy.html"
+    },
+    {
+      "source": "/product/checkout",
+      "destination": "/checkout.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/trade-hourly.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "trade-hourly": {
+      "schedule": "0 * * * *",
+      "function": "api/trade-hourly"
+    }
+  }
 }

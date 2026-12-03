@@ -1,0 +1,106 @@
+// The internal paper (dummy) account: persistent in Redis, starts at $1,000.
+// Balance changes only when a position closes, using an atomic INCRBYFLOAT,
+// and a position can only be closed once (HDEL decides who wins).
+const { K, db } = require('./store');
+const { INSTRUMENTS, pnl, marginPerLot, round } = require('./instruments');
+const market = require('./market');
+
+const START_BALANCE = 1000;
+
+async function ensureAccount() {
+  const created = await db().set(K.balance, START_BALANCE, { nx: true });
+  if (created) await db().set(K.meta, { start_balance: START_BALANCE, currency: 'USD', created_at: new Date().toISOString() });
+}
+
+async function positions() {
+  const h = await db().hgetall(K.positions);
+  return h ? Object.values(h).map((p) => (typeof p === 'string' ? JSON.parse(p) : p)) : [];
+}
+
+const closeSide = (p, q) => (p.direction === 'BUY' ? q.bid : q.ask);
+
+// Money lost if the stop is hit, measured from the entry (0 once the stop is in profit).
+const riskToStop = (p) => Math.max(0, -pnl(p.symbol, p.direction, p.volume, p.entry, p.sl));
+
+async function todaysLoss() {
+  const today = new Date().toISOString().slice(0, 10);
+  const closed = (await db().lrange(K.closed, 0, 199)) || [];
+  const net = closed.filter((c) => String(c.closed_at).startsWith(today)).reduce((s, c) => s + c.pnl, 0);
+  return Math.max(0, -net);
+}
+
+// Balance, equity and per-position live P/L. Quotes that fail are reported, not fatal.
+async function snapshot() {
+  await ensureAccount();
+  const [balanceRaw, meta, open] = await Promise.all([db().get(K.balance), db().get(K.meta), positions()]);
+  const balance = Number(balanceRaw);
+  let floating = 0, usedMargin = 0, openRisk = 0;
+  const rows = await Promise.all(open.map(async (p) => {
+    let q = null;
+    try { q = await market.quote(p.symbol); } catch (e) { /* show without live P/L */ }
+    const mark = q ? closeSide(p, q) : null;
+    const live = mark != null ? pnl(p.symbol, p.direction, p.volume, p.entry, mark) : null;
+    floating += live || 0;
+    usedMargin += marginPerLot(p.symbol, mark || p.entry) * p.volume;
+    openRisk += riskToStop(p);
+    return { ...p, mark, pnl: live == null ? null : round(live, 2) };
+  }));
+  const equity = balance + floating;
+  return { balance: round(balance, 2), equity: round(equity, 2), floating: round(floating, 2),
+    used_margin: round(usedMargin, 2), free_margin: round(equity - usedMargin, 2), open_risk: round(openRisk, 2),
+    start_balance: (meta && meta.start_balance) || START_BALANCE, currency: 'USD',
+    created_at: meta && meta.created_at, positions: rows };
+}
+
+async function open({ item, volume, fill, riskAmount }) {
+  const s = item.signal;
+  const p = { id: item.id, symbol: item.broker_symbol, direction: s.direction, volume,
+    entry: round(fill, INSTRUMENTS[item.broker_symbol].digits), sl: s.sl, tp: s.tp ?? null,
+    risk_amount: round(riskAmount, 2), opened_at: new Date().toISOString() };
+  await db().hset(K.positions, { [p.id]: p });
+  return p;
+}
+
+// Close at `price` (already on the correct bid/ask side). Returns the closed record, or null if already closed.
+async function close(p, price, reason, at = new Date()) {
+  const removed = await db().hdel(K.positions, p.id);
+  if (!removed) return null;
+  const profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, price), 2);
+  const balance = await db().incrbyfloat(K.balance, profit);
+  const rec = { ...p, exit: round(price, INSTRUMENTS[p.symbol].digits), pnl: profit, reason,
+    closed_at: at.toISOString(), balance_after: round(Number(balance), 2) };
+  await db().lpush(K.closed, rec);
+  await db().ltrim(K.closed, 0, 199);
+  return rec;
+}
+
+// Walk 5-minute candles since each position opened; close on the first stop or target touch.
+// If one candle touches both, assume the stop (the conservative reading).
+async function checkStops() {
+  const closedNow = [];
+  for (const p of await positions()) {
+    let data;
+    try { data = await market.fiveMinute(p.symbol); } catch (e) { continue; }
+    const half = INSTRUMENTS[p.symbol].spread / 2;
+    const opened = Date.parse(p.opened_at);
+    const buy = p.direction === 'BUY';
+    for (const c of data.candles) {
+      if (c.t < opened) continue;
+      const side = (v) => (buy ? v - half : v + half);   // the side of the book that closes us
+      const [o, lo, hi] = [side(c.o), side(c.l), side(c.h)];
+      const hitSl = buy ? lo <= p.sl : hi >= p.sl;
+      const hitTp = p.tp != null && (buy ? hi >= p.tp : lo <= p.tp);
+      if (hitSl || hitTp) {
+        // A gap through the stop fills at the candle open, which is worse, as a real broker would.
+        const gapped = buy ? o <= p.sl : o >= p.sl;
+        const price = hitSl ? (gapped ? o : p.sl) : p.tp;
+        const rec = await close(p, price, hitSl ? 'stop-loss' : 'take-profit', new Date(c.t));
+        if (rec) closedNow.push(rec);
+        break;
+      }
+    }
+  }
+  return closedNow;
+}
+
+module.exports = { START_BALANCE, ensureAccount, positions, snapshot, open, close, checkStops, todaysLoss, riskToStop };
