@@ -103,6 +103,9 @@ async function poll(engine) {
       if (!(await db().set(SEEN(n.notelog_uid), n.notelog_id, { nx: true, ex: 14 * 86400 }))) continue;
       try {
         const s = await signalDetail(n.notelog_uid);
+        // Tradepedia often sends the same trade on two timeframes with identical prices: one card only.
+        const same = `tp:same:${s.symbol}|${s.signalDir}|${s.en}|${s.s2}`;
+        if (!(await db().set(same, s.uid, { nx: true, ex: 86400 }))) { summary.skipped.push(`${s.symbol}: same trade as an earlier signal`); continue; }
         const created = new Date(Date.parse(n.notelog_on + 'Z'));
         const item = { id: `tp-${n.notelog_uid.slice(0, 20)}`, source: 'tradepedia', created_at: created.toISOString(),
           status: 'received', signal: toSignal(n, s) };
@@ -114,7 +117,7 @@ async function poll(engine) {
       }
     }
     // Only move the bookmark when every activation was handled, so failures are retried.
-    if (notes.length && !summary.skipped.length) {
+    if (notes.length && !summary.skipped.some((x) => !/same trade/.test(x))) {
       await db().set(HIGH_WATER, Math.max(highWater, ...notes.map((x) => Number(x.notelog_id))));
     }
   } catch (err) {
