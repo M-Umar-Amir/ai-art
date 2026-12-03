@@ -13,6 +13,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const SESSION_KEY = 'tp:session';
 const SEEN = (uid) => `tp:seen:${uid}`;
 const POLL_KEY = 'tp:lastpoll';
+const HIGH_WATER = 'tp:highwater';   // newest notification id already read
 
 const configured = () => !!(process.env.TRADEPEDIA_EMAIL && process.env.TRADEPEDIA_PASSWORD
   && process.env.TP_ANALYZER_AUTH && process.env.TP_SWING_KEY);
@@ -78,11 +79,25 @@ async function poll(engine) {
   const summary = { at: new Date().toISOString(), notes: 0, activated: 0, created: [], skipped: [], error: null };
   if (!configured()) { summary.error = 'Tradepedia login is not configured'; await db().set(POLL_KEY, summary); return summary; }
   try {
-    const data = await call('getUserNoteDets', { from: '', type: 'Signal' });
-    const notes = Array.isArray(data.userNoteList) ? data.userNoteList : [];
+    // The feed returns 15 notifications per page (newest first); `from` = the last id pages back.
+    // Busy markets produce 15 in a few minutes, so page back to where we stopped last time,
+    // or one hour, whichever comes first.
+    const highWater = Number((await db().get(HIGH_WATER)) || 0);
+    const cutoff = Date.now() - 60 * 60000;
+    const notes = [];
+    let from = '';
+    for (let page = 0; page < 30; page++) {
+      const data = await call('getUserNoteDets', { from, type: 'Signal' });
+      const batch = Array.isArray(data.userNoteList) ? data.userNoteList : [];
+      notes.push(...batch);
+      const last = batch[batch.length - 1];
+      if (batch.length < 15 || !last || Number(last.notelog_id) <= highWater
+        || Date.parse(last.notelog_on + 'Z') < cutoff) break;               // notelog_on is UTC
+      from = last.notelog_id;
+    }
     summary.notes = notes.length;
     const fresh = notes.filter((n) => /^Activated\b/i.test(n.notelog_message || ''))
-      .filter((n) => Date.now() - Date.parse(n.notelog_on + 'Z') < 60 * 60000);   // notelog_on is UTC
+      .filter((n) => Date.parse(n.notelog_on + 'Z') >= cutoff);
     summary.activated = fresh.length;
     for (const n of fresh.reverse()) {                       // oldest first
       if (!(await db().set(SEEN(n.notelog_uid), n.notelog_id, { nx: true, ex: 14 * 86400 }))) continue;
@@ -97,6 +112,10 @@ async function poll(engine) {
         await db().del(SEEN(n.notelog_uid));                 // retry next time
         summary.skipped.push(`${n.notelog_title}: ${err.message}`.slice(0, 120));
       }
+    }
+    // Only move the bookmark when every activation was handled, so failures are retried.
+    if (notes.length && !summary.skipped.length) {
+      await db().set(HIGH_WATER, Math.max(highWater, ...notes.map((x) => Number(x.notelog_id))));
     }
   } catch (err) {
     summary.error = String(err.message || err).slice(0, 200);
