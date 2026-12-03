@@ -164,8 +164,8 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
     <div><span class="k">Open risk</span><span class="v" id="openRisk">–</span><span class="sub" id="openCount"></span></div>
   </div>
   <div class="scan">
-    <p id="scanText">Signals are scanned every hour.</p>
-    <button class="btn small" id="scanBtn" type="button">Scan now</button>
+    <p id="scanText">Tradepedia signals are checked every 15 minutes.</p>
+    <button class="btn small" id="scanBtn" type="button">Check now</button>
   </div>
 
   <div class="banner stop" id="killBanner" hidden role="alert">
@@ -283,9 +283,10 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
     $('openCount').textContent = `${usd(a.open_risk)} at stops`;
 
     const sc = s.lastscan;
+    const src = sc && sc.source === 'tradepedia' ? 'Tradepedia check' : 'Last scan';
     $('scanText').textContent = sc
-      ? `Last scan ${clock(sc.at)}: ${sc.symbol ? 'proposed ' + sc.symbol : (sc.note || 'nothing proposed')}. Next on the hour.`
-      : 'Signals are scanned every hour, on the hour.';
+      ? `${src} ${clock(sc.at)}: ${sc.symbol ? 'new ' + sc.symbol : (sc.note || 'nothing new')}. Checks every 15 minutes.`
+      : 'Tradepedia signals are checked every 15 minutes.';
     $('killBanner').hidden = !s.kill; $('killBtn').hidden = !!s.kill;
 
     const pending = s.items.filter((i) => i.status === 'pending');
@@ -296,7 +297,7 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
     seen = new Set(pending.map((i) => i.id));
 
     $('pending').innerHTML = pending.length ? pending.map(cardHTML).join('')
-      : '<p class="empty">Nothing waiting. The next hourly signal will appear here.</p>';
+      : '<p class="empty">Nothing waiting. New Tradepedia signals appear here when they activate.</p>';
     $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
     $('positions').innerHTML = a.positions.length ? a.positions.map(positionHTML).join('')
       : '<p class="empty">No open positions.</p>';
@@ -323,7 +324,7 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
       <div class="top"><span class="dir ${esc(sig.direction)}">${esc(sig.direction)}</span>
         <span class="sym">${esc(name)}</span>${alias}
         <span class="timer" data-exp="${esc(i.expires_at || '')}"></span></div>
-      <p class="basis">${i.source === 'strategy' ? 'Hourly scan · ' : 'Entered by you · '}${esc(sig.note || 'manual signal')}</p>
+      <p class="basis">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}</p>
       <div class="grid">
         <div><span class="k">Entry</span><span class="v">${sig.entry == null ? 'Market' : esc(sig.entry)}</span></div>
         <div><span class="k">Stop-loss</span><span class="v">${esc(show(sig.sl))}</span></div>
@@ -409,9 +410,9 @@ footer{margin-top:32px;font-size:12px;color:var(--faint);text-align:center}
   });
 
   $('scanBtn').addEventListener('click', async () => {
-    const b = $('scanBtn'); b.disabled = true; b.textContent = 'Scanning…';
+    const b = $('scanBtn'); b.disabled = true; b.textContent = 'Checking…';
     try { await call('scan', {}); } catch (err) { if (err.message !== 'locked') alert(err.message); }
-    b.disabled = false; b.textContent = 'Scan now'; refresh();
+    b.disabled = false; b.textContent = 'Check now'; refresh();
   });
 
   $('signalForm').addEventListener('submit', async (e) => {

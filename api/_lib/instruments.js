@@ -18,17 +18,25 @@ const INSTRUMENTS = {
   US30: { digits: 1, tick: 0.1, contract: 1, min: 0.1, max: 100, step: 0.1, leverage: 100, yahoo: '^DJI', quote: 'USD', spread: 3 },
   US500: { digits: 2, tick: 0.01, contract: 1, min: 0.1, max: 100, step: 0.1, leverage: 100, yahoo: '^GSPC', quote: 'USD', spread: 0.6 },
   BTCUSD: { digits: 2, tick: 0.01, contract: 1, min: 0.01, max: 10, step: 0.01, leverage: 5, yahoo: 'BTC-USD', quote: 'USD', spread: 40 },
+  // Also in the user's Tradepedia profile "MAYA | TALAL |" (XM naming).
+  ETHUSD: { digits: 2, tick: 0.01, contract: 1, min: 0.01, max: 50, step: 0.01, leverage: 5, yahoo: 'ETH-USD', quote: 'USD', spread: 3 },
+  XRPUSD: { digits: 4, tick: 0.0001, contract: 1000, min: 0.01, max: 50, step: 0.01, leverage: 5, yahoo: 'XRP-USD', quote: 'USD', spread: 0.004 },
+  BRENTCash: { digits: 2, tick: 0.01, contract: 100, min: 0.01, max: 50, step: 0.01, leverage: 100, yahoo: 'BZ=F', quote: 'USD', spread: 0.05 },
+  OILCash: { digits: 2, tick: 0.01, contract: 100, min: 0.01, max: 50, step: 0.01, leverage: 100, yahoo: 'CL=F', quote: 'USD', spread: 0.05 },
 };
 
 // Tradepedia-style names -> paper symbols (compared after stripping / . - and spaces).
-const ALIASES = { XAUUSD: 'GOLD', XAGUSD: 'SILVER', DJ30: 'US30', DOW: 'US30', WALLSTREET30: 'US30',
-  SPX500: 'US500', SP500: 'US500', BTC: 'BTCUSD', BITCOIN: 'BTCUSD' };
+const ALIASES = { XAUUSD: 'GOLD', XAGUSD: 'SILVER', DJ30: 'US30', DOW: 'US30', WALLSTREET30: 'US30', US30CASH: 'US30',
+  SPX500: 'US500', SP500: 'US500', US500CASH: 'US500', BTC: 'BTCUSD', BITCOIN: 'BTCUSD', ETH: 'ETHUSD',
+  BRENT: 'BRENTCash', UKOIL: 'BRENTCash', WTI: 'OILCash', USOIL: 'OILCash', OIL: 'OILCash' };
 
 const normalize = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+const BY_NORMALIZED = Object.fromEntries(Object.keys(INSTRUMENTS).map((k) => [normalize(k), k]));
+
 function resolve(name) {
   const key = normalize(name);
-  if (INSTRUMENTS[key]) return { symbol: key, confident: true };
+  if (BY_NORMALIZED[key]) return { symbol: BY_NORMALIZED[key], confident: true };
   if (ALIASES[key]) return { symbol: ALIASES[key], confident: true };
   return { symbol: null, confident: false };
 }

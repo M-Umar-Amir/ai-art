@@ -20,7 +20,7 @@
     }
   ],
   "functions": {
-    "api/trade-hourly.mjs": {
+    "api/trade-poll.mjs": {
       "experimentalTriggers": [
         {
           "type": "schedule/v1beta"
@@ -29,9 +29,9 @@
     }
   },
   "schedules": {
-    "trade-hourly": {
-      "schedule": "0 * * * *",
-      "function": "api/trade-hourly"
+    "trade-poll": {
+      "schedule": "*/15 * * * *",
+      "function": "api/trade-poll"
     }
   }
 }

@@ -7,11 +7,12 @@ const { RULES, evaluate } = require('./risk');
 const market = require('./market');
 const paper = require('./paper');
 const strategy = require('./strategy');
+const tradepedia = require('./tradepedia');
 
 const DAY = 86400;
 
 function fingerprint(s) {
-  const key = [String(s.symbol).toUpperCase(), s.direction, s.entry, s.sl, s.tp].join('|');
+  const key = s.provider_id ? `id:${s.provider_id}` : [String(s.symbol).toUpperCase(), s.direction, s.entry, s.sl, s.tp].join('|');
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 
@@ -110,12 +111,21 @@ async function manageThrottled() {
 async function hourly({ manual = false, now = new Date() } = {}) {
   const closed = await paper.checkStops();
   if (!manual) {
-    const fresh = await db().set(K.scanLock(now.toISOString().slice(0, 13)), 1, { nx: true, ex: 7200 });
-    if (!fresh) return { skipped: 'already ran this hour', closed: closed.length };
+    const slot = `${now.toISOString().slice(0, 13)}:${Math.floor(now.getUTCMinutes() / 15)}`;
+    const fresh = await db().set(K.scanLock(slot), 1, { nx: true, ex: 7200 });
+    if (!fresh) return { skipped: 'already ran in this 15-minute slot', closed: closed.length };
   }
   const summary = { at: now.toISOString(), manual, closed: closed.length, proposed: null, symbol: null, skipped: [] };
   if (await db().get(K.kill)) {
     summary.note = 'Trading is stopped, so no new signal was proposed';
+    await db().set(K.scan, summary);
+    return summary;
+  }
+  if (tradepedia.configured()) {                 // real signals replace the stand-in trend rule
+    const tp = await tradepedia.poll(module.exports);
+    Object.assign(summary, { source: 'tradepedia', created: tp.created, notes: tp.notes, error: tp.error,
+      symbol: tp.created.length ? tp.created.join(', ') : null,
+      note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' });
     await db().set(K.scan, summary);
     return summary;
   }
