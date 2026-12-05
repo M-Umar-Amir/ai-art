@@ -15,6 +15,17 @@ test('XM server time converts to UTC (GMT+2 winter, GMT+3 US summer time)', () =
   assert.equal(tp.serverToUtc(null), null);
 });
 
+test('active profile = the ones with notifications on (Top Signals uses autoProfileStatus)', () => {
+  const list = [
+    { profile_id: '1', profile_name: 'Top Signals', profile_user_id: '0', profile_default: '1', profile_notification: '0' },
+    { profile_id: '1675', profile_name: 'MAYA | TALAL |', profile_user_id: '9', profile_default: '0', profile_notification: '1' },
+    { profile_id: '1674', profile_name: 'MAYA | XM |', profile_user_id: '9', profile_default: '0', profile_notification: '0' }];
+  assert.deepEqual(tp.activeProfiles(list, '0').map((p) => p.profile_id), ['1675']);
+  assert.deepEqual(tp.activeProfiles(list, '1').map((p) => p.profile_id), ['1', '1675']);   // default first
+  const off = list.map((p) => ({ ...p, profile_notification: '0' }));
+  assert.deepEqual(tp.activeProfiles(off, '0').map((p) => p.profile_id), ['1']);            // nothing on: the default
+});
+
 test('dynamic specs from the Tradepedia catalogue', () => {
   const sol = I.buildSpec('SOLUSD', { category: '2.Cryptocurrencies/CFD', digits: 2 }, 57);
   assert.equal(sol.cls, 'crypto'); assert.equal(sol.quote, 'USD'); assert.equal(sol.contract, 10); assert.equal(sol.tick, 0.01);

@@ -164,34 +164,47 @@ async function catalogEntry(name) {
 
 // ---- signal profile -------------------------------------------------------------------
 const split = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-const truthy = (v) => v === true || v === 1 || v === '1' || /^(y|yes|true|on)$/i.test(String(v ?? ''));
-function pickActive(list) {
-  const flag = (p, re) => Object.keys(p).some((k) => re.test(k) && truthy(p[k]));
-  return list.find((p) => flag(p, /default/i)) || list.find((p) => flag(p, /notif/i)) || list[0];
+// Tradepedia's own web app: a profile sends signals when its notifications are on. Profile "1"
+// (Top Signals, the automatic one) keeps that switch in autoProfileStatus instead.
+// profile_default is the "Set default" choice; profile_user_id 0 marks Tradepedia's own profiles.
+const AUTO_PROFILE = '1';
+const pid = (p) => String(p.profile_id ?? p.profileID ?? p.id ?? '');
+const notifyOn = (p, auto) => (pid(p) === AUTO_PROFILE ? String(auto ?? '0') === '1' : String(p.profile_notification ?? '0') === '1');
+const isDefault = (p) => String(p.profile_default ?? '0') !== '0' && String(p.profile_default ?? '') !== '';
+
+// The profiles whose signals arrive, the main one first (the default among them, else the first).
+function activeProfiles(list, auto) {
+  const on = list.filter((p) => notifyOn(p, auto));
+  if (!on.length) return [list.find(isDefault) || list[0]];
+  return [...on.filter(isDefault), ...on.filter((p) => !isDefault(p))];
 }
 
-// Reads which profile is active and its symbols. Records when it changes.
+// Reads which profiles are sending signals and their symbols. Records when that changes.
 async function syncProfile() {
   const prev = await db().get(PROFILE_KEY);
   const lst = await call('getProfileList', {});
   const list = Array.isArray(lst.profileList) ? lst.profileList : [];
   if (!list.length) throw new Error('no signal profiles returned');
-  const active = pickActive(list);
-  const id = active.profile_id ?? active.profileID ?? active.id;
-  let dets = active;
-  if (!active.profile_symbols && id != null) {
-    const d = await call('profileDets', { profileID: id });
-    dets = { ...active, ...(d.profileDets || {}) };
+  const auto = lst.autoProfileStatus;
+  const active = activeProfiles(list, auto);
+  const detailed = [];
+  for (const p of active.slice(0, 6)) {
+    let d = p;
+    if (!p.profile_symbols && pid(p)) d = { ...p, ...((await call('profileDets', { profileID: pid(p) })).profileDets || {}) };
+    detailed.push(d);
   }
+  const symbols = [...new Set(detailed.flatMap((d) => split(d.profile_symbols)))];
+  const timeframes = [...new Set(detailed.flatMap((d) => split(d.profile_timeframe)))];
+  const id = detailed.map(pid).join('+');
+  const changed = !prev || prev.id !== id || String(prev.symbols) !== String(symbols);
   const profile = {
-    id: String(id ?? ''), name: String(dets.profile_name ?? dets.name ?? 'Profile').trim(),
-    symbols: split(dets.profile_symbols), timeframes: split(dets.profile_timeframe),
-    all: list.map((p) => ({ id: String(p.profile_id ?? p.id ?? ''), name: String(p.profile_name ?? p.name ?? '').trim() })),
-    keys: Object.keys(active).slice(0, 30), checked_at: new Date().toISOString(),
-    changed_at: prev && prev.id === String(id ?? '') && String(prev.symbols) === String(split(dets.profile_symbols))
-      ? prev.changed_at : new Date().toISOString(),
-    previous: prev && (prev.id !== String(id ?? '') || String(prev.symbols) !== String(split(dets.profile_symbols)))
-      ? { id: prev.id, name: prev.name } : (prev && prev.previous) || null,
+    id, name: detailed.map((d) => String(d.profile_name ?? d.name ?? 'Profile').trim()).join(' + '),
+    symbols, timeframes,
+    all: list.map((p) => ({ id: pid(p), name: String(p.profile_name ?? p.name ?? '').trim(), notify: notifyOn(p, auto),
+      default: isDefault(p), own: String(p.profile_user_id ?? '0') !== '0', symbols: split(p.profile_symbols).length || null })),
+    keys: Object.keys(list[0]).slice(0, 30), checked_at: new Date().toISOString(),
+    changed_at: changed ? new Date().toISOString() : prev.changed_at,
+    previous: changed ? (prev ? { id: prev.id, name: prev.name } : null) : prev.previous || null,
   };
   await db().set(PROFILE_KEY, profile);
   return profile;
@@ -258,5 +271,5 @@ async function poll(engine, { target = 't1', onDetail } = {}) {
   return summary;
 }
 
-module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile,
+module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile, activeProfiles,
   pageNotes, isActivation, serverToUtc, compactRaw, POLL_KEY, PROFILE_KEY };
