@@ -417,7 +417,7 @@ function hindsight(rows, { days = 30, maxOpen = 4, riskPct = 1, start = 1000, no
 function decisions(items) {
   const g = {};
   for (const it of items) {
-    if (it.source !== 'tradepedia' || !it.tp_raw) continue;
+    if (it.source !== 'tradepedia' || !it.tp_raw || it.reopen_of) continue;   // a re-open is the same signal again
     const o = it.shadow || outcome(it.tp_raw); if (!o || !o.r || o.r.t1 == null) continue;
     const k = { executed: 'Taken', denied: 'Denied by you', expired: 'Missed (expired)', skipped: 'Skipped by autopilot',
       rejected: 'Blocked by the rules', blocked: 'Blocked by the rules', suspended: 'Blocked by the rules' }[it.status];

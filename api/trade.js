@@ -126,6 +126,20 @@ async function newSignal(res, b) {
   res.status(200).json({ ok: true, item: slim(done) });
 }
 
+// Re-open a trade the user closed by hand: GET shows the fresh plan, POST places it.
+async function reopenPlan(res, q) {
+  if (!validId(q.id)) return res.status(400).json({ error: 'bad id' });
+  const plan = await engine.reopenPlan(q.id, q.target);
+  if (plan.error) return res.status(404).json({ error: plan.error });
+  res.status(200).json(plan);
+}
+async function reopenTrade(res, b) {
+  if (!validId(b.id)) return res.status(400).json({ error: 'bad id' });
+  const out = await engine.reopen(b.id, b.target, typeof b.seen_rr === 'number' ? b.seen_rr : null);
+  if (out.error) return res.status(409).json(out);
+  res.status(200).json({ ok: true, item: slim(out.item), plan: out.plan });
+}
+
 async function closeTrade(res, b) {
   if (!validId(b.id)) return res.status(400).json({ error: 'bad id' });
   const rec = await engine.closePosition(b.id);
@@ -400,10 +414,12 @@ module.exports = async (req, res) => {
         if (op === 'tpsignal') return await tpSignal(res, req.query);
         if (op === 'tpprice') return await tpPrice(res, req.query);
         if (op === 'tpsymbols') return await tpSymbols(res);
+        if (op === 'reopen') return await reopenPlan(res, req.query);
       } else if (req.method === 'POST') {
         if (op === 'decide') return await decide(res, b);
         if (op === 'signal') return await newSignal(res, b);
         if (op === 'close') return await closeTrade(res, b);
+        if (op === 'reopen') return await reopenTrade(res, b);
         if (op === 'scan') return await scanNow(res);
         if (op === 'kill') return await setKill(res, b);
         if (op === 'settings') return await saveSettings(res, b);

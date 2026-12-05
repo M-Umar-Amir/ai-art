@@ -239,6 +239,102 @@ async function approve(item) {
   }
 }
 
+// ---- Re-open a trade the user closed by hand ----
+// The same signal entered again at today's price, with the same stop-loss: a fresh risk-to-reward
+// for every target Tradepedia has not reached yet, so the user can judge whether it is still worth
+// it. On their OK it goes through the same limits as any trade (risk band, the most at risk at
+// once, margin, the stop-all switch) and is copied to MT5. The new trade's id is "ro<n>-<id>": a
+// prefix of its own, so the EA's "TD:<id>" tags of the first trade never match the re-opened one.
+const REOPEN_MAX = 9;
+const rootOf = (item) => item.reopen_of || item.id;
+const rrAt = (price, sl, level) => { const risk = Math.abs(price - sl); return risk > 0 ? Math.abs(level - price) / risk : null; };
+
+async function reopenPlan(id, wantTarget) {
+  const problems = [];
+  const [orig, closed, open, st] = await Promise.all([getItem(id), paper.closedTrades(500), paper.positions(), settings.get()]);
+  const rec = closed.find((c) => c.id === id);
+  if (!rec) return { error: 'this trade is not in the closed list' };
+  if (rec.reason !== 'closed manually') return { error: 'only a trade you closed yourself can be re-opened' };
+  if (!orig) return { error: 'this trade is too old to re-open' };
+  const root = rootOf(orig);
+  if (open.some((p) => p.id === root || p.id.endsWith('-' + root))) problems.push('this signal already has an open trade');
+  let newId = null;
+  for (let n = 1; n <= REOPEN_MAX && !newId; n++) if (!(await getItem(`ro${n}-${root}`))) newId = `ro${n}-${root}`;
+  if (!newId) problems.push(`this signal has been re-opened ${REOPEN_MAX} times already`);
+
+  const s = orig.signal || {};
+  const uid = uidOf(orig);
+  const symbol = orig.broker_symbol || rec.symbol;
+  const q = await market.quote(symbol, uid ? { uid } : {});
+  const buy = s.direction === 'BUY';
+  const price = buy ? q.ask : q.bid;
+  const sl = Number(s.sl);
+  if (buy ? price <= sl : price >= sl) problems.push(`the price (${price}) is already past the stop-loss (${sl})`);
+
+  // Tradepedia's latest record: an ended signal is never re-entered; a reached target is not offered.
+  let raw = null, status = null, targets;
+  if (uid) {
+    const det = await tradepedia.detail(uid, { maxAgeMs: 30000 });
+    raw = { ...(orig.tp_raw || {}), ...det.raw };
+    status = raw.currentStatus && raw.currentStatus !== raw.name ? String(raw.currentStatus) : null;
+    const o = learn.outcome(raw);
+    if (o && (o.stop || o.exit || o.terminal)) problems.push(`Tradepedia has ended this signal${status ? ` (${status})` : ''}`);
+    targets = ['t1', 't2', 't3'].filter((k) => raw[k] != null).map((k) => ({ key: k, level: Number(raw[k]),
+      reached: tradepedia.serverToUtc(raw[`reached${k.toUpperCase()}Date`]) ? new Date(tradepedia.serverToUtc(raw[`reached${k.toUpperCase()}Date`])).toISOString() : null }));
+  } else targets = s.tp != null ? [{ key: s.target || 't1', level: Number(s.tp), reached: null }] : [];
+  for (const t of targets) {
+    t.passed = buy ? price >= t.level : price <= t.level;
+    t.rr = t.passed ? null : rrAt(price, sl, t.level);
+    t.rr = t.rr == null ? null : Number(t.rr.toFixed(2));
+    t.ok = !t.reached && !t.passed && t.rr > 0;
+  }
+  const pick = targets.find((t) => t.key === wantTarget && t.ok) || targets.find((t) => t.key === (s.target || st.target) && t.ok) || targets.find((t) => t.ok) || null;
+  if (!pick) problems.push(targets.length ? 'every target has already been reached or passed' : 'this trade has no take-profit to aim for');
+
+  // Size it as the desk would right now: same limits as any trade.
+  const draft = { id: newId || `ro0-${root}`, created_at: new Date().toISOString(), status: 'received', source: orig.source,
+    reopen_of: root, tp_raw: raw || undefined,
+    signal: { ...s, entry: null, tp: pick ? pick.level : s.tp, target: pick ? pick.key : s.target, expires_at: null } };
+  const { ctx, symbol: broker } = await context(draft, { isDuplicate: false });
+  const d = evaluate(ctx, { approved: true, rules: rulesFor(st) });
+  for (const x of [...d.suspends, ...d.rejects]) problems.push(x);
+  const sz = d.sizing && d.sizing.ok ? d.sizing : null;
+  const orr = rrAt(rec.entry, Number(rec.sl), Number(rec.tp));
+  return {
+    id, root, new_id: newId, symbol: broker || symbol, direction: s.direction, price, sl, status, targets,
+    target: pick ? pick.key : null, rr: pick ? pick.rr : null,
+    volume: sz ? sz.volume : null, risk_amount: sz ? Number(sz.riskAmount.toFixed(2)) : null, risk_pct: sz ? Number(sz.riskPct.toFixed(2)) : null,
+    original: { entry: rec.entry, exit: rec.exit, pnl: rec.pnl, closed_at: rec.closed_at, rr: orr == null ? null : Number(orr.toFixed(2)) },
+    problems: [...new Set(problems)], ok: !problems.length && !!sz && !!pick, at: new Date().toISOString(),
+    _draft: draft, _d: d, _ctx: ctx, _st: st,
+  };
+}
+
+// seenRr: the risk-to-reward the user was shown. If the price has since moved enough to make the
+// trade 20% less attractive, nothing is placed and the fresh plan is returned to confirm again.
+async function reopen(id, wantTarget, seenRr) {
+  const first = await getItem(id);
+  if (!first) return { error: 'this trade is too old to re-open' };
+  const lock = await db().set(`trade:reopen:${rootOf(first)}`, 1, { nx: true, ex: 20 });
+  if (!lock) return { error: 'a re-open for this signal is already in progress' };
+  try {
+    const plan = await reopenPlan(id, wantTarget);
+    if (plan.error) return { error: plan.error };
+    const pub = publicPlan(plan);
+    if (!plan.ok) return { error: plan.problems[0] || 'cannot re-open right now', plan: pub };
+    if (typeof seenRr === 'number' && plan.rr != null && plan.rr < seenRr * 0.8) return { error: 'the price moved: check the new risk-to-reward', moved: true, plan: pub };
+    const item = plan._draft;
+    item.signal.note = `re-opened by you (the first trade was closed at ${plan.original.exit})`;
+    item.decided_at = new Date().toISOString();
+    Object.assign(item, fields(plan._d, plan.symbol));
+    await fill(item, plan._d, plan._ctx, plan._st);   // entry is empty, so it fills at today's price
+    item.status_at = new Date().toISOString();
+    await addItem(item);
+    return { item, plan: pub };
+  } finally { await db().del(`trade:reopen:${rootOf(first)}`); }
+}
+const publicPlan = (p) => { const { _draft, _d, _ctx, _st, ...rest } = p; return rest; };
+
 async function closePosition(id) {
   const p = (await paper.positions()).find((x) => x.id === id);
   if (!p) return null;
@@ -393,4 +489,4 @@ async function hourly({ manual = false, now = new Date() } = {}) {
 }
 
 module.exports = { assess, approve, closePosition, manageThrottled, quickPoll, mirrorCloses, settle, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
-  tpState, activationFill };
+  tpState, activationFill, reopenPlan: async (id, t) => { const p = await reopenPlan(id, t); return p.error ? p : publicPlan(p); }, reopen };
