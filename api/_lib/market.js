@@ -54,10 +54,14 @@ async function quote(symbol, { uid } = {}) {
   if (!inst) throw new Error(`${symbol}: unknown instrument`);
   const half = inst.spread / 2;
   if (uid) {
+    // XM's real bid/ask first: the prices MT5 trades at. Then the signal's candles, which are
+    // XM *bid* prices (as MT5 charts are), so the ask is one full spread above them.
+    const live = await liveQuote(symbol);
+    if (live) return live;
     const d = await tradepedia.detail(uid);
     const last = d.candles[d.candles.length - 1];
     if (!last) throw new Error(`${symbol}: Tradepedia returned no candles`);
-    return { mid: last[4], bid: last[4] - half, ask: last[4] + half, time: new Date(tpQuoteTime(d)), feed: 'tp' };
+    return { mid: last[4] + half, bid: last[4], ask: last[4] + 2 * half, time: new Date(tpQuoteTime(d)), feed: 'tp' };
   }
   try {
     const data = await cached(K.px(symbol, 'q'), 20, async () => {
@@ -72,12 +76,26 @@ async function quote(symbol, { uid } = {}) {
   }
 }
 
-// Tradepedia's live price for a symbol, or null if it has none.
+// Tradepedia's live XM price for a symbol, or null if it has none. Each reading also keeps the
+// symbol's spread in step with XM's real one: crypto runs ~1.7% of the price, where the paper
+// account used to assume 0.12%, so trades that looked profitable on paper lost on MT5.
 async function liveQuote(symbol) {
   if (!tradepedia.configured()) return null;
   const q = await tradepedia.currentPrice(symbol).catch(() => null);
-  if (!q || !(q.bid > 0) || !(q.ask > 0)) return null;
+  if (!q || !(q.bid > 0) || !(q.ask >= q.bid)) return null;
+  await learnSpread(symbol, q.ask - q.bid).catch(() => {});
   return { mid: (q.bid + q.ask) / 2, bid: q.bid, ask: q.ask, time: new Date(), feed: 'tp-live' };
+}
+
+// Stored with the run-time instrument specs (registry.js reloads them from 'inst:dyn'); only
+// when the spread moved by a fifth or more, so a steady market costs no writes.
+async function learnSpread(symbol, spread) {
+  const s = I.INSTRUMENTS[symbol];
+  if (!s || I.isStatic(symbol) || !(spread > 0)) return;
+  if (s.spread > 0 && Math.abs(spread - s.spread) / s.spread < 0.2) return;
+  const spec = { ...s, spread: Number(spread.toPrecision(4)) };
+  I.register(symbol, spec);
+  await db().hset('inst:dyn', { [symbol]: spec });
 }
 
 // Hourly candles for the stand-in strategy scan (cached 10 min).

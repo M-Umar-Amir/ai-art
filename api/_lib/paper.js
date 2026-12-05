@@ -123,7 +123,11 @@ async function checkStops(list) {
         hit = { price: rows[rows.length - 1][4], reason: 'closed by Tradepedia', at: Date.now() };
       }
       if (hit) {
-        const rec = await close(p, hit.price, hit.reason, new Date(Math.min(hit.at, Date.now())));
+        // Tradepedia's levels are on XM's bid chart: a sell is closed at the ask, one spread higher
+        // (what MT5 pays). A buy closes on the bid, at the level itself.
+        const spread = p.direction === 'SELL' ? (INSTRUMENTS[p.symbol] || {}).spread || 0 : 0;
+        const px = spread ? Number((hit.price + spread).toFixed((INSTRUMENTS[p.symbol] || {}).digits ?? 5)) : hit.price;
+        const rec = await close(p, px, hit.reason, new Date(Math.min(hit.at, Date.now())));
         if (rec) closedNow.push(rec);
       }
       continue;

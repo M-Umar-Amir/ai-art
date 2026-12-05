@@ -10,6 +10,7 @@ const K = {
   scan: 'trade:lastscan',
   scanLock: (hour) => `trade:scanlock:${hour}`,
   manageLock: 'trade:managelock',
+  quickLock: 'trade:quicklock', // between-runs Tradepedia check, at most once a minute
   balance: 'paper:balance',
   meta: 'paper:meta',
   positions: 'paper:positions', // hash id -> position

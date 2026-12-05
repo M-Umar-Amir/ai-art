@@ -6,7 +6,7 @@
 //                       insights, settings, retrain, harvest, profile
 //   TRADE_AGENT_TOKEN   MT5 Expert Advisor: ea-sync, ea-report  (older PC agent: sync, report)
 const crypto = require('crypto');
-const { metric } = require('@vercel/functions');
+const { metric, waitUntil } = require('@vercel/functions');
 const { K, db, getItem, putItem, newId, expireIfLate, recentItems, validId } = require('./_lib/store');
 const engine = require('./_lib/engine');
 const paper = require('./_lib/paper');
@@ -45,7 +45,12 @@ const modelSummary = (m) => (m ? { trained_at: m.trained_at, target: m.target, n
   why: m.why, metrics: m.metrics, factors: m.factors } : null);
 
 // ---- approver ---------------------------------------------------------------
+// New Tradepedia activations and closes between the 15-minute runs (at most once a minute),
+// run after the reply so neither the page nor the MT5 EA waits for it.
+const quickPollLater = () => waitUntil(engine.quickPoll().catch((e) => console.error('quick poll', e.message)));
+
 async function state(res) {
+  quickPollLater();
   await engine.manageThrottled();
   const [items, account, closed, misc] = await Promise.all([
     recentItems(80), paper.snapshot(), db().lrange(K.closed, 0, 99),
@@ -291,6 +296,7 @@ async function profileNow(res) {
 //   ORDER|<id>|<symbol>|<BUY/SELL>|<sl>|<tp>|<risk %>|<expires unix>
 //   CLOSE|<id>
 async function eaSync(req, res, b) {
+  quickPollLater();
   if (b && b.account) {
     await db().set(K.eaStatus, { account: b.account, positions: (b.positions || []).slice(0, 50),
       deals: (b.deals || []).slice(0, 30), version: String(b.version || ''), seen_at: new Date().toISOString() }, { ex: 900 });
@@ -313,6 +319,11 @@ async function eaReport(res, b) {
   if (b.kind === 'close') inbox.closes = (inbox.closes || []).filter((c) => c !== id);
   await db().set(K.inbox, inbox);
   const item = await getItem(id);
+  // The paper trade may have closed while the EA was placing this order: close it on MT5 too.
+  if (item && b.kind !== 'close' && b.ok && !(await paper.positions()).some((p) => p.id === id)) {
+    inbox.closes = [...new Set([...(inbox.closes || []), id])].slice(-40);
+    await db().set(K.inbox, inbox);
+  }
   if (item) {
     const prev = item.mt5 || {};
     item.mt5 = b.kind === 'close'

@@ -239,3 +239,11 @@ test('fresh signals wait 6 hours unless Tradepedia ended them (no quick-winner b
   assert.equal(got.length, 2);
   assert.deepEqual(got.map((x) => x.y).sort(), [0, 1]);
 });
+
+test('a buy fills one XM spread above Tradepedia’s entry (its levels are bid prices); a sell fills at the entry', () => {
+  const E = require('./engine');
+  I.register('SPRDUSD', { cls: 'crypto', digits: 3, spread: 0.24, contract: 1, tick: 0.001 });
+  const item = (direction) => ({ source: 'tradepedia', broker_symbol: 'SPRDUSD', signal: { symbol: 'SPRDUSD', entry: 13.08, direction }, tp_raw: raw({ en: 13.08 }) });
+  assert.equal(E.activationFill(item('BUY')).price, 13.32);
+  assert.equal(E.activationFill(item('SELL')).price, 13.08);
+});

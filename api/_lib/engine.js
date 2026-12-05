@@ -2,7 +2,7 @@
 // account, runs the 15-minute job. No PC needed. When the MT5 bridge is on,
 // every paper fill is also queued for the MT5 Expert Advisor (demo account).
 const crypto = require('crypto');
-const { K, db, putItem, addItem, newId, recentItems } = require('./store');
+const { K, db, getItem, putItem, addItem, newId, recentItems } = require('./store');
 const { INSTRUMENTS, spec, marginPerLot } = require('./instruments');
 const { RULES, evaluate } = require('./risk');
 const market = require('./market');
@@ -51,7 +51,37 @@ const rulesFor = (st) => ({ ...RULES, targetPct: st.riskPct, maxOpenRiskPct: st.
 function activationFill(item) {
   const raw = item.source === 'tradepedia' ? item.tp_raw : null;
   const at = raw ? tradepedia.serverToUtc(raw.activationDate) : null;
-  return at && Number.isFinite(Number(raw.en)) && Number(raw.en) === Number(item.signal.entry) ? { at, price: Number(raw.en) } : null;
+  if (!(at && Number.isFinite(Number(raw.en)) && Number(raw.en) === Number(item.signal.entry))) return null;
+  // Tradepedia's entry is a level on XM's bid chart: a sell fills there, a buy at the ask, one
+  // spread higher (what MT5 pays).
+  const spec = INSTRUMENTS[item.broker_symbol] || INSTRUMENTS[item.signal.symbol];
+  const en = Number(raw.en);
+  if (item.signal.direction !== 'BUY' || !spec || !(spec.spread > 0)) return { at, price: en };
+  return { at, price: Number((en + spec.spread).toFixed(spec.digits ?? 5)) };
+}
+
+// Every paper close is mirrored on MT5: an order the EA has not picked up yet is withdrawn, and a
+// trade that went to MT5 gets a CLOSE. Before this only manual closes reached MT5, so a signal
+// Tradepedia ended early stayed open there until its own stop (COMPUSD, 5 Dec: -$21 vs +$3).
+async function mirrorCloses(recs) {
+  const ids = (recs || []).map((r) => r && r.id).filter(Boolean);
+  if (!ids.length) return;
+  const inbox = (await db().get(K.inbox)) || { orders: [], closes: [] };
+  const gone = new Set(ids);
+  const before = (inbox.orders || []).length;
+  inbox.orders = (inbox.orders || []).filter((o) => !gone.has(o.id));
+  const items = await Promise.all(ids.map((id) => getItem(id).catch(() => null)));
+  const send = ids.filter((id, k) => { const m = items[k] && items[k].mt5; return m && ['placed', 'queued'].includes(m.status) && !m.closed; });
+  if (!send.length && inbox.orders.length === before) return;
+  inbox.closes = [...new Set([...(inbox.closes || []), ...send])].slice(-40);
+  await db().set(K.inbox, inbox);
+}
+
+// Stops, targets and Tradepedia's own closes for these positions (all when none given), mirrored on MT5.
+async function settle(list) {
+  const recs = await paper.checkStops(list);
+  await mirrorCloses(recs);
+  return recs;
 }
 
 async function context(item, { isDuplicate, account } = {}) {
@@ -103,7 +133,7 @@ async function fill(item, d, ctx, st) {
   item.result = { ticket: p.id, price: p.entry, volume: p.volume, opened_at: p.opened_at,
     message: af ? 'filled on the paper account at Tradepedia’s entry, as of its activation' : 'filled on the paper account' };
   if (st && st.mt5) await queueMt5(item, st);
-  try { await paper.checkStops([p]); } catch (e) { /* the next check settles it */ }
+  try { await settle([p]); } catch (e) { /* the next check settles it */ }
 }
 
 async function rulebookScore(item, symbol) {
@@ -214,19 +244,34 @@ async function closePosition(id) {
   if (!p) return null;
   const q = await market.quote(p.symbol, p.uid ? { uid: p.uid } : {});
   const rec = await paper.close(p, p.direction === 'BUY' ? q.bid : q.ask, 'closed manually');
-  const st = await settings.get();
-  if (rec && st.mt5) {
-    const inbox = (await db().get(K.inbox)) || { orders: [], closes: [] };
-    inbox.closes = [...new Set([...(inbox.closes || []), id])].slice(-20);
-    await db().set(K.inbox, inbox);
-  }
+  if (rec) await mirrorCloses([rec]);
   return rec;
 }
 
 // Stops/targets are checked at most once a minute, whoever asks (page poll or schedule).
 async function manageThrottled() {
-  if (await db().set(K.manageLock, 1, { nx: true, ex: 60 })) return paper.checkStops();
+  if (await db().set(K.manageLock, 1, { nx: true, ex: 60 })) return settle();
   return [];
+}
+
+// Between the 15-minute runs: Tradepedia's new activations and its closes, at most once a minute,
+// whenever the MT5 EA (every 30 s) or an open desk page checks in. Activations used to wait for
+// the 15-minute run, so MT5 opened 3-25 minutes after Tradepedia's entry. Each notification is
+// handled once (tradepedia.poll marks it seen), so overlapping runs are safe.
+let lastQuick = 0;
+async function quickPoll() {
+  if (!tradepedia.configured() || Date.now() - lastQuick < 50000) return null;
+  lastQuick = Date.now();
+  if (!(await db().set(K.quickLock, 1, { nx: true, ex: 55 }))) return null;
+  const closed = await manageThrottled();
+  if (await db().get(K.kill)) return { closed: closed.length };
+  const st = await settings.get();
+  const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d) });
+  const out = { at: new Date().toISOString(), quick: true, source: 'tradepedia', closed: closed.length, created: tp.created,
+    notes: tp.notes, error: tp.error, symbol: tp.created.length ? tp.created.join(', ') : null,
+    note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' };
+  await db().set(K.scan, out);
+  return out;
 }
 
 // What each Tradepedia card's signal went on to do (shown on cards and used by the insights).
@@ -287,7 +332,7 @@ async function upkeep({ budgetMs = 90000 } = {}) {
 
 // The 15-minute run: settle stops/targets, follow the profile, read new signals, learn.
 async function hourly({ manual = false, now = new Date() } = {}) {
-  const closed = await paper.checkStops();
+  const closed = await settle();
   if (!manual) {
     const slot = `${now.toISOString().slice(0, 13)}:${Math.floor(now.getUTCMinutes() / 15)}`;
     const fresh = await db().set(K.scanLock(slot), 1, { nx: true, ex: 7200 });
@@ -343,5 +388,5 @@ async function hourly({ manual = false, now = new Date() } = {}) {
   return summary;
 }
 
-module.exports = { assess, approve, closePosition, manageThrottled, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
+module.exports = { assess, approve, closePosition, manageThrottled, quickPoll, mirrorCloses, settle, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
   tpState, activationFill };
