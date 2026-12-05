@@ -8,6 +8,11 @@
 //| and target, and reports the result (op=ea-report). Each order is       |
 //| placed at most once (it is tagged "TD:<id>" and remembered).           |
 //|                                                                        |
+//| 1.1 (5 Dec 2026): only ONE copy works per terminal (others on other    |
+//| charts stay idle and take over if it stops); duplicate positions for   |
+//| the same desk trade are closed, keeping the first; a close from the    |
+//| desk closes every copy of that trade.                                  |
+//|                                                                        |
 //| Setup: Tools > Options > Expert Advisors > tick "Allow algorithmic     |
 //| trading" and "Allow WebRequest for listed URL", add                    |
 //| https://www.epical.art . Attach to ONE chart, paste the agent token.   |
@@ -15,7 +20,7 @@
 //| Register a Virtual Server > Migrate); the allowed URL migrates too.    |
 //+------------------------------------------------------------------------+
 #property copyright "Epical Studio"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Places epical.art/trade fills on an MT5 demo account."
 #include <Trade\Trade.mqh>
 
@@ -29,6 +34,8 @@ input string SymbolSuffix = "";        // e.g. ".m" if the broker adds one
 
 CTrade trade;
 int    g_polls = 0;
+double g_me = 0;                 // this copy's token for the one-copy rule
+bool   g_idleNoted = false;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -45,13 +52,84 @@ int OnInit()
      }
    trade.SetExpertMagicNumber(Magic);
    trade.SetDeviationInPoints(50);
+   MathSrand((int)(GetTickCount() ^ (uint)ChartID()));
+   g_me = MathRand() * 32768.0 + MathRand() + 1.0;
    EventSetTimer(MathMax(10, PollSeconds));
-   Print("TradeDesk: started on ", AccountInfoString(ACCOUNT_SERVER), " #", AccountInfoInteger(ACCOUNT_LOGIN));
+   Print("TradeDesk 1.1: started on ", AccountInfoString(ACCOUNT_SERVER), " #", AccountInfoInteger(ACCOUNT_LOGIN));
    Poll();
    return(INIT_SUCCEEDED);
   }
 
-void OnDeinit(const int reason) { EventKillTimer(); }
+void OnDeinit(const int reason)
+  {
+   EventKillTimer();
+   if(GlobalVariableCheck("TD_OWNER") && GlobalVariableGet("TD_OWNER") == g_me)
+      GlobalVariableDel("TD_OWNER");          // another chart's copy takes over at once
+  }
+
+//+------------------------------------------------------------------+
+//| One copy per terminal. With TradeDesk on several charts, every   |
+//| copy used to receive the same order at the same moment and place |
+//| it (one approval became 22 trades). The first copy owns the job; |
+//| the others stay idle and take over if the owner stops.           |
+//+------------------------------------------------------------------+
+bool IsOwner()
+  {
+   double now = (double)TimeLocal();
+   bool stale = !GlobalVariableCheck("TD_OWNER") || !GlobalVariableCheck("TD_BEAT")
+                || now - GlobalVariableGet("TD_BEAT") > 3 * MathMax(10, PollSeconds);
+   if(stale)
+      GlobalVariableSet("TD_OWNER", g_me);
+   if(GlobalVariableGet("TD_OWNER") != g_me)
+     {
+      if(!g_idleNoted)
+         Print("TradeDesk: another chart already runs TradeDesk, so this copy stays idle. Remove it from this chart.");
+      g_idleNoted = true;
+      return(false);
+     }
+   g_idleNoted = false;
+   GlobalVariableSet("TD_BEAT", now);
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
+//| More than one position for the same desk trade: keep the first   |
+//| (earliest open), close the rest.                                 |
+//+------------------------------------------------------------------+
+void TrimDuplicates()
+  {
+   int n = PositionsTotal();
+   ulong  tk[];
+   string cm[];
+   long   tm[];
+   ArrayResize(tk, n);
+   ArrayResize(cm, n);
+   ArrayResize(tm, n);
+   int m = 0;
+   for(int i = 0; i < n; i++)
+     {
+      ulong t = PositionGetTicket(i);
+      if(t == 0 || PositionGetInteger(POSITION_MAGIC) != Magic)
+         continue;
+      string c = PositionGetString(POSITION_COMMENT);
+      if(StringFind(c, "TD:") != 0)
+         continue;
+      tk[m] = t;
+      cm[m] = c;
+      tm[m] = PositionGetInteger(POSITION_TIME_MSC);
+      m++;
+     }
+   for(int a = 0; a < m; a++)
+      for(int b = 0; b < m; b++)
+         if(b != a && cm[b] == cm[a] && (tm[b] < tm[a] || (tm[b] == tm[a] && tk[b] < tk[a])))
+           {
+            if(trade.PositionClose(tk[a]))
+               Print("TradeDesk: closed duplicate position #", tk[a], " (", cm[a], ")");
+            else
+               Print("TradeDesk: could not close duplicate #", tk[a], ": ", trade.ResultRetcodeDescription());
+            break;
+           }
+  }
 void OnTimer() { Poll(); }
 
 //+------------------------------------------------------------------+
@@ -154,7 +232,7 @@ string StatusJson()
         }
      }
    deals += "]";
-   return("{\"version\":\"1.0\",\"account\":" + acct + ",\"positions\":" + pos + ",\"deals\":" + deals + "}");
+   return("{\"version\":\"1.1\",\"account\":" + acct + ",\"positions\":" + pos + ",\"deals\":" + deals + "}");
   }
 
 //+------------------------------------------------------------------+
@@ -162,6 +240,9 @@ string StatusJson()
 //+------------------------------------------------------------------+
 void Poll()
   {
+   if(!IsOwner())
+      return;
+   TrimDuplicates();
    string body = (g_polls % 4 == 0) ? StatusJson() : "{}";
    g_polls++;
    string resp;
@@ -350,18 +431,39 @@ void HandleClose(const string id)
    if(GlobalVariableCheck(key))
       return;
    string tag = "TD:" + id;
+   ulong mine[];
+   string sym = "";
    for(int i = PositionsTotal() - 1; i >= 0; i--)
      {
       ulong t = PositionGetTicket(i);
       if(t == 0 || PositionGetInteger(POSITION_MAGIC) != Magic || StringFind(PositionGetString(POSITION_COMMENT), tag) != 0)
          continue;
-      bool ok = trade.PositionClose(t);
-      GlobalVariableSet(key, (double)TimeCurrent());
-      Report(id, "close", ok, t, trade.ResultPrice(), 0, PositionGetString(POSITION_SYMBOL), ok ? "closed" : trade.ResultRetcodeDescription());
-      return;
+      sym = PositionGetString(POSITION_SYMBOL);
+      int k = ArraySize(mine);
+      ArrayResize(mine, k + 1);
+      mine[k] = t;
      }
    GlobalVariableSet(key, (double)TimeCurrent());
-   Report(id, "close", true, 0, 0, 0, "", "no open MT5 position for this trade");
+   int n = ArraySize(mine);
+   if(n == 0)
+     {
+      Report(id, "close", true, 0, 0, 0, "", "no open MT5 position for this trade");
+      return;
+     }
+   bool ok = true;
+   double px = 0;
+   string why = "";
+   for(int k = 0; k < n; k++)                // every copy of this trade, not just one
+     {
+      if(trade.PositionClose(mine[k]))
+         px = trade.ResultPrice();
+      else
+        {
+         ok = false;
+         why = trade.ResultRetcodeDescription();
+        }
+     }
+   Report(id, "close", ok, mine[0], px, 0, sym, ok ? (n > 1 ? StringFormat("closed (%d copies)", n) : "closed") : why);
   }
 
 //+------------------------------------------------------------------+

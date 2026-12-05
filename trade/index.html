@@ -414,7 +414,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
               <li>Open a free XM <b>demo</b> account and install MetaTrader 5 (Windows now, Mac later — the account works on both).</li>
               <li>Download <a href="/trade/TradeDesk.mq5" download>TradeDesk.mq5</a>. In MT5: <b>File → Open Data Folder → MQL5 → Experts</b>, paste the file, then in MetaEditor press <b>Compile</b>.</li>
               <li><b>Tools → Options → Expert Advisors</b>: tick <i>Allow algorithmic trading</i> and <i>Allow WebRequest for listed URL</i>, add <code>https://www.epical.art</code>.</li>
-              <li>Drag <b>TradeDesk</b> onto any one chart, paste the agent token in its inputs, and press <b>Algo Trading</b> in the toolbar. This page shows "Connected" within a minute.</li>
+              <li>Drag <b>TradeDesk</b> onto <b>one</b> chart only, paste the agent token in its inputs, and press <b>Algo Trading</b> in the toolbar. This page shows "Connected" within a minute. (Version 1.1 keeps extra copies on other charts idle, but one chart is cleaner. Don't save it into a chart template.)</li>
               <li>To run with the computer off: right-click the account in <b>Navigator → Register a Virtual Server</b> (MetaQuotes VPS, about $15/month), then <b>Migrate</b>. The EA and its allowed URL move with it.</li>
             </ol>
           </details>
@@ -772,7 +772,12 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (ea) {
       const ac = ea.account || {};
       $('eaAcct').textContent = `${ac.company || 'MT5'} · ${ac.login || ''} · ${ac.demo ? 'Demo' : 'REAL'}`;
-      $('eaDetail').textContent = `${ac.server || ''} · balance ${ac.balance ?? '–'} ${ac.currency || ''} · ${(ea.positions || []).length} open · seen ${ago(ea.seen_at)}${S.mt5.queued ? ` · ${S.mt5.queued} order(s) waiting` : ''}`;
+      // Positions sharing one desk tag are duplicates (TradeDesk on several charts, before 1.1).
+      const tags = {};
+      for (const p of ea.positions || []) if (/^TD:/.test(p.comment || '')) tags[p.comment] = (tags[p.comment] || 0) + 1;
+      const dupes = Object.values(tags).reduce((x, n) => x + Math.max(0, n - 1), 0);
+      $('eaDetail').textContent = `TradeDesk ${ea.version || '?'} · ${ac.server || ''} · balance ${ac.balance ?? '–'} ${ac.currency || ''} · ${(ea.positions || []).length} open · seen ${ago(ea.seen_at)}${S.mt5.queued ? ` · ${S.mt5.queued} order(s) waiting` : ''}`
+        + (dupes ? ` · ${dupes} duplicate MT5 positions: update TradeDesk to 1.1 (it closes them) and keep it on one chart` : '');
     }
     const p = S.profile;
     const count = p ? (p.symbols_count ?? p.symbols.length) : 0;

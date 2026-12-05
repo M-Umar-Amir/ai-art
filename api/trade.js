@@ -310,7 +310,13 @@ async function eaSync(req, res, b) {
   }
   const [inbox, kill] = (await db().mget(K.inbox, K.kill)) || [];
   const now = Date.now();
-  const orders = ((inbox && inbox.orders) || []).filter((o) => now - o.at < 10 * 60000);
+  const waiting = ((inbox && inbox.orders) || []).filter((o) => now - o.at < 10 * 60000);
+  // Each order goes to ONE sync at a time: whoever claims it first. Several copies of the EA (one
+  // per chart) used to receive the same order in the same second and all place it (5 Dec: one
+  // approval became 22 MT5 trades). Unreported after 90 s, it is offered again; the EA's own
+  // check then finds the position it already placed.
+  const claimed = await Promise.all(waiting.map((o) => db().set(`ea:claim:${o.id}`, 1, { nx: true, ex: 90 })));
+  const orders = waiting.filter((o, k) => claimed[k]);
   const lines = [`OK|${Math.floor(now / 1000)}`, `KILL|${kill ? 1 : 0}`];
   for (const o of orders) lines.push(['ORDER', o.id, o.symbol, o.side, o.sl, o.tp, o.risk, Math.floor((o.at + 10 * 60000) / 1000)].join('|'));
   for (const c of (inbox && inbox.closes) || []) lines.push(`CLOSE|${c}`);
