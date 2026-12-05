@@ -259,7 +259,8 @@ const isActivation = (n) => /^Activated\b/i.test(n.notelog_message || '');
 
 // Called by the 15-minute schedule and the page's "Check now" button.
 // engine.assess(item) decides; hooks.onDetail(detail) lets the learner record the signal.
-async function poll(engine, { target = 't1', onDetail } = {}) {
+// quiet: skip the summary write when nothing arrived (the between-runs check, to spare Redis).
+async function poll(engine, { target = 't1', onDetail, quiet = false } = {}) {
   const summary = { at: new Date().toISOString(), notes: 0, activated: 0, created: [], skipped: [], error: null };
   if (!configured()) { summary.error = 'Tradepedia login is not configured'; await db().set(POLL_KEY, summary); return summary; }
   try {
@@ -298,7 +299,7 @@ async function poll(engine, { target = 't1', onDetail } = {}) {
   }
   summary.created = summary.created.slice(0, 40);
   summary.skipped = summary.skipped.slice(0, 20);
-  await db().set(POLL_KEY, summary);
+  if (!quiet || summary.notes || summary.error) await db().set(POLL_KEY, summary);
   return summary;
 }
 

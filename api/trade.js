@@ -295,9 +295,16 @@ async function profileNow(res) {
 //   KILL|0 or KILL|1
 //   ORDER|<id>|<symbol>|<BUY/SELL>|<sl>|<tp>|<risk %>|<expires unix>
 //   CLOSE|<id>
+// The EA reports every 30 s; its status is stored when it changed, or every 2 minutes ("Connected"
+// needs a report within 5), to spare Redis.
+let lastEa = { key: '', at: 0 };
 async function eaSync(req, res, b) {
   quickPollLater();
-  if (b && b.account) {
+  // Live profit and equity change every report; what matters is which trades exist and the balance.
+  const eaKey = b && b.account ? JSON.stringify([b.account.balance, (b.positions || []).map((p) => [p.ticket, p.volume, p.sl, p.tp]),
+    ((b.deals || [])[0] || {}).ticket]) : '';
+  if (b && b.account && (eaKey !== lastEa.key || Date.now() - lastEa.at > 120000)) {
+    lastEa = { key: eaKey, at: Date.now() };
     await db().set(K.eaStatus, { account: b.account, positions: (b.positions || []).slice(0, 50),
       deals: (b.deals || []).slice(0, 30), version: String(b.version || ''), seen_at: new Date().toISOString() }, { ex: 900 });
   }

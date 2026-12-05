@@ -254,23 +254,27 @@ async function manageThrottled() {
   return [];
 }
 
-// Between the 15-minute runs: Tradepedia's new activations and its closes, at most once a minute,
+// Between the 15-minute runs: Tradepedia's new activations and its closes, every QUICK_S seconds,
 // whenever the MT5 EA (every 30 s) or an open desk page checks in. Activations used to wait for
 // the 15-minute run, so MT5 opened 3-25 minutes after Tradepedia's entry. Each notification is
-// handled once (tradepedia.poll marks it seen), so overlapping runs are safe.
-let lastQuick = 0;
+// handled once (tradepedia.poll marks it seen), so overlapping runs are safe. Each run costs about
+// 8 Redis commands plus one per open position: 120 s keeps the free Upstash plan comfortable;
+// 60 s halves the lag and doubles that cost.
+const QUICK_S = 120;
+let lastQuick = 0, lastScanWrite = 0;
 async function quickPoll() {
-  if (!tradepedia.configured() || Date.now() - lastQuick < 50000) return null;
+  if (!tradepedia.configured() || Date.now() - lastQuick < (QUICK_S - 10) * 1000) return null;
   lastQuick = Date.now();
-  if (!(await db().set(K.quickLock, 1, { nx: true, ex: 55 }))) return null;
+  if (!(await db().set(K.quickLock, 1, { nx: true, ex: QUICK_S - 5 }))) return null;
   const closed = await manageThrottled();
   if (await db().get(K.kill)) return { closed: closed.length };
   const st = await settings.get();
-  const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d) });
+  const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d), quiet: true });
   const out = { at: new Date().toISOString(), quick: true, source: 'tradepedia', closed: closed.length, created: tp.created,
     notes: tp.notes, error: tp.error, symbol: tp.created.length ? tp.created.join(', ') : null,
     note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' };
-  await db().set(K.scan, out);
+  // The header's "checked" time: written when something happened, otherwise every 10 minutes.
+  if (tp.created.length || tp.error || closed.length || Date.now() - lastScanWrite > 600000) { await db().set(K.scan, out); lastScanWrite = Date.now(); }
   return out;
 }
 
