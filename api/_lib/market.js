@@ -1,7 +1,11 @@
-// Live prices and candles from Yahoo Finance's public chart endpoint (no key).
-// Results are cached in Redis so page polling never hammers Yahoo.
-const { INSTRUMENTS } = require('./instruments');
+// Prices and candles.
+//  - feed 'tp'   : Tradepedia's own XM candles on the signal's timeframe (any symbol Tradepedia
+//                  sends, same prices its levels are drawn on). Used whenever a uid is known.
+//  - feed 'yahoo': Yahoo Finance's public chart endpoint, for typed-in signals.
+// Results are cached in Redis so page polling never hammers either source.
+const I = require('./instruments');
 const { K, db } = require('./store');
+const tradepedia = require('./tradepedia');
 
 const UA = 'Mozilla/5.0 (compatible; trade-desk/1.0)';
 
@@ -27,25 +31,66 @@ async function cached(key, ttl, load) {
   return value;
 }
 
-// { bid, ask, mid, time: Date }
-async function quote(symbol) {
-  const inst = INSTRUMENTS[symbol];
-  const data = await cached(K.px(symbol, 'q'), 20, async () => {
-    const c = await fetchChart(inst.yahoo, '1d', '1d');
-    return { price: c.price, time: c.time };
-  });
-  const half = inst.spread / 2;
-  return { mid: data.price, bid: data.price - half, ask: data.price + half, time: new Date(data.time) };
+const yahooOf = (symbol) => {
+  const i = I.INSTRUMENTS[symbol];
+  if (!i) throw new Error(`${symbol}: unknown instrument`);
+  if (i.yahoo) return i.yahoo;
+  if (i.cls === 'fx') return `${symbol}=X`;
+  throw new Error(`${symbol}: no public price feed (Tradepedia signals only)`);
+};
+
+// Tradepedia candles -> {t,o,h,l,c}; the last (forming) candle's close is the latest price.
+function tpCandles(d) { return d.candles.map(([t, o, h, l, c]) => ({ t, o, h, l, c })); }
+function tpQuoteTime(d) {
+  const last = d.candles[d.candles.length - 1];
+  return last ? Math.min(d.at, last[0] + d.tfSec * 1000) : 0;
 }
 
-// Hourly candles for the strategy scan (cached 10 min).
+// { bid, ask, mid, time: Date, feed }
+async function quote(symbol, { uid } = {}) {
+  const inst = I.INSTRUMENTS[symbol];
+  if (!inst) throw new Error(`${symbol}: unknown instrument`);
+  const half = inst.spread / 2;
+  if (uid) {
+    const d = await tradepedia.detail(uid);
+    const last = d.candles[d.candles.length - 1];
+    if (!last) throw new Error(`${symbol}: Tradepedia returned no candles`);
+    return { mid: last[4], bid: last[4] - half, ask: last[4] + half, time: new Date(tpQuoteTime(d)), feed: 'tp' };
+  }
+  const data = await cached(K.px(symbol, 'q'), 20, async () => {
+    const c = await fetchChart(yahooOf(symbol), '1d', '1d');
+    return { price: c.price, time: c.time };
+  });
+  return { mid: data.price, bid: data.price - half, ask: data.price + half, time: new Date(data.time), feed: 'yahoo' };
+}
+
+// Hourly candles for the stand-in strategy scan (cached 10 min).
 async function hourly(symbol) {
-  return cached(K.px(symbol, 'h1'), 600, () => fetchChart(INSTRUMENTS[symbol].yahoo, '60m', '1mo'));
+  return cached(K.px(symbol, 'h1'), 600, () => fetchChart(yahooOf(symbol), '60m', '1mo'));
 }
 
 // 5-minute candles for stop-loss / take-profit checks (cached 2 min).
 async function fiveMinute(symbol) {
-  return cached(K.px(symbol, 'm5'), 120, () => fetchChart(INSTRUMENTS[symbol].yahoo, '5m', '5d'));
+  return cached(K.px(symbol, 'm5'), 120, () => fetchChart(yahooOf(symbol), '5m', '5d'));
 }
 
-module.exports = { quote, hourly, fiveMinute, fetchChart };
+// Candles for stop checks and charts: { candles, tfSec, feed, raw? }.
+async function candles(symbol, { uid, interval } = {}) {
+  if (uid) {
+    const d = await tradepedia.detail(uid);
+    return { candles: tpCandles(d), tfSec: d.tfSec, tf: d.tf, feed: 'tp', raw: d.raw, description: d.description };
+  }
+  if (interval === '60m') { const h = await hourly(symbol); return { candles: h.candles, tfSec: 3600, tf: 'H1', feed: 'yahoo' }; }
+  const m = await fiveMinute(symbol);
+  return { candles: m.candles, tfSec: 300, tf: 'M5', feed: 'yahoo' };
+}
+
+// USD per unit of a currency (Yahoo, cached 15 min). Used for crosses like EURGBP or ETHEUR.
+async function usdRate(cur) {
+  if (cur === 'USD') return 1;
+  const ticker = cur === 'BTC' ? 'BTC-USD' : cur === 'ETH' ? 'ETH-USD' : `${cur}USD=X`;
+  const v = await cached(`px:fx:${cur}`, 900, async () => ({ price: (await fetchChart(ticker, '1d', '1d')).price }));
+  return v.price;
+}
+
+module.exports = { quote, hourly, fiveMinute, candles, fetchChart, usdRate, tpQuoteTime };

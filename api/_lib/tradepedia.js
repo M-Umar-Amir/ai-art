@@ -1,19 +1,30 @@
 // Reads the user's own Tradepedia signal notifications (app.tradepedia.io →
 // Notifications → Signal), exactly as their web app does, and turns each newly
 // ACTIVATED signal into an approve/deny card. Read-only: it never marks
-// notifications as read and never changes anything in the Tradepedia account.
+// notifications as read and never changes anything in the Tradepedia account
+// (no setLastNoteID, save*, set*, update* or del* endpoints).
+//
+// Also reads, read-only:
+//  - the signal profiles (getProfileList / profileDets) so the desk follows a profile switch;
+//  - Tradepedia's symbol catalogue (XM names, class, digits) so any symbol can be sized;
+//  - each signal's detail: XM candles on the signal's timeframe, Tradepedia's scores and
+//    indicators, and the dates T1/T2/T3/stop were reached (used for charts, paper fills,
+//    outcomes and the learning model).
 //
 // Env (Vercel, sensitive): TRADEPEDIA_EMAIL, TRADEPEDIA_PASSWORD,
 //   TP_ANALYZER_AUTH, TP_SWING_KEY (the signal-detail keys Tradepedia's web app uses).
-const { K, db } = require('./store');
+const { db } = require('./store');
 
 const API = 'https://api.tradepedia.io/admin/';
-const DETAIL = 'https://apizip.analyzzerai.com/swing/signal';
+const ANALYZER = 'https://apizip.analyzzerai.com/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const SESSION_KEY = 'tp:session';
 const SEEN = (uid) => `tp:seen:${uid}`;
 const POLL_KEY = 'tp:lastpoll';
 const HIGH_WATER = 'tp:highwater';   // newest notification id already read
+const PROFILE_KEY = 'tp:profile';
+const CATALOG_KEY = 'tp:catalog';
+const DETAIL_KEY = (uid) => `tp:det:${uid}`;
 
 const configured = () => !!(process.env.TRADEPEDIA_EMAIL && process.env.TRADEPEDIA_PASSWORD
   && process.env.TP_ANALYZER_AUTH && process.env.TP_SWING_KEY);
@@ -24,6 +35,8 @@ function baseHeaders(session) {
   if (session) { h.Cookie = session.cookie; h['X-CSRF-Token'] = session.csrf; }
   return h;
 }
+const analyzerHeaders = () => ({ Authorization: process.env.TP_ANALYZER_AUTH, SwingApiKey: process.env.TP_SWING_KEY,
+  Accept: 'application/json, text/plain, */*', 'User-Agent': UA, Origin: 'https://app.tradepedia.io' });
 
 async function login() {
   const res = await fetch(API + 'auth/login', {
@@ -40,7 +53,10 @@ async function login() {
   return session;
 }
 
+// Read-only admin calls. The allow-list makes a write impossible by accident.
+const READ_ONLY = new Set(['getUserNoteDets', 'getProfileList', 'profileDets', 'getUserProfile', 'getUserSignalStatus']);
 async function call(path, body) {
+  if (!READ_ONLY.has(path)) throw new Error(`Tradepedia ${path} is not on the read-only list`);
   for (let attempt = 0; attempt < 2; attempt++) {
     const session = (attempt === 0 && (await db().get(SESSION_KEY))) || (await login());
     const res = await fetch(API + path, { method: 'POST', headers: baseHeaders(session),
@@ -52,63 +68,176 @@ async function call(path, body) {
   throw new Error('Tradepedia session could not be renewed');
 }
 
-async function signalDetail(uid) {
-  const res = await fetch(`${DETAIL}?uid=${encodeURIComponent(uid)}&lang=en`, {
-    headers: { Authorization: process.env.TP_ANALYZER_AUTH, SwingApiKey: process.env.TP_SWING_KEY,
-      Accept: 'application/json, text/plain, */*', 'User-Agent': UA, Origin: 'https://app.tradepedia.io' },
-    signal: AbortSignal.timeout(20000),
-  });
+// ---- time ---------------------------------------------------------------------
+// Tradepedia/XM write dates as "2026.12.05 09:49:00" in XM server time:
+// GMT+2, or GMT+3 while US daylight saving is on (2nd Sunday of March to 1st Sunday of November).
+function usDst(y, m, d) {
+  const nthSunday = (month, n) => { const first = new Date(Date.UTC(y, month, 1)).getUTCDay(); return 1 + ((7 - first) % 7) + 7 * (n - 1); };
+  const start = nthSunday(2, 2), end = nthSunday(10, 1);
+  if (m < 2 || m > 10) return false;
+  if (m > 2 && m < 10) return true;
+  return m === 2 ? d >= start : d < end;
+}
+function serverToUtc(s) {
+  const m = /^(\d{4})[.-](\d{2})[.-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(s || ''));
+  if (!m) return null;
+  const [y, mo, d, h, mi, se] = m.slice(1).map(Number);
+  const offset = usDst(y, mo - 1, d) ? 3 : 2;
+  return Date.UTC(y, mo - 1, d, h - offset, mi, se || 0);
+}
+
+// ---- signal detail ----------------------------------------------------------------
+const RAW = ['uid', 'symbol', 'timeframe', 'name', 'dir', 'signalDir', 'strategy', 'pattern', 'targetPattern', 'qualityTop',
+  'qualityBottom', 'targetArea', 'score', 'trendQuality', 'iMACDDir', 'iEMA55Dir', 'iEMA20Dir', 'iLNRRDir', 'iMACDSmaDir',
+  'iRSISmaDir', 'iIMISmaDir', 'iROCSmaDir', 'stateT', 'stateW', 's1', 's2', 'en', 't1', 't2', 't3', 'fullStrategy',
+  'fullPattern', 'fullType', 'activationDate', 'reachedT1Date', 'reachedT2Date', 'reachedT3Date', 'reachedStopDate',
+  'reachedEarlyExitDate', 'currentStatus', 'signalInceptionDate', 'image'];
+const compactRaw = (s) => Object.fromEntries(RAW.filter((k) => s[k] !== undefined && s[k] !== null).map((k) => [k, s[k]]));
+
+async function fetchDetail(uid) {
+  const res = await fetch(`${ANALYZER}swing/signal?uid=${encodeURIComponent(uid)}&lang=en`,
+    { headers: analyzerHeaders(), signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`signal detail HTTP ${res.status}`);
   const d = await res.json();
   const s = d && d.signal && d.signal.signalActual;
   if (!s || s.uid !== uid) throw new Error('signal detail missing');
-  return s;
+  const tfSec = (d.timeframe && d.timeframe.period_seconds) || 3600;
+  const candles = (Array.isArray(d.candles) ? d.candles : [])
+    .map((c) => [serverToUtc(c.date), c.open, c.high, c.low, c.close])
+    .filter((c) => c[0] && c.slice(1).every((v) => typeof v === 'number'));
+  return { uid, symbol: s.symbol, tf: s.timeframe, tfSec, at: Date.now(), candles, raw: compactRaw(s),
+    description: String(s.description || '').trim().slice(0, 400) };
 }
 
-// Tradepedia's own chart treats s2 as the stop; t1 is the first target (the user chose target 1).
-function toSignal(note, s) {
+// Cached for 45 s: fresh enough for quotes, cheap enough for page polling.
+async function detail(uid, { maxAgeMs = 45000 } = {}) {
+  const hit = await db().get(DETAIL_KEY(uid));
+  if (hit && Date.now() - hit.at < maxAgeMs) return hit;
+  try {
+    const d = await fetchDetail(uid);
+    await db().set(DETAIL_KEY(uid), d, { ex: 3600 });
+    return d;
+  } catch (err) {
+    if (hit) return hit;                    // stale beats nothing
+    throw err;
+  }
+}
+
+// The user's chosen target (t1 by default; t2/t3 from Settings). Stop = s2, as Tradepedia's chart.
+function toSignal(s, target = 't1') {
   const direction = /bull/i.test(s.signalDir || '') || /^U/.test(s.dir || '') ? 'BUY' : 'SELL';
-  return { symbol: s.symbol, direction, entry: s.en, sl: s.s2, tp: s.t1, provider_id: s.uid,
+  const tp = s[target] != null ? s[target] : s.t1;
+  return { symbol: s.symbol, direction, entry: s.en, sl: s.s2, tp, provider_id: s.uid, target,
     note: `${s.name} on the ${s.timeframe} chart · Tradepedia, ${s.score}/10 score`,
-    tradepedia: { uid: s.uid, timeframe: s.timeframe, t2: s.t2, t3: s.t3, s1: s.s1, status: s.currentStatus,
+    tradepedia: { uid: s.uid, timeframe: s.timeframe, t1: s.t1, t2: s.t2, t3: s.t3, s1: s.s1, status: s.currentStatus,
       description: String(s.description || '').trim().slice(0, 300) } };
 }
 
+// ---- catalogue -----------------------------------------------------------------------
+let catalogMem = null;
+async function catalog() {
+  if (catalogMem && Date.now() - catalogMem.at < 6 * 3600000) return catalogMem;
+  let c = await db().get(CATALOG_KEY);
+  if (!c || Date.now() - c.at > 7 * 86400000) {
+    const res = await fetch(`${ANALYZER}data/symbols`, { headers: analyzerHeaders(), signal: AbortSignal.timeout(20000) });
+    if (!res.ok) { if (c) return (catalogMem = c); throw new Error(`symbol catalogue HTTP ${res.status}`); }
+    const list = await res.json();
+    const map = {};
+    for (const x of Array.isArray(list) ? list : []) {
+      if (!x || !x.name || x.enabled === false) continue;
+      const entry = [String(x.category || ''), Number.isFinite(x.digits) ? x.digits : null];
+      map[x.name] = entry;
+      for (const a of x.alliases || []) if (a && !map[a]) map[a] = entry;
+    }
+    c = { at: Date.now(), map };
+    await db().set(CATALOG_KEY, c);
+  }
+  return (catalogMem = c);
+}
+async function catalogEntry(name) {
+  const c = await catalog();
+  const norm = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  let e = c.map[name];
+  if (!e) { const k = Object.keys(c.map).find((n) => norm(n) === norm(name)); if (k) e = c.map[k]; }
+  return e ? { category: e[0], digits: e[1] } : null;
+}
+
+// ---- signal profile -------------------------------------------------------------------
+const split = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const truthy = (v) => v === true || v === 1 || v === '1' || /^(y|yes|true|on)$/i.test(String(v ?? ''));
+function pickActive(list) {
+  const flag = (p, re) => Object.keys(p).some((k) => re.test(k) && truthy(p[k]));
+  return list.find((p) => flag(p, /default/i)) || list.find((p) => flag(p, /notif/i)) || list[0];
+}
+
+// Reads which profile is active and its symbols. Records when it changes.
+async function syncProfile() {
+  const prev = await db().get(PROFILE_KEY);
+  const lst = await call('getProfileList', {});
+  const list = Array.isArray(lst.profileList) ? lst.profileList : [];
+  if (!list.length) throw new Error('no signal profiles returned');
+  const active = pickActive(list);
+  const id = active.profile_id ?? active.profileID ?? active.id;
+  let dets = active;
+  if (!active.profile_symbols && id != null) {
+    const d = await call('profileDets', { profileID: id });
+    dets = { ...active, ...(d.profileDets || {}) };
+  }
+  const profile = {
+    id: String(id ?? ''), name: String(dets.profile_name ?? dets.name ?? 'Profile').trim(),
+    symbols: split(dets.profile_symbols), timeframes: split(dets.profile_timeframe),
+    all: list.map((p) => ({ id: String(p.profile_id ?? p.id ?? ''), name: String(p.profile_name ?? p.name ?? '').trim() })),
+    keys: Object.keys(active).slice(0, 30), checked_at: new Date().toISOString(),
+    changed_at: prev && prev.id === String(id ?? '') && String(prev.symbols) === String(split(dets.profile_symbols))
+      ? prev.changed_at : new Date().toISOString(),
+    previous: prev && (prev.id !== String(id ?? '') || String(prev.symbols) !== String(split(dets.profile_symbols)))
+      ? { id: prev.id, name: prev.name } : (prev && prev.previous) || null,
+  };
+  await db().set(PROFILE_KEY, profile);
+  return profile;
+}
+
+// ---- polling for new activations ---------------------------------------------------------
+async function pageNotes({ from = '', untilId = 0, cutoffMs = 0, maxPages = 30 } = {}) {
+  const notes = [];
+  for (let page = 0; page < maxPages; page++) {
+    const data = await call('getUserNoteDets', { from, type: 'Signal' });
+    const batch = Array.isArray(data.userNoteList) ? data.userNoteList : [];
+    notes.push(...batch);
+    const last = batch[batch.length - 1];
+    if (batch.length < 15 || !last || Number(last.notelog_id) <= untilId
+      || Date.parse(last.notelog_on + 'Z') < cutoffMs) break;                // notelog_on is UTC
+    from = last.notelog_id;
+  }
+  return notes;
+}
+const isActivation = (n) => /^Activated\b/i.test(n.notelog_message || '');
+
 // Called by the 15-minute schedule and the page's "Check now" button.
-async function poll(engine) {
+// engine.assess(item) decides; hooks.onDetail(detail) lets the learner record the signal.
+async function poll(engine, { target = 't1', onDetail } = {}) {
   const summary = { at: new Date().toISOString(), notes: 0, activated: 0, created: [], skipped: [], error: null };
   if (!configured()) { summary.error = 'Tradepedia login is not configured'; await db().set(POLL_KEY, summary); return summary; }
   try {
-    // The feed returns 15 notifications per page (newest first); `from` = the last id pages back.
-    // Busy markets produce 15 in a few minutes, so page back to where we stopped last time,
-    // or one hour, whichever comes first.
     const highWater = Number((await db().get(HIGH_WATER)) || 0);
     const cutoff = Date.now() - 60 * 60000;
-    const notes = [];
-    let from = '';
-    for (let page = 0; page < 30; page++) {
-      const data = await call('getUserNoteDets', { from, type: 'Signal' });
-      const batch = Array.isArray(data.userNoteList) ? data.userNoteList : [];
-      notes.push(...batch);
-      const last = batch[batch.length - 1];
-      if (batch.length < 15 || !last || Number(last.notelog_id) <= highWater
-        || Date.parse(last.notelog_on + 'Z') < cutoff) break;               // notelog_on is UTC
-      from = last.notelog_id;
-    }
+    const notes = await pageNotes({ untilId: highWater, cutoffMs: cutoff });
     summary.notes = notes.length;
-    const fresh = notes.filter((n) => /^Activated\b/i.test(n.notelog_message || ''))
-      .filter((n) => Date.parse(n.notelog_on + 'Z') >= cutoff);
+    const fresh = notes.filter(isActivation).filter((n) => Date.parse(n.notelog_on + 'Z') >= cutoff);
     summary.activated = fresh.length;
     for (const n of fresh.reverse()) {                       // oldest first
       if (!(await db().set(SEEN(n.notelog_uid), n.notelog_id, { nx: true, ex: 14 * 86400 }))) continue;
       try {
-        const s = await signalDetail(n.notelog_uid);
+        const d = await detail(n.notelog_uid, { maxAgeMs: 0 });
+        const s = d.raw;
+        if (onDetail) await onDetail(d).catch(() => {});
         // Tradepedia often sends the same trade on two timeframes with identical prices: one card only.
         const same = `tp:same:${s.symbol}|${s.signalDir}|${s.en}|${s.s2}`;
         if (!(await db().set(same, s.uid, { nx: true, ex: 86400 }))) { summary.skipped.push(`${s.symbol}: same trade as an earlier signal`); continue; }
         const created = new Date(Date.parse(n.notelog_on + 'Z'));
+        const sig = toSignal({ ...s, description: d.description }, target);
         const item = { id: `tp-${n.notelog_uid.slice(0, 20)}`, source: 'tradepedia', created_at: created.toISOString(),
-          status: 'received', signal: toSignal(n, s) };
+          status: 'received', signal: sig, tp_raw: s };
         const done = await engine.assess(item);
         summary.created.push(`${s.symbol} ${done.status}`);
       } catch (err) {
@@ -123,8 +252,11 @@ async function poll(engine) {
   } catch (err) {
     summary.error = String(err.message || err).slice(0, 200);
   }
+  summary.created = summary.created.slice(0, 40);
+  summary.skipped = summary.skipped.slice(0, 20);
   await db().set(POLL_KEY, summary);
   return summary;
 }
 
-module.exports = { configured, poll, login, call, signalDetail, toSignal, POLL_KEY };
+module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile,
+  pageNotes, isActivation, serverToUtc, compactRaw, POLL_KEY, PROFILE_KEY };

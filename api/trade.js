@@ -1,15 +1,22 @@
 // /api/trade — backend for epical.art/trade (approve/deny desk).
 // Runs fully in the cloud: signals are sized against the 1-2% rule book and
-// approvals fill on the internal $1,000 paper account. The hourly scan lives
-// in api/trade-hourly.mjs. The agent ops (sync/report) are kept for the later
-// XM/MT5 stage and are unused in paper mode.
-//   TRADE_APPROVER_KEY  phone: state, decide, signal, close, scan, kill
-//   TRADE_AGENT_TOKEN   PC agent (MT5 stage): sync, report
+// approvals fill on the internal $1,000 paper account. The 15-minute job lives
+// in api/trade-poll.mjs.
+//   TRADE_APPROVER_KEY  phone/browser: state, decide, signal, close, scan, kill, chart,
+//                       insights, settings, retrain, harvest, profile
+//   TRADE_AGENT_TOKEN   MT5 Expert Advisor: ea-sync, ea-report  (older PC agent: sync, report)
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const { K, db, getItem, putItem, newId, expireIfLate, recentItems, validId } = require('./_lib/store');
 const engine = require('./_lib/engine');
 const paper = require('./_lib/paper');
+const market = require('./_lib/market');
+const registry = require('./_lib/registry');
+const tradepedia = require('./_lib/tradepedia');
+const learn = require('./_lib/learn');
+const settings = require('./_lib/settings');
+const lessons = require('./_lib/lessons');
+const { INSTRUMENTS } = require('./_lib/instruments');
 const { RULES } = require('./_lib/risk');
 
 function sameSecret(given, expected) {
@@ -33,15 +40,30 @@ function body(req) {
 }
 
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
+const modelSummary = (m) => (m ? { trained_at: m.trained_at, target: m.target, n: m.n, rows: m.rows, ready: m.ready,
+  why: m.why, metrics: m.metrics, factors: m.factors } : null);
 
 // ---- approver ---------------------------------------------------------------
 async function state(res) {
   await engine.manageThrottled();
-  const [items, account, closed, kill, lastscan, agent] = await Promise.all([
-    recentItems(40), paper.snapshot(), db().lrange(K.closed, 0, 19), db().get(K.kill), db().get(K.scan), db().get(K.agent)]);
+  const [items, account, closed, misc] = await Promise.all([
+    recentItems(80), paper.snapshot(), db().lrange(K.closed, 0, 99),
+    db().mget(K.kill, K.scan, K.agent, tradepedia.PROFILE_KEY, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox)]);
+  const [kill, lastscan, agent, profile, st, model, ea, harvest, inbox] = misc || [];
   res.status(200).json({ now: new Date().toISOString(), mode: 'paper', kill: !!kill, lastscan: lastscan || null,
     rules: { min: RULES.minPct, max: RULES.maxPct, window: RULES.approvalWindowMinutes },
-    account, closed: closed || [], items, agent: agent || null });
+    settings: settings.clean(st), profile: profile || null, model: modelSummary(model),
+    mt5: { status: ea || null, queued: (inbox && inbox.orders || []).length },
+    harvest: harvest ? { done: harvest.done, oldest: harvest.oldest, queued: (harvest.queue || []).length, added: harvest.added } : null,
+    account, closed: closed || [], items: items.map(slim), agent: agent || null });
+}
+
+// Cards do not need the full Tradepedia record.
+function slim(i) {
+  if (!i.tp_raw) return i;
+  const r = i.tp_raw;
+  return { ...i, tp_raw: undefined, tp: { score: r.score, timeframe: r.timeframe, name: r.name, strategy: r.fullStrategy,
+    type: r.fullType, pattern: r.fullPattern, status: r.currentStatus, t1: r.t1, t2: r.t2, t3: r.t3 } };
 }
 
 async function decide(res, b) {
@@ -51,19 +73,19 @@ async function decide(res, b) {
   if (!item) return res.status(404).json({ error: 'no such signal' });
   if (expireIfLate(item, Date.now())) {
     await putItem(item);
-    return res.status(409).json({ error: 'the approval window has closed', item });
+    return res.status(409).json({ error: 'the approval window has closed', item: slim(item) });
   }
-  if (item.status !== 'pending') return res.status(409).json({ error: `already ${item.status}`, item });
+  if (item.status !== 'pending') return res.status(409).json({ error: `already ${item.status}`, item: slim(item) });
   if (decision === 'denied') {
     Object.assign(item, { status: 'denied', status_at: new Date().toISOString(), decided_at: new Date().toISOString() });
     await putItem(item);
     metric('trade.decisions', 1, { outcome: 'denied' });
-    return res.status(200).json({ ok: true, item });
+    return res.status(200).json({ ok: true, item: slim(item) });
   }
   const out = await engine.approve(item);
   if (out.conflict) return res.status(409).json({ error: out.conflict });
   metric('trade.decisions', 1, { outcome: out.item.status });
-  res.status(200).json({ ok: true, item: out.item });
+  res.status(200).json({ ok: true, item: slim(out.item) });
 }
 
 async function newSignal(res, b) {
@@ -80,7 +102,7 @@ async function newSignal(res, b) {
     signal: { symbol, direction, entry, sl, tp, note: String(b.note || '').slice(0, 200) } };
   const done = await engine.assess(item);
   metric('trade.signals', 1, { outcome: done.status, source: 'manual' });
-  res.status(200).json({ ok: true, item: done });
+  res.status(200).json({ ok: true, item: slim(done) });
 }
 
 async function closeTrade(res, b) {
@@ -92,7 +114,7 @@ async function closeTrade(res, b) {
 
 async function scanNow(res) {
   const lock = await db().set('trade:manualscan', 1, { nx: true, ex: 120 });
-  if (!lock) return res.status(429).json({ error: 'a scan ran less than 2 minutes ago' });
+  if (!lock) return res.status(429).json({ error: 'a check ran less than 2 minutes ago' });
   const summary = await engine.hourly({ manual: true });
   res.status(200).json({ ok: true, summary });
 }
@@ -104,7 +126,148 @@ async function setKill(res, b) {
   res.status(200).json({ ok: true, kill: !!b.on });
 }
 
-// ---- PC agent (MT5 stage) ---------------------------------------------------------
+// Candles + levels + fill/exit for one card, open position or closed trade.
+async function chart(res, q) {
+  const id = String(q.id || '');
+  if (!validId(id)) return res.status(400).json({ error: 'bad id' });
+  const [item, open, closed] = await Promise.all([getItem(id), paper.positions(), paper.closedTrades(500)]);
+  const pos = open.find((p) => p.id === id) || null;
+  const done = closed.find((c) => c.id === id) || null;
+  const trade = pos || done;
+  if (!item && !trade) return res.status(404).json({ error: 'not found' });
+  const sig = (item && item.signal) || {};
+  const uid = (item && engine.uidOf(item)) || (trade && trade.uid) || null;
+  const symbol = (trade && trade.symbol) || (item && item.broker_symbol) || sig.symbol;
+  const t0 = Date.parse((trade && trade.opened_at) || (item && item.created_at));
+  let data;
+  try {
+    if (uid) data = await market.candles(symbol, { uid });
+    else {
+      await registry.ready([symbol]);
+      if (!INSTRUMENTS[symbol]) return res.status(404).json({ error: `${symbol}: no price feed` });
+      data = await market.candles(symbol, { interval: Date.now() - t0 > 4 * 86400000 ? '60m' : undefined });
+    }
+  } catch (err) { return res.status(502).json({ error: `price data unavailable: ${err.message}`.slice(0, 160) }); }
+  const start = t0 - 50 * data.tfSec * 1000;
+  let candles = data.candles.filter((c) => c.t >= start);
+  if (candles.length < 40) candles = data.candles.slice(-150);
+  const raw = (item && item.tp_raw) || data.raw || {};
+  res.setHeader('Cache-Control', 'private, max-age=20');
+  res.status(200).json({
+    id, symbol, direction: sig.direction || (trade && trade.direction), tf: data.tf, feed: data.feed,
+    digits: (INSTRUMENTS[symbol] && INSTRUMENTS[symbol].digits) || null,
+    candles: candles.map((c) => [Math.floor(c.t / 1000), c.o, c.h, c.l, c.c]),
+    levels: { entry: sig.entry ?? (trade && trade.entry) ?? null, sl: (trade && trade.sl) ?? sig.sl ?? null,
+      tp: (trade && trade.tp) ?? sig.tp ?? null, t1: raw.t1 ?? null, t2: raw.t2 ?? null, t3: raw.t3 ?? null },
+    signal_at: item ? item.created_at : null,
+    fill: trade ? { t: trade.opened_at, price: trade.entry, volume: trade.volume } : null,
+    exit: done ? { t: done.closed_at, price: done.exit, reason: done.reason, pnl: done.pnl, r: done.r } : null,
+    mark: pos ? { price: null } : null,
+    info: { name: raw.name, score: raw.score, trend_quality: raw.trendQuality, strategy: raw.fullStrategy, type: raw.fullType,
+      pattern: raw.fullPattern, status: raw.currentStatus, description: data.description || (sig.tradepedia && sig.tradepedia.description) || sig.note || null,
+      image: raw.image || null },
+    ml: item ? item.ml || null : null, shadow: item ? item.shadow || null : null,
+  });
+}
+
+async function insights(res, q) {
+  if (!q.fresh) {
+    const hit = await db().get(K.insights);
+    if (hit) return res.status(200).json(hit);
+  }
+  const [rows, items, model, st, closed, account] = await Promise.all([learn.allRows(), recentItems(300), learn.loadModel(),
+    settings.get(), paper.closedTrades(500), paper.snapshot()]);
+  const finished = rows.filter((r) => { const o = learn.outcome(r.raw); return o && o.r.t1 != null; });
+  const pr = closed.filter((c) => c.r != null);
+  const out = {
+    at: new Date().toISOString(), rows: rows.length, finished: finished.length,
+    first: rows.length ? new Date(Math.min(...rows.map((r) => r.act || Date.now()))).toISOString() : null,
+    rules: learn.bestRules(finished), hindsight: learn.hindsight(finished, { riskPct: st.riskPct, start: account.start_balance || 1000 }),
+    hindsight7: learn.hindsight(finished, { days: 7, riskPct: st.riskPct, start: account.start_balance || 1000 }),
+    decisions: learn.decisions(items), model: modelSummary(model), lessons,
+    paper: { trades: closed.length, net: Number(closed.reduce((a, c) => a + c.pnl, 0).toFixed(2)),
+      win: closed.length ? Number((closed.filter((c) => c.pnl > 0).length / closed.length).toFixed(3)) : null,
+      avg_r: pr.length ? Number((pr.reduce((a, c) => a + c.r, 0) / pr.length).toFixed(3)) : null,
+      per_day: closed.length ? Number((closed.length / Math.max(1, (Date.now() - Date.parse(closed[closed.length - 1].opened_at)) / 86400000)).toFixed(2)) : null },
+  };
+  await db().set(K.insights, out, { ex: 600 });
+  res.status(200).json(out);
+}
+
+async function saveSettings(res, b) {
+  const next = await settings.update(b.settings || {});
+  metric('trade.settings', 1, { autopilot: next.autopilot ? 'on' : 'off', mt5: next.mt5 ? 'on' : 'off' });
+  res.status(200).json({ ok: true, settings: next });
+}
+
+async function retrain(res) {
+  const lock = await db().set('ml:trainlock', 1, { nx: true, ex: 60 });
+  if (!lock) return res.status(429).json({ error: 'training ran less than a minute ago' });
+  const st = await settings.get();
+  res.status(200).json({ ok: true, model: await learn.retrain(st.target) });
+}
+
+async function harvestNow(res, b) {
+  const lock = await db().set('ml:harvestlock', 1, { nx: true, ex: 280 });
+  if (!lock) return res.status(429).json({ error: 'a history download is already running' });
+  try {
+    const budget = Math.min(250000, Math.max(20000, Number(b.budget_ms) || 200000));
+    if (b.restart) await db().del(K.mlHarvest);
+    res.status(200).json({ ok: true, harvest: await learn.harvest({ budgetMs: budget, maxDays: Number(b.max_days) || 120 }) });
+  } finally { await db().del('ml:harvestlock'); }
+}
+
+async function profileNow(res) {
+  const p = await tradepedia.syncProfile();
+  const symbols = await Promise.all(p.symbols.map(async (s) => {
+    const c = await tradepedia.catalogEntry(s).catch(() => null);
+    return { symbol: s, class: learn.classOf(c && c.category), known: !!c };
+  }));
+  res.status(200).json({ ok: true, profile: { ...p, symbols_info: symbols } });
+}
+
+// ---- MT5 Expert Advisor -----------------------------------------------------------
+// ea-sync replies in plain lines so the EA needs no JSON parser:
+//   OK|<server unix time>
+//   KILL|0 or KILL|1
+//   ORDER|<id>|<symbol>|<BUY/SELL>|<sl>|<tp>|<risk %>|<expires unix>
+//   CLOSE|<id>
+async function eaSync(req, res, b) {
+  if (b && b.account) {
+    await db().set(K.eaStatus, { account: b.account, positions: (b.positions || []).slice(0, 50),
+      deals: (b.deals || []).slice(0, 30), version: String(b.version || ''), seen_at: new Date().toISOString() }, { ex: 900 });
+  }
+  const [inbox, kill] = (await db().mget(K.inbox, K.kill)) || [];
+  const now = Date.now();
+  const orders = ((inbox && inbox.orders) || []).filter((o) => now - o.at < 10 * 60000);
+  const lines = [`OK|${Math.floor(now / 1000)}`, `KILL|${kill ? 1 : 0}`];
+  for (const o of orders) lines.push(['ORDER', o.id, o.symbol, o.side, o.sl, o.tp, o.risk, Math.floor((o.at + 10 * 60000) / 1000)].join('|'));
+  for (const c of (inbox && inbox.closes) || []) lines.push(`CLOSE|${c}`);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.status(200).send(lines.join('\n') + '\n');
+}
+
+async function eaReport(res, b) {
+  const id = String(b.id || '');
+  if (!validId(id)) return res.status(400).json({ error: 'bad id' });
+  const inbox = (await db().get(K.inbox)) || { orders: [], closes: [] };
+  inbox.orders = (inbox.orders || []).filter((o) => o.id !== id);
+  if (b.kind === 'close') inbox.closes = (inbox.closes || []).filter((c) => c !== id);
+  await db().set(K.inbox, inbox);
+  const item = await getItem(id);
+  if (item) {
+    const prev = item.mt5 || {};
+    item.mt5 = b.kind === 'close'
+      ? { ...prev, closed: !!b.ok, close_message: String(b.message || '').slice(0, 200), closed_at: new Date().toISOString() }
+      : { status: b.ok ? 'placed' : 'failed', ticket: b.ticket || null, price: num(b.price), volume: num(b.volume),
+        symbol: String(b.symbol || '').slice(0, 30), message: String(b.message || '').slice(0, 200), at: new Date().toISOString() };
+    await putItem(item);
+  }
+  metric('trade.mt5', 1, { outcome: b.kind === 'close' ? 'close' : b.ok ? 'placed' : 'failed' });
+  res.status(200).json({ ok: true });
+}
+
+// ---- older PC agent (Python, MT5 stage) ----------------------------------------------
 const AGENT_MOVES = { none: ['pending', 'rejected', 'suspended', 'executed', 'failed'],
   received: ['pending', 'rejected', 'suspended', 'executed', 'failed'], pending: ['expired'],
   approved: ['executed', 'failed', 'blocked'] };
@@ -114,7 +277,7 @@ const AGENT_FIELDS = ['broker_symbol', 'volume', 'risk_amount', 'risk_pct', 'ent
 async function sync(res, b) {
   await db().set(K.agent, { ...(b.status || {}), seen_at: new Date().toISOString() }, { ex: 90 });
   const ids = await db().zrange(K.todo, 0, 19);
-  const items = (await Promise.all(ids.map((id) => db().get(K.item(id))))).filter(Boolean);
+  const items = ids.length ? ((await db().mget(...ids.map((id) => K.item(id)))) || []).filter(Boolean) : [];
   res.status(200).json({ kill: !!(await db().get(K.kill)), todo: items });
 }
 
@@ -147,15 +310,26 @@ module.exports = async (req, res) => {
   const started = Date.now();
   try {
     if (who === 'approver') {
-      if (op === 'state' && req.method === 'GET') return await state(res);
-      if (op === 'decide' && req.method === 'POST') return await decide(res, b);
-      if (op === 'signal' && req.method === 'POST') return await newSignal(res, b);
-      if (op === 'close' && req.method === 'POST') return await closeTrade(res, b);
-      if (op === 'scan' && req.method === 'POST') return await scanNow(res);
-      if (op === 'kill' && req.method === 'POST') return await setKill(res, b);
-    } else {
-      if (op === 'sync' && req.method === 'POST') return await sync(res, b);
-      if (op === 'report' && req.method === 'POST') return await report(res, b);
+      if (req.method === 'GET') {
+        if (op === 'state') return await state(res);
+        if (op === 'chart') return await chart(res, req.query);
+        if (op === 'insights') return await insights(res, req.query);
+      } else if (req.method === 'POST') {
+        if (op === 'decide') return await decide(res, b);
+        if (op === 'signal') return await newSignal(res, b);
+        if (op === 'close') return await closeTrade(res, b);
+        if (op === 'scan') return await scanNow(res);
+        if (op === 'kill') return await setKill(res, b);
+        if (op === 'settings') return await saveSettings(res, b);
+        if (op === 'retrain') return await retrain(res);
+        if (op === 'harvest') return await harvestNow(res, b);
+        if (op === 'profile') return await profileNow(res);
+      }
+    } else if (req.method === 'POST') {
+      if (op === 'ea-sync') return await eaSync(req, res, b);
+      if (op === 'ea-report') return await eaReport(res, b);
+      if (op === 'sync') return await sync(res, b);
+      if (op === 'report') return await report(res, b);
     }
     return res.status(404).json({ error: 'unknown operation' });
   } catch (err) {

@@ -4,6 +4,8 @@
 const { K, db } = require('./store');
 const { INSTRUMENTS, pnl, marginPerLot, round } = require('./instruments');
 const market = require('./market');
+const registry = require('./registry');
+const tradepedia = require('./tradepedia');
 
 const START_BALANCE = 1000;
 
@@ -14,18 +16,23 @@ async function ensureAccount() {
 
 async function positions() {
   const h = await db().hgetall(K.positions);
-  return h ? Object.values(h).map((p) => (typeof p === 'string' ? JSON.parse(p) : p)) : [];
+  const list = h ? Object.values(h).map((p) => (typeof p === 'string' ? JSON.parse(p) : p)) : [];
+  await registry.ready(list.map((p) => p.symbol));
+  return list;
 }
 
 const closeSide = (p, q) => (p.direction === 'BUY' ? q.bid : q.ask);
+const feedOf = (p) => (p.uid ? { uid: p.uid } : {});
 
 // Money lost if the stop is hit, measured from the entry (0 once the stop is in profit).
-const riskToStop = (p) => Math.max(0, -pnl(p.symbol, p.direction, p.volume, p.entry, p.sl));
+const riskToStop = (p) => { try { return Math.max(0, -pnl(p.symbol, p.direction, p.volume, p.entry, p.sl)); } catch (e) { return p.risk_amount || 0; } };
 
-async function todaysLoss() {
+async function closedTrades(n = 200) { return (await db().lrange(K.closed, 0, n - 1)) || []; }
+
+async function todaysLoss(closed) {
   const today = new Date().toISOString().slice(0, 10);
-  const closed = (await db().lrange(K.closed, 0, 199)) || [];
-  const net = closed.filter((c) => String(c.closed_at).startsWith(today)).reduce((s, c) => s + c.pnl, 0);
+  const list = closed || await closedTrades(200);
+  const net = list.filter((c) => String(c.closed_at).startsWith(today)).reduce((s, c) => s + c.pnl, 0);
   return Math.max(0, -net);
 }
 
@@ -36,12 +43,12 @@ async function snapshot() {
   const balance = Number(balanceRaw);
   let floating = 0, usedMargin = 0, openRisk = 0;
   const rows = await Promise.all(open.map(async (p) => {
-    let q = null;
-    try { q = await market.quote(p.symbol); } catch (e) { /* show without live P/L */ }
+    let q = null, live = null;
+    try { q = await market.quote(p.symbol, feedOf(p)); } catch (e) { /* show without live P/L */ }
     const mark = q ? closeSide(p, q) : null;
-    const live = mark != null ? pnl(p.symbol, p.direction, p.volume, p.entry, mark) : null;
+    try { live = mark != null ? pnl(p.symbol, p.direction, p.volume, p.entry, mark) : null; } catch (e) { live = null; }
     floating += live || 0;
-    usedMargin += marginPerLot(p.symbol, mark || p.entry) * p.volume;
+    try { usedMargin += marginPerLot(p.symbol, mark || p.entry) * p.volume; } catch (e) { /* unknown margin */ }
     openRisk += riskToStop(p);
     return { ...p, mark, pnl: live == null ? null : round(live, 2) };
   }));
@@ -54,9 +61,11 @@ async function snapshot() {
 
 async function open({ item, volume, fill, riskAmount }) {
   const s = item.signal;
+  const uid = item.source === 'tradepedia' ? s.provider_id : null;
   const p = { id: item.id, symbol: item.broker_symbol, direction: s.direction, volume,
     entry: round(fill, INSTRUMENTS[item.broker_symbol].digits), sl: s.sl, tp: s.tp ?? null,
-    risk_amount: round(riskAmount, 2), opened_at: new Date().toISOString() };
+    risk_amount: round(riskAmount, 2), opened_at: new Date().toISOString(),
+    uid, feed: uid ? 'tp' : 'yahoo', target: s.target || 't1', source: item.source };
   await db().hset(K.positions, { [p.id]: p });
   return p;
 }
@@ -67,20 +76,41 @@ async function close(p, price, reason, at = new Date()) {
   if (!removed) return null;
   const profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, price), 2);
   const balance = await db().incrbyfloat(K.balance, profit);
+  const risk = p.risk_amount > 0 ? p.risk_amount : null;
   const rec = { ...p, exit: round(price, INSTRUMENTS[p.symbol].digits), pnl: profit, reason,
-    closed_at: at.toISOString(), balance_after: round(Number(balance), 2) };
+    r: risk ? round(profit / risk, 2) : null, closed_at: at.toISOString(), balance_after: round(Number(balance), 2) };
   await db().lpush(K.closed, rec);
-  await db().ltrim(K.closed, 0, 199);
+  await db().ltrim(K.closed, 0, 499);
   return rec;
 }
 
-// Walk 5-minute candles since each position opened; close on the first stop or target touch.
+// Tradepedia already records when T1/T2/T3 and the stop were reached on XM's prices.
+// Our stop is s2 and our target is the chosen T, so those dates settle the trade exactly.
+function reachedExit(p, raw) {
+  if (!raw) return null;
+  const opened = Date.parse(p.opened_at);
+  const at = (k) => { const t = tradepedia.serverToUtc(raw[k]); return t && t >= opened - 60000 ? t : null; };
+  const stopAt = Number(raw.s2) === Number(p.sl) ? at('reachedStopDate') : null;
+  const tKey = { t1: 'reachedT1Date', t2: 'reachedT2Date', t3: 'reachedT3Date' }[p.target || 't1'];
+  const tpAt = p.tp != null && Number(raw[p.target || 't1']) === Number(p.tp) ? at(tKey) : null;
+  if (stopAt && (!tpAt || stopAt <= tpAt)) return { price: p.sl, reason: 'stop-loss', at: stopAt };
+  if (tpAt) return { price: p.tp, reason: 'take-profit', at: tpAt };
+  return null;
+}
+
+// Walk candles since each position opened; close on the first stop or target touch.
 // If one candle touches both, assume the stop (the conservative reading).
 async function checkStops() {
   const closedNow = [];
   for (const p of await positions()) {
     let data;
-    try { data = await market.fiveMinute(p.symbol); } catch (e) { continue; }
+    try { data = await market.candles(p.symbol, feedOf(p)); } catch (e) { continue; }
+    const hit = data.feed === 'tp' ? reachedExit(p, data.raw) : null;
+    if (hit) {
+      const rec = await close(p, hit.price, hit.reason, new Date(hit.at));
+      if (rec) closedNow.push(rec);
+      continue;
+    }
     const half = INSTRUMENTS[p.symbol].spread / 2;
     const opened = Date.parse(p.opened_at);
     const buy = p.direction === 'BUY';
@@ -103,4 +133,5 @@ async function checkStops() {
   return closedNow;
 }
 
-module.exports = { START_BALANCE, ensureAccount, positions, snapshot, open, close, checkStops, todaysLoss, riskToStop };
+module.exports = { START_BALANCE, ensureAccount, positions, snapshot, open, close, checkStops, todaysLoss, riskToStop,
+  closedTrades, reachedExit };
