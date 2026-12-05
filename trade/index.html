@@ -443,11 +443,13 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <div class="set-group">
             <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only once its helper (next setting) has proven it can pick winners.</div></div>
               <input type="checkbox" class="switch" role="switch" id="sAuto" aria-describedby="autoNote"></div>
-            <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Model</b>: a calculator that learned from past signals which kinds tend to win. <b>Rulebook</b>: a simple points list, shown in the Rulebook &amp; model tab. Either one is used only after it has proven itself.</div></div>
+            <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Model</b>: a calculator that learned from past signals which kinds tend to win. <b>Rulebook</b>: a simple points list, shown in the Rulebook &amp; model tab. Autopilot waits until it has proven itself, unless you switch on the next setting.</div></div>
               <div class="mini-seg" id="sAutoBy"><button type="button" data-v="model">Model</button><button type="button" data-v="rulebook">Rulebook</button></div></div>
+            <div class="set-row"><div><div class="t">Use it before it has proven itself</div><div class="d" id="earlyNote">Let autopilot follow its helper now, before the helper has passed its test.</div></div>
+              <input type="checkbox" class="switch" role="switch" id="sEarly" aria-describedby="earlyNote"></div>
             <div class="set-row"><div><div class="t"><label for="sProb">Lowest chance to win</label></div><div class="d">Skip a signal if the model gives it less than this chance of reaching the take-profit before the stop-loss.</div></div>
               <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sProb" min="40" max="90" step="1"><span class="range-val" id="sProbV"></span></div></div>
-            <div class="set-row"><div><div class="t"><label for="sEV">Lowest expected profit</label></div><div class="d" id="evNote">Skip a signal unless trades like it make at least this much on average, after wins and losses.</div></div>
+            <div class="set-row"><div><div class="t"><label for="sEV">Lowest expected profit</label></div><div class="d" id="evNote">Skip a signal unless trades like it make at least this much on average, after wins, losses and XM's spread.</div></div>
               <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sEV" min="-20" max="100" step="5"><span class="range-val" id="sEVV"></span></div></div>
           </div>
           <h2 class="group">Every trade</h2>
@@ -671,19 +673,23 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
     $('killBanner').hidden = !s.kill;
     // best first: by the model once it is ready, otherwise by the rulebook
-    const evOf = (i) => (i.ml && i.ml.ready && i.ml.ev != null ? i.ml.ev : i.rb && i.rb.ev != null ? i.rb.ev : -9);
+    const evNet = (h) => (h.ev_net != null ? h.ev_net : h.ev);
+    const evOf = (i) => (i.ml && (i.ml.ready || st.trustEarly) && i.ml.ev != null ? evNet(i.ml) : i.rb && i.rb.ev != null ? evNet(i.rb) : -9);
     const pending = s.items.filter((i) => i.status === 'pending').sort((x, y) => evOf(y) - evOf(x));
     $('pendingCount').textContent = pending.length || '';
     $('pendingBadge').hidden = !pending.length; $('pendingBadge').textContent = pending.length;
     document.title = pending.length ? `(${pending.length}) Trade Desk` : 'Trade Desk';
     if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);
     seen = new Set(pending.map((i) => i.id));
-    // Autopilot only decides once its helper has passed its check; until then signals wait here.
+    // Autopilot decides once its helper has passed its check, or before it when Settings trusts it early.
     const helperName = st.autoBy === 'rulebook' ? 'rulebook' : 'model', helper = st.autoBy === 'rulebook' ? s.rulebook : s.model;
-    const waitNote = st.autopilot && !(helper && helper.ready)
+    const waitNote = st.autopilot && !(helper && helper.ready) && st.trustEarly
+      ? `<div class="callout wait-note">Autopilot is following the ${helperName} before it has passed its test, as you chose in Settings. It decides every signal itself, on every timeframe, counting XM's spread. <a href="?tab=settings" data-tab-link="settings">Settings</a></div>`
+      : st.autopilot && !(helper && helper.ready)
       ? `<div class="callout wait-note">Autopilot is on, but it only decides once its helper, the ${helperName}, has passed its test. It hasn't yet: ${esc(helperName === 'rulebook' ? rulebookWhy(helper) : modelWhy(helper))}. Until then, new signals wait here for your OK. <a href="?tab=rulebook" data-tab-link="rulebook">See the ${helperName}</a></div>` : '';
+    const deciding = st.autopilot && (helper && helper.ready || st.trustEarly);
     $('pending').innerHTML = waitNote + (pending.length ? pending.map(cardHTML).join('')
-      : `<p class="empty">${st.autopilot && !waitNote ? 'Autopilot decides as signals arrive. What it takes or skips is listed under Every signal.' : 'Nothing needs your OK. New Tradepedia signals appear here when they activate.'}</p>`);
+      : `<p class="empty">${deciding ? 'Autopilot decides as signals arrive. What it takes or skips is listed under Every signal.' : 'Nothing needs your OK. New Tradepedia signals appear here when they activate.'}</p>`);
     $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
     $('positions').innerHTML = a.positions.length ? `<div class="list">${a.positions.map(positionHTML).join('')}</div>` : '<p class="empty">No open positions.</p>';
     const net = s.closed.reduce((x, c) => x + c.pnl, 0);
@@ -725,8 +731,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
   function mlHTML(ml, compact) {
     if (!ml) return '';
-    if (!ml.ready || ml.p == null) return `<div class="ml"><span class="muted">Model still learning${ml.rr ? ` · could win ${ml.rr}× what it risks` : ''}</span></div>`;
-    const evTxt = ml.ev == null ? '' : ` · about <b class="${tone(ml.ev)}">${rUsd(ml.ev)}</b> a trade on average`;
+    const early = !ml.ready && S.settings && S.settings.trustEarly;
+    if ((!ml.ready && !early) || ml.p == null) return `<div class="ml"><span class="muted">Model still learning${ml.rr ? ` · could win ${ml.rr}× what it risks` : ''}</span></div>`;
+    const ev = ml.ev_net != null ? ml.ev_net : ml.ev;
+    const evTxt = ev == null ? '' : ` · about <b class="${tone(ev)}">${rUsd(ev)}</b> a trade on average${ml.ev_net != null ? ' after XM’s spread' : ''}${early ? ' <span class="muted">(model still in its test)</span>' : ''}`;
     const why = !compact && ml.contrib && ml.contrib.length ? `<div class="muted" style="font-size:13px;margin-top:2px">${ml.contrib.map((c) => (c.up ? '▲ ' : '▼ ') + esc(plainFactor(c.label))).join(' · ')}</div>` : '';
     return `<div class="ml"><div class="meter" aria-hidden="true"><i style="width:${Math.round(ml.p * 100)}%"></i></div>
       <div><b>${Math.round(ml.p * 100)}%</b> chance to win${evTxt}${why}</div></div>`;
@@ -735,8 +743,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // The rulebook's view of a signal: the dollars it expects and the rules that moved it most.
   function rbHTML(rb) {
     if (!rb || rb.ev == null) return '';
+    const ev = rb.ev_net != null ? rb.ev_net : rb.ev;
     const why = (rb.reasons || []).map((x) => `${x.w > 0 ? '▲' : '▼'} ${esc(x.label)} <span class="num">${rUsd(x.w)}</span>`).join(' · ');
-    return `<div class="rbline"><span class="rb-k">Rulebook</span> expects about <b class="${tone(rb.ev)}">${rUsd(rb.ev)}</b> a trade${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
+    return `<div class="rbline"><span class="rb-k">Rulebook</span> expects about <b class="${tone(ev)}">${rUsd(ev)}</b> a trade${rb.ev_net != null ? ' after XM’s spread' : ''}${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
       ${why ? `<div class="muted" style="font-size:13px;margin-top:2px">${why}</div>` : ''}</div>`;
   }
   const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '');
@@ -832,7 +841,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const res = i.result || {}, sig = i.signal || {};
     switch (i.status) {
       case 'executed': return `<b>Taken</b> · ${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}`
-        + `${i.reopen_of ? ' · re-opened by you' : i.auto ? ' · by autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook)' : '') : ' · approved by you'}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
+        + `${i.reopen_of ? ' · re-opened by you' : i.auto ? ' · by autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook' : ' (model') + (i.auto_early ? ', before its test)' : ')') : ' · approved by you'}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
       case 'skipped': return `<b>Skipped by autopilot</b> · ${esc(plain(i.skip_reason || ''))}`;
       case 'denied': return `<b>Denied by you</b> · stop ${esc(fmtP(sig.sl))} · target ${esc(fmtP(sig.tp))}`;
       case 'expired': return '<b>Not taken</b> · not approved in time';
@@ -876,6 +885,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const st = S.settings, m = S.model;
     if (Date.now() - settingsDirty > 4000) {
       $('sAuto').checked = st.autopilot;
+      $('sEarly').checked = !!st.trustEarly;
       $('sProb').value = Math.round(st.minProb * 100); $('sProbV').textContent = Math.round(st.minProb * 100) + '%';
       $('sEV').value = Math.round(st.minEV * 100); $('sEVV').textContent = rUsd(st.minEV); evNote(st.minEV);
       document.querySelectorAll('#sRisk button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === st.riskPct)));
@@ -890,10 +900,12 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (st.autoBy === 'rulebook') {
       $('autoNote').textContent = book && book.ready
         ? `The rulebook has proven itself: of its last guesses, the signals it liked made ${rUsd(book.picked.avg)} each, against ${rUsd(book.all.avg)} for all signals. Signals it skips are listed under Trades, in Every signal.`
+        : st.trustEarly ? `The rulebook hasn't proven itself yet (${rulebookWhy(book)}), but you've told autopilot to follow it anyway.`
         : `Waiting for the rulebook to prove itself: ${rulebookWhy(book)}. Until then every signal waits for you.`;
     } else {
       $('autoNote').textContent = m && m.ready
         ? `The model has proven itself on ${m.metrics.test} recent signals it never saw: the ones it would have taken made ${rUsd(m.metrics.picked_avg_r)} each, against ${rUsd(m.metrics.all_avg_r)} for all of them. Signals it skips are listed under Trades, in Every signal.`
+        : st.trustEarly ? `The model hasn't proven itself yet (${modelWhy(m)}), but you've told autopilot to follow it anyway.`
         : `Waiting for the model to prove itself: ${modelWhy(m)}. Until then every signal waits for you.`;
     }
     const per = Math.floor(st.maxOpenRisk / st.riskPct);
@@ -927,11 +939,12 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     setTimeout(() => ($('setMsg').textContent = ''), 2500);
   }
   $('sAuto').addEventListener('change', (e) => saveSettings({autopilot: e.target.checked}));
+  $('sEarly').addEventListener('change', (e) => saveSettings({trustEarly: e.target.checked}));
   $('sMt5').addEventListener('change', (e) => saveSettings({mt5: e.target.checked}));
   $('sProb').addEventListener('input', (e) => { settingsDirty = Date.now(); $('sProbV').textContent = e.target.value + '%'; });
   $('sProb').addEventListener('change', (e) => saveSettings({minProb: Number(e.target.value) / 100}));
   function evNote(v) {
-    $('evNote').textContent = `Skip a signal unless trades like it make at least this much on average, after wins and losses. At ${usd(riskAmt())} risked a trade, that is ${cents(v)}. $0 means break even.`;
+    $('evNote').textContent = `Skip a signal unless trades like it make at least this much on average, after wins, losses and XM's spread. At ${usd(riskAmt())} risked a trade, that is ${cents(v)}. $0 means break even.`;
   }
   $('sEV').addEventListener('input', (e) => { settingsDirty = Date.now(); const v = Number(e.target.value) / 100; $('sEVV').textContent = rUsd(v); evNote(v); });
   $('sEV').addEventListener('change', (e) => saveSettings({minEV: Number(e.target.value) / 100}));

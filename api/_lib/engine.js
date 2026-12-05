@@ -44,6 +44,19 @@ function toSignal(item) {
     parseConfident: s.parse_confident !== false };
 }
 
+// XM's spread is paid on every trade: a buy fills one spread above Tradepedia's entry and a sell
+// closes one spread above its target or stop. That is one spread of money per trade, win or lose,
+// so the expected result after it is (expected x stop - spread) / (stop + spread), counted against
+// the real risk. On M5 crypto the spread can be bigger than the whole way to target 1 (ETCUSD,
+// 5 Dec: 1.9% spread, target 1.7% away), and such a trade loses even when Tradepedia marks a win.
+function afterSpread(ev, sig, spread) {
+  const stop = Math.abs(Number(sig && sig.entry) - Number(sig && sig.sl));
+  if (ev == null || !(stop > 0) || !(spread > 0)) return ev;
+  return Math.round(((ev * stop - spread) / (stop + spread)) * 100) / 100;
+}
+const spreadOf = (ctx, symbol) => (ctx.quote && ctx.quote.ask > ctx.quote.bid ? ctx.quote.ask - ctx.quote.bid
+  : (INSTRUMENTS[symbol] && INSTRUMENTS[symbol].spread) || 0);
+
 const uidOf = (item) => (item.source === 'tradepedia' && item.signal && item.signal.provider_id) || null;
 const rulesFor = (st) => ({ ...RULES, targetPct: st.riskPct, maxOpenRiskPct: st.maxOpenRisk });
 
@@ -101,7 +114,11 @@ async function context(item, { isDuplicate, account } = {}) {
   const af = activationFill(item);
   const ctx = { signal: sig, spec: sp, mappingConfident: r.confident, quote, equity: acct.equity,
     freeMargin: acct.free_margin, marginPerLot: margin, openRisk: acct.open_risk, dailyLoss,
-    isDuplicate: !!isDuplicate, connected, now: new Date(), killSwitch: !!kill, fillAt: af ? af.price : null };
+    isDuplicate: !!isDuplicate, connected, now: new Date(), killSwitch: !!kill, fillAt: af ? af.price : null,
+    // How far the market is from the entry, on the bid chart Tradepedia draws: a fill at the
+    // activation entry has not moved, and a live Tradepedia fill is measured on the bid, so the
+    // spread (a cost, counted below) is never read as the price running away from the entry.
+    driftAt: af ? Number(item.tp_raw.en) : uid && quote ? quote.bid : null };
   return { ctx, symbol, reason: r.reason };
 }
 
@@ -175,14 +192,30 @@ async function assess(item) {
   if (d.action === 'EXECUTE') await fill(item, d, ctx, st);
   else if (d.action === 'NEEDS_APPROVAL') {
     const onlyAutoOff = d.reviews.every((r) => /switched off/.test(r));
-    // Autopilot follows the model, or the rulebook (Settings), once that one has passed its check.
+    // Autopilot follows the model, or the rulebook (Settings), once that one has passed its check,
+    // or before it, when Settings says to trust it early. Either way it judges the expected
+    // result after XM's spread, on every timeframe.
     const ml = item.ml, rb = item.rb;
     const sign = (v) => (v > 0 ? '+' : '');
-    const judge = st.autoBy === 'rulebook'
-      ? (rb && rb.ready ? { by: 'rulebook', ok: rb.ev >= st.minEV, why: `rulebook: expected ${sign(rb.ev)}${rb.ev}R` } : null)
-      : (ml && ml.ready && ml.ev != null ? { by: 'model', ok: ml.p >= st.minProb && ml.ev >= st.minEV,
-        why: `model: ${Math.round(ml.p * 100)}% chance of the target, expected ${sign(ml.ev)}${ml.ev}R` } : null);
+    const spread = spreadOf(ctx, symbol);
+    if (ml && ml.ev != null) ml.ev_net = afterSpread(ml.ev, item.signal, spread);
+    if (rb && rb.ev != null) rb.ev_net = afterSpread(rb.ev, item.signal, spread);
+    const usable = (h) => h && (h.ready || st.trustEarly);
+    const evWords = (ev, net) => (net == null || net === ev ? `expected ${sign(ev)}${ev}R`
+      : `expected ${sign(ev)}${ev}R before the spread and ${sign(net)}${net}R after it`);
+    let judge = null;
+    if (st.autoBy === 'rulebook') {
+      if (usable(rb) && rb.ev != null) {
+        const ev = rb.ev_net ?? rb.ev;
+        judge = { by: 'rulebook', early: !rb.ready, ok: ev >= st.minEV, why: `rulebook: ${evWords(rb.ev, rb.ev_net)}` };
+      }
+    } else if (usable(ml) && ml.p != null && ml.ev != null) {
+      const ev = ml.ev_net ?? ml.ev;
+      judge = { by: 'model', early: !ml.ready, ok: ml.p >= st.minProb && ev >= st.minEV,
+        why: `model: ${Math.round(ml.p * 100)}% chance of the target, ${evWords(ml.ev, ml.ev_net)}` };
+    }
     if (st.autopilot && onlyAutoOff && judge) {
+      item.auto_early = judge.early;
       if (judge.ok) {
         const d2 = evaluate(ctx, { approved: true, rules });
         if (d2.action === 'EXECUTE') { Object.assign(item, fields(d2, symbol)); await fill(item, d2, ctx, st); item.auto = true; item.auto_by = judge.by; }

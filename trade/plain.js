@@ -24,6 +24,8 @@
     [/^no ([\d.]+)-lot step lands between ([\d.]+)% and ([\d.]+)% risk$/, (m) => `no trade size keeps the risk between ${m[2]}% and ${m[3]}%`],
     [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R$/, (m, money) => `the model gave it a ${m[1]}% chance to win, about ${money(Number(m[2]))} a trade on average: under your Autopilot minimums`],
     [/^rulebook: expected ([+-]?[\d.]+)R$/, (m, money) => `the rulebook expected about ${money(Number(m[1]))} a trade: under your Autopilot minimum`],
+    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R before the spread and ([+-]?[\d.]+)R after it$/, (m, money) => `the model gave it a ${m[1]}% chance to win, but after XM's spread it comes to about ${money(Number(m[3]))} a trade on average (${money(Number(m[2]))} before it): under your Autopilot minimums`],
+    [/^rulebook: expected ([+-]?[\d.]+)R before the spread and ([+-]?[\d.]+)R after it$/, (m, money) => `after XM's spread the rulebook expected about ${money(Number(m[2]))} a trade (${money(Number(m[1]))} before it): under your Autopilot minimum`],
   ];
   // Without account figures, a result in R reads as a multiple of the risk.
   const timesRisk = (r) => `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2).replace(/\.?0+$/, '')}× the risk`;

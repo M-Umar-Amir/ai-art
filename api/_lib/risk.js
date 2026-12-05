@@ -111,7 +111,8 @@ function priceAndSize(ctx, rules, d) {
   if (side * (mark - sl) <= 0) { d.rejects.push('price is already through the stop-loss'); return; }
   if (tp != null && side * (tp - mark) <= 0) { d.rejects.push('price has already reached the take-profit'); return; }
   if (sig.entry != null) {
-    const deviation = Math.abs(fill - sig.entry) / Math.abs(sig.entry - sl);
+    // ctx.driftAt: where the market is on the entry's own chart (the spread is a cost, not a move).
+    const deviation = Math.abs((ctx.driftAt != null ? ctx.driftAt : fill) - sig.entry) / Math.abs(sig.entry - sl);
     if (deviation > rules.maxEntryDeviationOfSl) {
       d.reviews.push(`price is ${Math.round(deviation * 100)}% of the SL distance away from the signal entry`);
     }
