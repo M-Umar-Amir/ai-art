@@ -145,11 +145,16 @@ function auc(scores, labels) {
 }
 
 // Rows -> labelled samples for target t (decided signals only: target or stop reached).
-function samplesFor(rows, t = 't1') {
+// Signals activated in the last 6 hours count only once Tradepedia has ended them: before that,
+// the quick target hits are known and the slow losers are not, so the newest (test) slice would
+// look like all winners.
+const SETTLE_MS = 6 * 3600e3;
+function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS } = {}) {
   const out = [];
   for (const row of rows) {
     const o = outcome(row.raw);
     if (!o || o.r[t] == null || o.r[t] === 0) continue;
+    if (!o.final && (o.act || row.act || 0) > now - settleMs) continue;
     out.push({ f: features(row), y: o.r[t] > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], act: o.act || row.act || 0, row });
   }
   return out.sort((a, b) => a.act - b.act);
@@ -164,8 +169,8 @@ const label = (k) => LABELS[k] || k.replace(/^tf=/, 'timeframe ').replace(/^cls=
   .replace(/^area=/, 'target area ').replace(/^stT=|^stW=/, 'state ');
 
 // Train with a walk-forward check, then refit on everything.
-function trainModel(rows, t = 't1') {
-  const all = samplesFor(rows, t);
+function trainModel(rows, t = 't1', opts = {}) {
+  const all = samplesFor(rows, t, opts);
   const res = { trained_at: new Date().toISOString(), target: t, n: all.length, ready: false, metrics: null, why: null };
   if (all.length < 120) { res.why = `needs at least 120 finished signals (has ${all.length})`; return { meta: res, model: null }; }
   const cut = Math.floor(all.length * 0.75);

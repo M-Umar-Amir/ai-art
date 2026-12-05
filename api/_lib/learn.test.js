@@ -229,3 +229,13 @@ test('a signal Tradepedia already finished is not traded after the fact', () => 
   const item = { source: 'tradepedia', signal: { entry: 100 }, tp_raw: raw({}) };
   assert.deepEqual(E.activationFill(item), { at: Date.parse('2026-12-01T08:00:00Z'), price: 100 });
 });
+
+test('fresh signals wait 6 hours unless Tradepedia ended them (no quick-winner bias)', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const fresh = { raw: raw({ activationDate: '2026.12.05 13:30:00', reachedT1Date: '2026.12.05 13:40:00', currentStatus: 'Target 1' }) };   // 11:30 UTC
+  const ended = { raw: raw({ activationDate: '2026.12.05 13:30:00', reachedStopDate: '2026.12.05 13:45:00', currentStatus: 'Stop' }) };
+  const old = { raw: raw({ activationDate: '2026.12.05 03:00:00', reachedT1Date: '2026.12.05 04:00:00', currentStatus: 'Target 1' }) };
+  const got = L.samplesFor([fresh, ended, old], 't1', { now });
+  assert.equal(got.length, 2);
+  assert.deepEqual(got.map((x) => x.y).sort(), [0, 1]);
+});
