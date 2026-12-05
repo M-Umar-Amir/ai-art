@@ -54,13 +54,14 @@ async function login() {
 }
 
 // Read-only admin calls. The allow-list makes a write impossible by accident.
-const READ_ONLY = new Set(['getUserNoteDets', 'getProfileList', 'profileDets', 'getUserProfile', 'getUserSignalStatus']);
+const READ_ONLY = new Set(['getUserNoteDets', 'getProfileList', 'profileDets', 'getUserProfile', 'getUserSignalStatus',
+  'autoProfileDetsDefault', 'autoProfileDets']);
 async function call(path, body) {
   if (!READ_ONLY.has(path)) throw new Error(`Tradepedia ${path} is not on the read-only list`);
   for (let attempt = 0; attempt < 2; attempt++) {
     const session = (attempt === 0 && (await db().get(SESSION_KEY))) || (await login());
     const res = await fetch(API + path, { method: 'POST', headers: baseHeaders(session),
-      body: JSON.stringify({ userID: session.userId, ...body }), signal: AbortSignal.timeout(20000) });
+      body: JSON.stringify({ userID: session.userId, ...(typeof body === 'function' ? body(session) : body) }), signal: AbortSignal.timeout(20000) });
     if (res.status === 401 || res.status === 403) { await db().del(SESSION_KEY); continue; }
     if (!res.ok) throw new Error(`Tradepedia ${path} HTTP ${res.status}`);
     return res.json();
@@ -317,44 +318,78 @@ async function remember(key, ms, load) {
   return value;
 }
 
+const scoreFilters = (score) => (score || []).map((a) => a.split(':')).filter((a) => a.length === 3)
+  .map(([a, e, i]) => ({ strategies: [a], scoreFrom: e, scoreTo: i }));
 function listBody(p, symbols, from) {
   return { forceLang: false, apiKey: null, getDebugMessages: false, getIncludeOriginal: false, includeSymbols: true,
     getIncludeCandles: false, getIncludeLnrArray: false, getIncludeOptimized: false, getIncludeSignals: true, lang: 'en',
     symbolList: symbols, timeframeList: p.timeframes,
     mainFilter: { patterns: [], quality: [], stateWave: p.stateW || [], stateTrend: p.stateT || [], Strategies: p.strategies || [] },
-    filters: (p.score || []).map((a) => a.split(':')).filter((a) => a.length === 3)
-      .map(([a, e, i]) => ({ strategies: [a], scoreFrom: e, scoreTo: i })),
-    signalFrom: from, signalCount: 50, onlySignals: true };
+    filters: scoreFilters(p.score), signalFrom: from, signalCount: 50, onlySignals: true };
 }
 
-// only / tfs: the Search tab's chosen symbols and timeframes (within the profile).
-async function listSignals({ kind = 'pending', from = 0, cat = '', only = null, tfs = null } = {}) {
+// "My Signals" lists come from Tradepedia's default signal profile (autoProfileDetsDefault), falling
+// back to Top Signals (autoProfileDets for user 0): what its signals page does (filtersService.filters
+// with source 'mine'). The profile's symbols, timeframes, strategies, states and score filters drive the lists.
+const csv = (v) => String(v ?? '').split(',').filter((x) => x !== '');
+function profileFilters(e, source) {
+  if (!e || !e.profile_symbols) throw new Error('signal profile not available');
+  return { source, id: String(e.profile_id ?? e.id ?? ''), name: String(e.profile_name ?? e.name ?? '').trim() || null,
+    symbols: csv(e.profile_symbols), timeframes: csv(e.profile_timeframe), strategies: csv(e.profile_strategies),
+    stateT: csv(e.profile_stateT), stateW: csv(e.profile_stateW), score: csv(e.profile_score) };
+}
+async function mySignalsProfile() {
+  return remember('mine', 120000, async () => {
+    try {
+      const d = await call('autoProfileDetsDefault', (ss) => ({ logUserID: ss.userId }));
+      return profileFilters(d && d.autoProfileDets, 'default');
+    } catch (e) {
+      const d = await call('autoProfileDets', (ss) => ({ userID: 0, logUserID: ss.userId }));
+      return profileFilters(d && d.autoProfileDets, 'top');
+    }
+  });
+}
+function slimList(d) {
+  if (!Array.isArray(d && d.signals)) throw new Error('Tradepedia returned no signal list');
+  const signals = d.signals.map((x) => ({
+    symbol: { digits: x.symbol && Number.isFinite(x.symbol.digits) ? x.symbol.digits : 2, category: x.symbol && x.symbol.category },
+    signalActual: Object.fromEntries(LIST_FIELDS.map((k) => [k, x.signalActual ? x.signalActual[k] ?? null : null])),
+  })).filter((x) => x.signalActual.uid);
+  return { signals, hasNext: d.hasNext === true };
+}
+async function analyzerPost(path, body) {
+  const res = await fetch(ANALYZER + path, { method: 'POST', headers: { ...analyzerHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
+  if (!res.ok) throw new Error(`Tradepedia signal list HTTP ${res.status}`);
+  return slimList(await res.json());
+}
+const headOf = (p) => ({ profile: { id: p.id, name: p.name, source: p.source, symbols: p.symbols.length, timeframes: p.timeframes } });
+
+async function listSignals({ kind = 'pending', from = 0, cat = '' } = {}) {
   const path = LISTS[kind];
   if (!path) throw new Error('unknown list');
-  const profile = (await db().get(PROFILE_KEY)) || (await syncProfile());
-  const base = profile.main && profile.main.symbols.length ? profile.main
-    : { id: profile.id, name: profile.name, symbols: profile.symbols, timeframes: profile.timeframes };
-  const p = tfs && tfs.length ? { ...base, timeframes: base.timeframes.filter((t) => tfs.includes(t)) } : base;
-  let symbols = only && only.length ? base.symbols.filter((s) => only.includes(s)) : base.symbols;
+  const p = await mySignalsProfile();
+  let symbols = p.symbols;
   if (/^[1-5]$/.test(String(cat))) {
     const c = await catalog();
-    symbols = symbols.filter((s) => String((c.map[s] || [''])[0]).startsWith(`${cat}.`));
+    symbols = symbols.filter((x) => String((c.map[x] || [''])[0]).startsWith(`${cat}.`));
   }
-  const head = { profile: { id: base.id, name: base.name, symbols: base.symbols.length, timeframes: base.timeframes } };
-  if (!symbols.length || !p.timeframes.length) return { ...head, signals: [], hasNext: false };
+  if (!symbols.length || !p.timeframes.length) return { ...headOf(p), signals: [], hasNext: false };
   const start = Math.max(0, Number(from) || 0);
-  return remember(`${kind}|${start}|${cat}|${base.id}|${symbols.join(',').slice(0, 400)}|${p.timeframes.join(',')}`, 60000, async () => {
-    const res = await fetch(ANALYZER + path, { method: 'POST', headers: { ...analyzerHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(listBody(p, symbols, start)), signal: AbortSignal.timeout(25000) });
-    if (!res.ok) throw new Error(`Tradepedia signal list HTTP ${res.status}`);
-    const d = await res.json();
-    if (!Array.isArray(d && d.signals)) throw new Error('Tradepedia returned no signal list');
-    const signals = d.signals.map((x) => ({
-      symbol: { digits: x.symbol && Number.isFinite(x.symbol.digits) ? x.symbol.digits : 2, category: x.symbol && x.symbol.category },
-      signalActual: Object.fromEntries(LIST_FIELDS.map((k) => [k, x.signalActual ? x.signalActual[k] ?? null : null])),
-    })).filter((x) => x.signalActual.uid);
-    return { ...head, signals, hasNext: d.hasNext === true };
-  });
+  return remember(`${kind}|${start}|${cat}|${p.id}|${p.symbols.length}`, 20000,
+    async () => ({ ...headOf(p), ...(await analyzerPost(path, listBody(p, symbols, start))) }));
+}
+
+// The Search tab: Tradepedia's own search body, one entry per symbol x timeframe.
+async function searchSignals({ status = 'pending', symbols = [], timeframes = [], from = 0 } = {}) {
+  const p = await mySignalsProfile();
+  if (!symbols.length || !timeframes.length) return { ...headOf(p), signals: [], hasNext: false };
+  const body = { apiKey: null, getDebugMessages: false, getIncludeOriginal: false, getIncludeCandles: false, getIncludeLnrArray: false,
+    getIncludeOptimized: false, getIncludeSignals: true, includeSymbols: true, lang: 'en',
+    symbols: symbols.flatMap((x) => timeframes.map((t) => ({ symbol: x, timeframe: t }))),
+    mainFilter: { timeframes, patterns: [], quality: [], stateWave: p.stateW, stateTrend: p.stateT, strategies: p.strategies },
+    filters: scoreFilters(p.score), signalFrom: Math.max(0, Number(from) || 0), signalCount: 50, onlySignals: false };
+  return { ...headOf(p), ...(await analyzerPost(status === 'active' ? LISTS.active : LISTS.pending, body)) };
 }
 
 // Everything the signal detail panel draws: levels, dates, gauges, candles, indicator lines, the optimized path.
@@ -388,5 +423,5 @@ async function currentPrice(symbol) {
 }
 
 module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile, activeProfiles,
-  pageNotes, isActivation, serverToUtc, serverOffsetHours, dirOf, priceAt, compactRaw, listSignals, fullDetail, currentPrice,
+  pageNotes, isActivation, serverToUtc, serverOffsetHours, dirOf, priceAt, compactRaw, listSignals, searchSignals, mySignalsProfile, fullDetail, currentPrice,
   POLL_KEY, PROFILE_KEY };

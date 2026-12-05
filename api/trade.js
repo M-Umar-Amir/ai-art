@@ -236,9 +236,10 @@ async function retrain(res) {
 async function tpSignals(res, q) {
   const kind = ['pending', 'active', 'cancelled'].includes(q.kind) ? q.kind : 'pending';
   const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter((x) => /^[A-Za-z0-9._#-]{1,30}$/.test(x)).slice(0, 30);
-  const out = await tradepedia.listSignals({ kind, from: Number(q.from) || 0, cat: String(q.cat || ''),
-    only: list(q.sym), tfs: list(q.tf) });
-  res.setHeader('Cache-Control', 'private, max-age=30');
+  const out = q.search
+    ? await tradepedia.searchSignals({ status: q.kind === 'active' ? 'active' : 'pending', symbols: list(q.sym), timeframes: list(q.tf), from: Number(q.from) || 0 })
+    : await tradepedia.listSignals({ kind, from: Number(q.from) || 0, cat: String(q.cat || '') });
+  res.setHeader('Cache-Control', 'no-store');
   res.status(200).json(out);
 }
 
@@ -254,10 +255,9 @@ async function tpSignal(res, q) {
 
 // The profile's symbols for the Search tab's suggestions.
 async function tpSymbols(res) {
-  const p = await db().get(tradepedia.PROFILE_KEY);
-  const m = (p && p.main) || p || {};
-  res.setHeader('Cache-Control', 'private, max-age=300');
-  res.status(200).json({ name: m.name || null, symbols: m.symbols || [], timeframes: m.timeframes || [] });
+  const m = await tradepedia.mySignalsProfile();
+  res.setHeader('Cache-Control', 'private, max-age=120');
+  res.status(200).json({ name: m.name, source: m.source, symbols: m.symbols, timeframes: m.timeframes });
 }
 
 async function tpPrice(res, q) {

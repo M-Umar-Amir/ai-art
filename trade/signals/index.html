@@ -108,6 +108,8 @@ button{text-transform:none}
 .sig-cards{display:grid;gap:12px;margin-bottom:12px}
 .sig-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
 .sig-search{margin-top:16px}
+/* the chips row and the list are the column's own children (as in Tradepedia's DOM), so the list scrolls inside */
+#listArea{display:contents}
 .sig-label{margin:16px 0 8px;color:var(--secondary-label,#9ca3af);font-size:.875rem}
 .sig-suggestions{margin:6px 0 0;padding:4px;max-height:220px;overflow-y:auto;border-radius:12px;background:#1d2430;list-style:none}
 .sig-suggestions button{display:block;width:100%;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:#fff;font-family:Play,sans-serif;text-align:start;cursor:pointer}
@@ -281,7 +283,7 @@ button{text-transform:none}
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   }
-  function lock(msg) { localStorage.removeItem('tradeKey'); key = null; $('page').hidden = true; $('locked').hidden = false; $('loginMsg').textContent = msg || ''; }
+  function lock(msg) { liveTimers.forEach(clearInterval); localStorage.removeItem('tradeKey'); key = null; $('page').hidden = true; $('locked').hidden = false; $('loginMsg').textContent = msg || ''; }
   $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
 
   // ---- Tradepedia's helpers ----
@@ -339,7 +341,7 @@ button{text-transform:none}
   }
   const listKey = () => (tab === 'search' ? 'search' : `${tab}|${cat[tab] || ''}`);
   function query(from) {
-    if (tab === 'search') return `&kind=${search.status}&from=${from}&sym=${encodeURIComponent(search.symbols.join(','))}&tf=${encodeURIComponent(search.tfs.join(','))}`;
+    if (tab === 'search') return `&search=1&kind=${search.status}&from=${from}&sym=${encodeURIComponent(search.symbols.join(','))}&tf=${encodeURIComponent(search.tfs.join(','))}`;
     return `&kind=${tab}&from=${from}${cat[tab] ? '&cat=' + cat[tab] : ''}`;
   }
   async function load(force) {
@@ -358,15 +360,21 @@ button{text-transform:none}
     catch (e) { L.moreFailed = true; }
     L.more = false; if (listKey() === id) renderList();
   }
+  // Re-rendering keeps the list where it was scrolled; a new tab, category or search starts at the top.
+  let shownKey = null;
+  const viewKey = () => listKey() + (tab === 'search' ? (search.done ? ':results' : ':form') : '');
   function renderList() {
+    const prev = $('listScroll'), keep = prev && shownKey === viewKey() ? prev.scrollTop : 0;
     document.querySelectorAll('#tabs [data-tab]').forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', String(on)); });
     const area = $('listArea');
     if (tab === 'search') { area.innerHTML = search.done ? `<div class="sig-actions"><button type="button" class="ui-btn" data-refine>Refine Search</button>
-        <button type="button" class="ui-btn ui-btn--red" data-clear>Clear Search</button></div><div class="sig-scroll" id="listScroll">${results(lists.search, EMPTY.search, search.status !== 'pending')}</div>` : searchForm(); }
+        <button type="button" class="ui-btn ui-btn--red" data-clear>Clear Search</button></div><div class="sig-scroll" id="listScroll">${results(lists.search, EMPTY.search, search.status !== 'pending')}</div>` : `<div class="sig-scroll" id="listScroll">${searchForm()}</div>`; }
     else area.innerHTML = `<div class="sig-chips"><button type="button" class="sig-chip${cat[tab] === null ? ' is-active' : ''}" data-cat=""> All </button>
         ${CATS.map(([c, l]) => `<button type="button" class="sig-chip${cat[tab] === c ? ' is-active' : ''}" data-cat="${c}"> ${l} </button>`).join('')}</div>
       <div class="sig-scroll" id="listScroll">${results(lists[listKey()], EMPTY[tab], tab !== 'pending')}</div>`;
-    fades($('listScroll'));
+    shownKey = viewKey();
+    const el = $('listScroll'); if (el && keep) el.scrollTop = keep;
+    fades(el);
     if (!selected) renderEmptyDetail();
   }
   function searchForm() {
@@ -387,7 +395,7 @@ button{text-transform:none}
   }
   async function loadSearchFilters() {
     if (search.all.length) return;
-    try { const d = await call('tpsymbols'); search.all = d.symbols || []; search.timeframes = d.timeframes || []; } catch (e) { /* keep empty */ }
+    try { const d = await call('tpsymbols'); search.all = d.symbols || []; search.timeframes = d.timeframes || []; if (!search.tfs.length) search.tfs = [...search.timeframes]; } catch (e) { /* keep empty */ }
     if (tab === 'search') renderList();
   }
 
@@ -423,6 +431,7 @@ button{text-transform:none}
     if (req !== detailReq) return;
     renderDetail(d);
   }
+  const detailSig = (d) => { const a = d.signal.signalActual, c = d.candles || []; return [a.currentStatus, a.reachedT1Date, a.reachedT2Date, a.reachedT3Date, a.reachedStopDate, a.reachedEarlyExitDate, c.length && c[c.length - 1].date].join('|'); };
   function renderDetail(d) {
     const a = d.signal.signalActual, sell = isSell(a), dg = d.symbol?.digits ?? 2;
     const lv = (v) => (v == null ? '-' : Number(v).toFixed(dg));
@@ -431,7 +440,7 @@ button{text-transform:none}
     const dates = [['Inception Date', a.signalInceptionDate ? new Date(a.signalInceptionDate) : null], ['Activation Date', serverDate(a.activationDate)],
       ['Target 1 Date', serverDate(a.reachedT1Date)], ['Target 2 Date', serverDate(a.reachedT2Date)], ['Target 3 Date', serverDate(a.reachedT3Date)],
       ['Stop Date', serverDate(a.reachedStopDate)], ['Exit Date', serverDate(a.reachedEarlyExitDate)]].filter(([k, v], i) => i === 0 || v !== null);
-    current = {symbol: a.symbol, sell, dg};
+    current = {symbol: a.symbol, sell, dg, sig: detailSig(d)};
     $('detail').innerHTML = `<button type="button" class="sig-back" data-back><i aria-hidden="true" class="ph-bold ph-arrow-left"></i> Signals </button>
       <header class="det-head"><h2>${esc(a.symbol)}</h2><div class="det-head__badges"><span class="ui-badge ${sell ? 'ui-tone--red' : 'ui-tone--green'}"> ${sell ? 'SELL' : 'BUY'} </span>
         <span class="ui-badge ui-tone--neutral">${esc(a.timeframe)}</span>${status ? `<span class="ui-badge ui-tone--neutral">${esc(status)}</span>` : ''}</div></header>
@@ -506,6 +515,8 @@ button{text-transform:none}
       crosshair: {vertLine: {color: 'rgba(255, 255, 255, 0.25)', labelBackgroundColor: '#1d2430'}, horzLine: {color: 'rgba(255, 255, 255, 0.25)', labelBackgroundColor: '#1d2430'}},
       rightPriceScale: {mode: 0, autoScale: true, ticksVisible: true, borderColor: hairline, scaleMargins: {top: 0.1, bottom: 0.1}},
       timeScale: {timeVisible: true, secondsVisible: true, borderColor: hairline},
+      // the mouse wheel and vertical swipes scroll the page, not the chart (drag still pans it)
+      handleScroll: {mouseWheel: false, vertTouchDrag: false}, handleScale: {mouseWheel: false},
     });
     // dates are "YYYY.MM.DD HH:mm:ss", drawn as Tradepedia draws them
     const toTime = (date) => { const [day, clock = '00:00:00'] = String(date).trim().split(' '); const [y, m, dd] = day.split('.').map(Number);
@@ -588,7 +599,37 @@ button{text-transform:none}
   document.addEventListener('visibilitychange', () => { if (!document.hidden && current) watchPrice(); });
 
   $('signOut').addEventListener('click', () => lock(''));
-  function start() { $('locked').hidden = true; $('page').hidden = false; load(); }
+  // ---- live data: the open list every 30 s, the open signal every 60 s, its price every 3 s ----
+  async function refreshList() {
+    if (document.hidden || !key || (tab === 'search' && !search.done)) return;
+    const id = listKey(), L = lists[id];
+    if (!L || L.loading || L.more || L.failed) return;
+    try {
+      const d = await call('tpsignals', query(0));
+      if (lists[id] !== L || L.loading) return;
+      const seen = new Set(d.signals.map((x) => x.signalActual.uid));
+      const rest = L.signals.length > 50 ? L.signals.slice(50).filter((x) => !seen.has(x.signalActual.uid)) : [];
+      L.signals = [...d.signals, ...rest];
+      if (!rest.length) L.hasNext = d.hasNext;
+      if (listKey() === id) renderList();
+    } catch (e) { /* keep what is shown */ }
+  }
+  async function refreshDetail() {
+    if (document.hidden || !selected || !current) return;
+    const uid = selected, req = detailReq;
+    try {
+      const d = await call('tpsignal', '&uid=' + encodeURIComponent(uid));
+      if (req !== detailReq || uid !== selected || detailSig(d) === current.sig) return;
+      const top = $('detail').scrollTop;
+      if (chart) { chart.remove(); chart = null; }
+      renderDetail(d); $('detail').scrollTop = top;
+    } catch (e) { /* keep what is shown */ }
+  }
+  let liveTimers = [];
+  function start() {
+    $('locked').hidden = true; $('page').hidden = false; load();
+    liveTimers.forEach(clearInterval); liveTimers = [setInterval(refreshList, 30000), setInterval(refreshDetail, 60000)];
+  }
   if (key) start(); else lock('');
 })();
 </script>
