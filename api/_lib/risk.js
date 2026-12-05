@@ -4,7 +4,7 @@
 const RULES = {
   minPct: 1.0, maxPct: 2.0, targetPct: 1.0,     // per-trade risk band (rule book)
   maxOpenRiskPct: 20.0,                         // combined risk of all open trades (user's limit, 5 Dec 2026; Settings can lower it)
-  maxDailyLossPct: 4.0,                         // realised loss today + this trade's risk
+  maxDailyLossPct: null,                        // no daily loss limit: paper/demo testing (user, 5 Dec 2026); a number turns it back on
   autoTrading: false,                           // testing phase: every trade needs approval
   maxEntryDeviationOfSl: 0.2,
   signalMaxAgeMinutes: 60,                      // hourly signals stay valid for one hour
@@ -73,7 +73,7 @@ function evaluate(ctx, { approved = false, rules = RULES } = {}) {
   if (!(ctx.equity > 0)) d.suspends.push('account equity unavailable');
   else {
     const dailyPct = ctx.dailyLoss / ctx.equity * 100;
-    if (dailyPct >= rules.maxDailyLossPct) d.suspends.push(`daily loss limit reached (${dailyPct.toFixed(2)}%)`);
+    if (rules.maxDailyLossPct != null && dailyPct >= rules.maxDailyLossPct) d.suspends.push(`daily loss limit reached (${dailyPct.toFixed(2)}%)`);
   }
 
   if (ctx.isDuplicate) d.rejects.push('duplicate signal');
@@ -126,7 +126,7 @@ function priceAndSize(ctx, rules, d) {
     d.rejects.push(`combined open risk would be ${openPct.toFixed(2)}% (limit ${rules.maxOpenRiskPct}%)`);
   }
   const worstDayPct = (ctx.dailyLoss + s.riskAmount) / ctx.equity * 100;
-  if (worstDayPct > rules.maxDailyLossPct) {
+  if (rules.maxDailyLossPct != null && worstDayPct > rules.maxDailyLossPct) {
     d.rejects.push(`a stop-out would take today's loss to ${worstDayPct.toFixed(2)}% (limit ${rules.maxDailyLossPct}%)`);
   }
   if (ctx.marginPerLot == null) d.reviews.push('margin requirement unknown');

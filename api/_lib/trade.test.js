@@ -61,7 +61,9 @@ test('decision table', () => {
   for (const [name, c] of Object.entries(rejects)) assert.equal(evaluate(c, { approved: true }).action, 'REJECT', name);
   assert.equal(evaluate(ctx({ killSwitch: true }), { approved: true }).action, 'SUSPEND');
   assert.equal(evaluate(ctx({ connected: false }), { approved: true }).action, 'SUSPEND');
-  assert.equal(evaluate(ctx({ dailyLoss: 40 }), { approved: true }).action, 'SUSPEND');
+  // no daily loss limit (paper testing); the check still works when a limit is set
+  assert.equal(evaluate(ctx({ dailyLoss: 40 }), { approved: true }).action, 'EXECUTE');
+  assert.equal(evaluate(ctx({ dailyLoss: 40 }), { approved: true, rules: { ...RULES, maxDailyLossPct: 4 } }).action, 'SUSPEND');
   assert.equal(evaluate(ctx({ quote: { bid: 1.09998, ask: 1.1, time: new Date(NOW - 3600e3) } })).action, 'SUSPEND');
   // margin 1100/lot x 0.02 x 1.2 = 26.4 < 1000 free: fine; risk sized on the farther entry
   const d = evaluate(ctx({ quote: { bid: 1.10098, ask: 1.101, time: NOW } }), { approved: true });
