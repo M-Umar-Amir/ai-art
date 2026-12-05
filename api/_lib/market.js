@@ -2,6 +2,8 @@
 //  - feed 'tp'   : Tradepedia's own XM candles on the signal's timeframe (any symbol Tradepedia
 //                  sends, same prices its levels are drawn on). Used whenever a uid is known.
 //  - feed 'yahoo': Yahoo Finance's public chart endpoint, for typed-in signals.
+//  - feed 'tp-live': Tradepedia's live XM bid/ask (data/current), for typed-in signals on symbols
+//                  Yahoo does not carry (most of Tradepedia's crypto). No history: one live point.
 // Results are cached in Redis so page polling never hammers either source.
 const I = require('./instruments');
 const { K, db } = require('./store');
@@ -57,11 +59,25 @@ async function quote(symbol, { uid } = {}) {
     if (!last) throw new Error(`${symbol}: Tradepedia returned no candles`);
     return { mid: last[4], bid: last[4] - half, ask: last[4] + half, time: new Date(tpQuoteTime(d)), feed: 'tp' };
   }
-  const data = await cached(K.px(symbol, 'q'), 20, async () => {
-    const c = await fetchChart(yahooOf(symbol), '1d', '1d');
-    return { price: c.price, time: c.time };
-  });
-  return { mid: data.price, bid: data.price - half, ask: data.price + half, time: new Date(data.time), feed: 'yahoo' };
+  try {
+    const data = await cached(K.px(symbol, 'q'), 20, async () => {
+      const c = await fetchChart(yahooOf(symbol), '1d', '1d');
+      return { price: c.price, time: c.time };
+    });
+    return { mid: data.price, bid: data.price - half, ask: data.price + half, time: new Date(data.time), feed: 'yahoo' };
+  } catch (err) {
+    const live = await liveQuote(symbol);
+    if (!live) throw err;
+    return live;
+  }
+}
+
+// Tradepedia's live price for a symbol, or null if it has none.
+async function liveQuote(symbol) {
+  if (!tradepedia.configured()) return null;
+  const q = await tradepedia.currentPrice(symbol).catch(() => null);
+  if (!q || !(q.bid > 0) || !(q.ask > 0)) return null;
+  return { mid: (q.bid + q.ask) / 2, bid: q.bid, ask: q.ask, time: new Date(), feed: 'tp-live' };
 }
 
 // Hourly candles for the stand-in strategy scan (cached 10 min).
@@ -80,9 +96,18 @@ async function candles(symbol, { uid, interval } = {}) {
     const d = await tradepedia.detail(uid);
     return { candles: tpCandles(d), tfSec: d.tfSec, tf: d.tf, feed: 'tp', raw: d.raw, description: d.description };
   }
-  if (interval === '60m') { const h = await hourly(symbol); return { candles: h.candles, tfSec: 3600, tf: 'H1', feed: 'yahoo' }; }
-  const m = await fiveMinute(symbol);
-  return { candles: m.candles, tfSec: 300, tf: 'M5', feed: 'yahoo' };
+  try {
+    if (interval === '60m') { const h = await hourly(symbol); return { candles: h.candles, tfSec: 3600, tf: 'H1', feed: 'yahoo' }; }
+    const m = await fiveMinute(symbol);
+    return { candles: m.candles, tfSec: 300, tf: 'M5', feed: 'yahoo' };
+  } catch (err) {
+    // No Yahoo feed: the live price as one point, so stop and target checks still run at each poll
+    // (a touch between two polls that reverses is missed). The spread is already in bid/ask.
+    const q = await liveQuote(symbol);
+    if (!q) throw err;
+    const v = q.mid;
+    return { candles: [{ t: q.time.getTime(), o: v, h: v, l: v, c: v }], tfSec: 300, tf: 'live', feed: 'tp-live' };
+  }
 }
 
 // USD per unit of a currency (Yahoo, cached 15 min). Used for crosses like EURGBP or ETHEUR.
@@ -93,4 +118,4 @@ async function usdRate(cur) {
   return v.price;
 }
 
-module.exports = { quote, hourly, fiveMinute, candles, fetchChart, usdRate, tpQuoteTime };
+module.exports = { quote, liveQuote, hourly, fiveMinute, candles, fetchChart, usdRate, tpQuoteTime };
