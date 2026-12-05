@@ -56,7 +56,7 @@ test('decision table', () => {
     noSl: ctx({ signal: { sl: null } }), duplicate: ctx({ isDuplicate: true }),
     old: ctx({ signal: { issuedAt: new Date(NOW - 3 * 3600e3) } }), unknown: ctx({ spec: null }),
     wrongSide: ctx({ signal: { sl: 1.105 } }), throughSl: ctx({ quote: { bid: 1.094, ask: 1.09402, time: NOW } }),
-    tooWide: ctx({ signal: { sl: 1.07, tp: 1.15 } }), margin: ctx({ freeMargin: 5 }), openRisk: ctx({ openRisk: 35 }),
+    tooWide: ctx({ signal: { sl: 1.07, tp: 1.15 } }), margin: ctx({ freeMargin: 5 }), openRisk: ctx({ openRisk: 195 }),   // 19.5% open + 1% > the 20% limit
   };
   for (const [name, c] of Object.entries(rejects)) assert.equal(evaluate(c, { approved: true }).action, 'REJECT', name);
   assert.equal(evaluate(ctx({ killSwitch: true }), { approved: true }).action, 'SUSPEND');

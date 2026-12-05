@@ -11,9 +11,26 @@ const registry = require('./registry');
 const strategy = require('./strategy');
 const tradepedia = require('./tradepedia');
 const learn = require('./learn');
+const rulebook = require('./rulebook');
 const settings = require('./settings');
 
 const DAY = 86400;
+const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
+
+// Tradepedia's own record of a signal: when it activated, and whether it has already ended for
+// our target (target or stop reached, closed early, or ended). Trades open at the activation date.
+function tpState(raw, target = 't1') {
+  if (!raw) return { act: null, ended: false };
+  const act = tradepedia.serverToUtc(raw.activationDate);
+  const o = learn.outcome(raw);
+  const ended = !!(o && (o.r[target] != null || o.terminal));
+  if (!ended) return { act, ended: false };
+  const r = o.r[target], at = o.at[target] || o.exit || o.stop || null;
+  const how = r === -1 ? 'hit the stop' : o.exit && o.at[target] === o.exit ? 'closed the signal early'
+    : r > 0 ? `reached ${target.toUpperCase()}` : 'ended the signal';
+  return { act, ended: true, at, how };
+}
+const endedNote = (ts, when) => `Tradepedia ${ts.how}${ts.at ? ` at ${hhmm(ts.at)} UTC` : ''}, before ${when}, so it was not traded (no trades after the fact)`;
 
 function fingerprint(s) {
   const key = s.provider_id ? `id:${s.provider_id}` : [String(s.symbol).toUpperCase(), s.direction, s.entry, s.sl, s.tp].join('|');
@@ -28,7 +45,14 @@ function toSignal(item) {
 }
 
 const uidOf = (item) => (item.source === 'tradepedia' && item.signal && item.signal.provider_id) || null;
-const rulesFor = (st) => ({ ...RULES, targetPct: st.riskPct });
+const rulesFor = (st) => ({ ...RULES, targetPct: st.riskPct, maxOpenRiskPct: st.maxOpenRisk });
+
+// A Tradepedia trade fills at Tradepedia's entry price, as of its activation date.
+function activationFill(item) {
+  const raw = item.source === 'tradepedia' ? item.tp_raw : null;
+  const at = raw ? tradepedia.serverToUtc(raw.activationDate) : null;
+  return at && Number.isFinite(Number(raw.en)) && Number(raw.en) === Number(item.signal.entry) ? { at, price: Number(raw.en) } : null;
+}
 
 async function context(item, { isDuplicate, account } = {}) {
   const sig = toSignal(item);
@@ -44,9 +68,10 @@ async function context(item, { isDuplicate, account } = {}) {
     } catch (e) { sp = null; connected = false; }
   }
   const [acct, kill, dailyLoss] = await Promise.all([account || paper.snapshot(), db().get(K.kill), paper.todaysLoss()]);
+  const af = activationFill(item);
   const ctx = { signal: sig, spec: sp, mappingConfident: r.confident, quote, equity: acct.equity,
     freeMargin: acct.free_margin, marginPerLot: margin, openRisk: acct.open_risk, dailyLoss,
-    isDuplicate: !!isDuplicate, connected, now: new Date(), killSwitch: !!kill };
+    isDuplicate: !!isDuplicate, connected, now: new Date(), killSwitch: !!kill, fillAt: af ? af.price : null };
   return { ctx, symbol, reason: r.reason };
 }
 
@@ -70,11 +95,25 @@ async function queueMt5(item, st) {
 }
 
 async function fill(item, d, ctx, st) {
-  const price = item.signal.direction === 'BUY' ? ctx.quote.ask : ctx.quote.bid;
-  const p = await paper.open({ item, volume: d.sizing.volume, fill: price, riskAmount: d.sizing.riskAmount });
+  const af = activationFill(item);
+  const price = af ? af.price : item.signal.direction === 'BUY' ? ctx.quote.ask : ctx.quote.bid;
+  const p = await paper.open({ item, volume: d.sizing.volume, fill: price, riskAmount: d.sizing.riskAmount,
+    at: af ? new Date(af.at) : new Date() });
   item.status = 'executed';
-  item.result = { ticket: p.id, price: p.entry, volume: p.volume, message: 'filled on the paper account' };
+  item.result = { ticket: p.id, price: p.entry, volume: p.volume, opened_at: p.opened_at,
+    message: af ? 'filled on the paper account at Tradepedia’s entry, as of its activation' : 'filled on the paper account' };
   if (st && st.mt5) await queueMt5(item, st);
+  try { await paper.checkStops([p]); } catch (e) { /* the next check settles it */ }
+}
+
+async function rulebookScore(item, symbol) {
+  if (!item.tp_raw) return null;
+  try {
+    const book = await rulebook.load();
+    const cls = await learn.catalogClass(item.tp_raw.symbol || symbol);
+    const act = tradepedia.serverToUtc(item.tp_raw.activationDate) || Date.parse(item.created_at);
+    return rulebook.score(book, { raw: item.tp_raw, d: item.signal.direction, cls, s: item.tp_raw.symbol || symbol }, act);
+  } catch (e) { return null; }
 }
 
 // New signal (Tradepedia, typed on the page, or the stand-in scan): size it, score it, decide.
@@ -91,20 +130,36 @@ async function assess(item) {
   if (!symbol && reason) d.rejects.splice(0, d.rejects.length, ...d.rejects.map((x) => (/not in the registry/.test(x) ? reason : x)));
   Object.assign(item, fields(d, symbol));
   try { item.ml = await learn.score(item, { cls: symbol && INSTRUMENTS[symbol] && INSTRUMENTS[symbol].cls }); } catch (e) { item.ml = null; }
+  item.rb = await rulebookScore(item, symbol);
   const now = new Date();
+  // A signal Tradepedia had already finished when the desk first saw it is never traded after the fact.
+  const ts = item.source === 'tradepedia' ? tpState(item.tp_raw, item.signal.target || st.target) : { ended: false };
+  if (ts.ended && (d.action === 'EXECUTE' || d.action === 'NEEDS_APPROVAL')) {
+    item.status = 'finished';
+    item.finish_note = endedNote(ts, 'the desk saw it');
+    item.status_at = now.toISOString();
+    await addItem(item);
+    return item;
+  }
   if (d.action === 'EXECUTE' || d.action === 'NEEDS_APPROVAL') await db().set(K.fp(fp), item.id, { ex: 3 * DAY });
   if (d.action === 'EXECUTE') await fill(item, d, ctx, st);
   else if (d.action === 'NEEDS_APPROVAL') {
     const onlyAutoOff = d.reviews.every((r) => /switched off/.test(r));
-    const ml = item.ml;
-    if (st.autopilot && onlyAutoOff && ml && ml.ready && ml.ev != null) {
-      if (ml.p >= st.minProb && ml.ev >= st.minEV) {
+    // Autopilot follows the model, or the rulebook (Settings), once that one has passed its check.
+    const ml = item.ml, rb = item.rb;
+    const sign = (v) => (v > 0 ? '+' : '');
+    const judge = st.autoBy === 'rulebook'
+      ? (rb && rb.ready ? { by: 'rulebook', ok: rb.ev >= st.minEV, why: `rulebook: expected ${sign(rb.ev)}${rb.ev}R` } : null)
+      : (ml && ml.ready && ml.ev != null ? { by: 'model', ok: ml.p >= st.minProb && ml.ev >= st.minEV,
+        why: `model: ${Math.round(ml.p * 100)}% chance of the target, expected ${sign(ml.ev)}${ml.ev}R` } : null);
+    if (st.autopilot && onlyAutoOff && judge) {
+      if (judge.ok) {
         const d2 = evaluate(ctx, { approved: true, rules });
-        if (d2.action === 'EXECUTE') { Object.assign(item, fields(d2, symbol)); await fill(item, d2, ctx, st); item.auto = true; }
+        if (d2.action === 'EXECUTE') { Object.assign(item, fields(d2, symbol)); await fill(item, d2, ctx, st); item.auto = true; item.auto_by = judge.by; }
         else { item.status = d2.action === 'REJECT' ? 'rejected' : 'suspended'; }
       } else {
         item.status = 'skipped';
-        item.skip_reason = `model: ${Math.round(ml.p * 100)}% chance of the target, expected ${ml.ev > 0 ? '+' : ''}${ml.ev}R`;
+        item.skip_reason = judge.why;
       }
     }
     if (item.status === 'received') {
@@ -127,6 +182,18 @@ async function approve(item) {
   try {
     const st = await settings.get();
     item.decided_at = new Date().toISOString();
+    // Fresh Tradepedia record: a signal that has already finished cannot be approved after the fact.
+    const uid = uidOf(item);
+    if (uid) {
+      const det = await tradepedia.detail(uid, { maxAgeMs: 30000 });
+      item.tp_raw = { ...(item.tp_raw || {}), ...det.raw };
+      const ts = tpState(item.tp_raw, item.signal.target || st.target);
+      if (ts.ended) {
+        Object.assign(item, { status: 'finished', finish_note: endedNote(ts, 'you approved it'), status_at: new Date().toISOString() });
+        await putItem(item);
+        return { item };
+      }
+    }
     const { ctx, symbol } = await context(item, { isDuplicate: false });
     const d = evaluate(ctx, { approved: true, rules: rulesFor(st) });
     Object.assign(item, fields(d, symbol));
@@ -198,11 +265,23 @@ async function upkeep({ budgetMs = 90000 } = {}) {
       if (!h.done || (h.queue && h.queue.length)) out.harvest = await learn.harvest({ budgetMs: left - 10000 });
     } catch (e) { out.harvest_error = e.message; }
   }
+  const st = await settings.get();
   try {
     const m = await learn.loadModel();
-    const st = await settings.get();
     if (!m || Date.now() - Date.parse(m.trained_at) > 20 * 3600000 || m.target !== st.target) out.retrain = await learn.retrain(st.target);
   } catch (e) { out.retrain_error = e.message; }
+  // The rulebook takes its 0.01 steps from the signals that finished since it was last built.
+  try {
+    const book = await rulebook.load();
+    const age = book ? Date.now() - Date.parse(book.built_at) : Infinity;
+    const fresh = out.open && out.open.finished > 0;
+    if (!book || !book.track || book.target !== st.target || age > 3 * 3600000 || (fresh && age > 25 * 60000)) {
+      const rows = await learn.allRows();
+      out.pruned = await learn.pruneRows(rows);
+      const b = await rulebook.rebuild({ target: st.target, minEV: st.minEV, rows });
+      out.rulebook = { steps: b.steps, ready: b.track.ready };
+    }
+  } catch (e) { out.rulebook_error = e.message; }
   return out;
 }
 
@@ -264,4 +343,5 @@ async function hourly({ manual = false, now = new Date() } = {}) {
   return summary;
 }
 
-module.exports = { assess, approve, closePosition, manageThrottled, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf };
+module.exports = { assess, approve, closePosition, manageThrottled, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
+  tpState, activationFill };

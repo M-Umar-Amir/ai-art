@@ -18,7 +18,7 @@ const IND = ['iMACDDir', 'iEMA55Dir', 'iEMA20Dir', 'iLNRRDir', 'iMACDSmaDir', 'i
 const TARGETS = ['t1', 't2', 't3'];
 const round = (v, d = 2) => Number(Number(v).toFixed(d));
 
-const dirOf = (raw) => (/bull/i.test(raw.signalDir || '') || /^U/.test(raw.dir || '') ? 'BUY' : 'SELL');
+const dirOf = (raw) => tradepedia.dirOf(raw);   // stop above the entry = SELL, as Tradepedia's app
 const classOf = (category) => {
   const c = String(category || '');
   return /^1\./.test(c) ? 'fx' : /^2\./.test(c) ? 'crypto' : /^3\./.test(c) ? 'index'
@@ -30,8 +30,10 @@ function session(ms) {
 }
 
 // ---- outcome of one signal -------------------------------------------------------------
-// r[t] = +reward:risk if target t was reached before the stop, -1 if the stop came first,
-// 0 if Tradepedia closed the signal without either, null while it is still running.
+// The trade opens at Tradepedia's activation date (not the inception date) and ends at the first of:
+// target t reached, the stop reached, or Tradepedia closing the signal early (exit date, at the price then).
+// r[t] = +reward:risk at the target, -1 at the stop, the R at the early-exit price, 0 if Tradepedia
+// ended the signal with none of these recorded, null while it is still running.
 function outcome(raw) {
   const T = (k) => tradepedia.serverToUtc(raw[k]);
   const en = Number(raw.en), s2 = Number(raw.s2);
@@ -39,16 +41,21 @@ function outcome(raw) {
   if (!(risk > 0)) return null;
   const act = T('activationDate') || Date.parse(raw.signalInceptionDate) || null;
   const stop = T('reachedStopDate');
+  const exit = T('reachedEarlyExitDate');
+  const sign = dirOf(raw) === 'BUY' ? 1 : -1;
+  const xr = exit && Number.isFinite(Number(raw.xp)) && raw.xp !== null ? round(sign * (Number(raw.xp) - en) / risk, 2) : 0;
   const status = String(raw.currentStatus || '');
   const terminal = /stop|clos|expir|exit|cancel|invalid|target 3/i.test(status);
-  const res = { act, stop, status, terminal, r: {}, at: {}, rr: {} };
+  const res = { act, stop, exit, status, terminal, r: {}, at: {}, rr: {} };
+  const first = (t) => t && (!stop || t <= stop) && (!exit || t <= exit);
   for (const k of TARGETS) {
     const lvl = raw[k];
     if (lvl == null) { res.r[k] = null; continue; }
     res.rr[k] = round(Math.abs(Number(lvl) - en) / risk, 2);
     const hit = T(`reached${k.toUpperCase()}Date`);
-    if (hit && (!stop || hit <= stop)) { res.r[k] = res.rr[k]; res.at[k] = hit; }
-    else if (stop) { res.r[k] = -1; res.at[k] = stop; }
+    if (first(hit)) { res.r[k] = res.rr[k]; res.at[k] = hit; }
+    else if (stop && (!exit || stop <= exit)) { res.r[k] = -1; res.at[k] = stop; }
+    else if (exit) { res.r[k] = xr; res.at[k] = exit; }
     else if (terminal) { res.r[k] = 0; res.at[k] = null; }
     else res.r[k] = null;
   }
@@ -211,9 +218,12 @@ async function recordDetail(d) {
   return row;
 }
 
+// Rows stored before 5 Dec read the side from the trend letters ("UD" = buy), which was wrong for sells
+// such as Bull Traps: the side is worked out again from the levels on every load.
 async function allRows() {
   const h = (await db().hgetall(K.mlRows)) || {};
-  return Object.values(h).map((r) => (typeof r === 'string' ? JSON.parse(r) : r)).filter((r) => r && r.raw);
+  return Object.values(h).map((r) => (typeof r === 'string' ? JSON.parse(r) : r)).filter((r) => r && r.raw)
+    .map((r) => ({ ...r, d: dirOf(r.raw) }));
 }
 
 // Re-read signals whose result is not known yet (oldest first).
@@ -265,6 +275,14 @@ async function harvest({ budgetMs = 200000, maxDays = 120 } = {}) {
     rows: known.size + Math.min(i, list.length) };
 }
 
+// Keeps the newest `keep` signals (by activation) so the learning data stays small enough to load in one go.
+async function pruneRows(rows, keep = 2500) {
+  if (rows.length <= keep) return 0;
+  const old = [...rows].sort((a, b) => (a.act || 0) - (b.act || 0)).slice(0, rows.length - keep).map((r) => r.u);
+  for (let i = 0; i < old.length; i += 200) await db().hdel(K.mlRows, ...old.slice(i, i + 200));
+  return old.length;
+}
+
 let modelMem = null;
 async function loadModel() {
   if (modelMem && Date.now() - modelMem.loaded < 60000) return modelMem.value;
@@ -288,8 +306,8 @@ async function score(item, { cls } = {}) {
   if (!item.tp_raw) return null;
   const m = await loadModel();
   const raw = item.tp_raw;
-  const row = { raw, d: item.signal.direction, cls: cls || (await catalogClass(raw.symbol)), act: Date.parse(item.created_at) };
   const o = outcome(raw);
+  const row = { raw, d: item.signal.direction, cls: cls || (await catalogClass(raw.symbol)), act: (o && o.act) || Date.parse(item.created_at) };
   const t = (item.signal && item.signal.target) || 't1';
   const rr = o && o.rr[t] != null ? o.rr[t] : null;
   if (!m || !m.model) return { ready: false, why: (m && m.why) || 'model not trained yet', rr };
@@ -396,4 +414,4 @@ function decisions(items) {
 }
 
 module.exports = { outcome, features, fit, predict, auc, trainModel, samplesFor, recordDetail, allRows, refreshOpen, harvest,
-  retrain, loadModel, score, bestRules, hindsight, decisions, stats, classOf, session, dirOf, rowFromDetail };
+  retrain, loadModel, score, bestRules, hindsight, decisions, stats, classOf, catalogClass, session, dirOf, rowFromDetail, pruneRows, IND };

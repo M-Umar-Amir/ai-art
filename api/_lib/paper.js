@@ -59,12 +59,13 @@ async function snapshot() {
     created_at: meta && meta.created_at, positions: rows };
 }
 
-async function open({ item, volume, fill, riskAmount }) {
+// `at`: when the trade opened. Tradepedia signals open at their activation date and entry price.
+async function open({ item, volume, fill, riskAmount, at }) {
   const s = item.signal;
   const uid = item.source === 'tradepedia' ? s.provider_id : null;
   const p = { id: item.id, symbol: item.broker_symbol, direction: s.direction, volume,
     entry: round(fill, INSTRUMENTS[item.broker_symbol].digits), sl: s.sl, tp: s.tp ?? null,
-    risk_amount: round(riskAmount, 2), opened_at: new Date().toISOString(),
+    risk_amount: round(riskAmount, 2), opened_at: (at || new Date()).toISOString(),
     uid, feed: uid ? 'tp' : 'yahoo', target: s.target || 't1', source: item.source };
   await db().hset(K.positions, { [p.id]: p });
   return p;
@@ -84,31 +85,47 @@ async function close(p, price, reason, at = new Date()) {
   return rec;
 }
 
-// Tradepedia already records when T1/T2/T3 and the stop were reached on XM's prices.
-// Our stop is s2 and our target is the chosen T, so those dates settle the trade exactly.
-function reachedExit(p, raw) {
+// Tradepedia records when T1/T2/T3, the stop and an early exit happened, on XM's prices.
+// Our stop is s2 and our target is the chosen T, so the first of those dates after the trade
+// opened closes it, at that date: the stop or target level, or the price at the early exit.
+function reachedExit(p, raw, { candles, tfSec } = {}) {
   if (!raw) return null;
   const opened = Date.parse(p.opened_at);
   const at = (k) => { const t = tradepedia.serverToUtc(raw[k]); return t && t >= opened - 60000 ? t : null; };
   const stopAt = Number(raw.s2) === Number(p.sl) ? at('reachedStopDate') : null;
   const tKey = { t1: 'reachedT1Date', t2: 'reachedT2Date', t3: 'reachedT3Date' }[p.target || 't1'];
   const tpAt = p.tp != null && Number(raw[p.target || 't1']) === Number(p.tp) ? at(tKey) : null;
-  if (stopAt && (!tpAt || stopAt <= tpAt)) return { price: p.sl, reason: 'stop-loss', at: stopAt };
-  if (tpAt) return { price: p.tp, reason: 'take-profit', at: tpAt };
-  return null;
+  const exitAt = at('reachedEarlyExitDate');
+  const found = [];
+  if (stopAt) found.push({ price: p.sl, reason: 'stop-loss', at: stopAt, rank: 0 });
+  if (tpAt) found.push({ price: p.tp, reason: 'take-profit', at: tpAt, rank: 1 });
+  if (exitAt) {
+    const px = raw.xp != null && Number.isFinite(Number(raw.xp)) ? Number(raw.xp) : tradepedia.priceAt(candles, exitAt, tfSec);
+    if (px != null) found.push({ price: px, reason: 'closed by Tradepedia', at: exitAt, rank: 2 });
+  }
+  found.sort((a, b) => a.at - b.at || a.rank - b.rank);
+  return found.length ? { price: found[0].price, reason: found[0].reason, at: found[0].at } : null;
 }
+const ENDED = /stop|clos|expir|exit|cancel|invalid|target 3/i;
 
-// Walk candles since each position opened; close on the first stop or target touch.
-// If one candle touches both, assume the stop (the conservative reading).
-async function checkStops() {
+// Tradepedia signals follow Tradepedia's record (above). Typed-in signals walk 5-minute candles since
+// they opened and close on the first stop or target touch; a candle touching both counts as the stop.
+async function checkStops(list) {
   const closedNow = [];
-  for (const p of await positions()) {
+  for (const p of list || await positions()) {
     let data;
     try { data = await market.candles(p.symbol, feedOf(p)); } catch (e) { continue; }
-    const hit = data.feed === 'tp' ? reachedExit(p, data.raw) : null;
-    if (hit) {
-      const rec = await close(p, hit.price, hit.reason, new Date(hit.at));
-      if (rec) closedNow.push(rec);
+    if (data.feed === 'tp') {
+      const rows = data.candles.map((c) => [c.t, c.o, c.h, c.l, c.c]);
+      let hit = reachedExit(p, data.raw, { candles: rows, tfSec: data.tfSec });
+      // Tradepedia ended the signal without a date for our levels: close at the latest price.
+      if (!hit && ENDED.test(String((data.raw && data.raw.currentStatus) || '')) && rows.length) {
+        hit = { price: rows[rows.length - 1][4], reason: 'closed by Tradepedia', at: Date.now() };
+      }
+      if (hit) {
+        const rec = await close(p, hit.price, hit.reason, new Date(Math.min(hit.at, Date.now())));
+        if (rec) closedNow.push(rec);
+      }
       continue;
     }
     const half = INSTRUMENTS[p.symbol].spread / 2;

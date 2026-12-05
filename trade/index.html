@@ -107,6 +107,7 @@ h2.group:first-child{margin-top:8px}
 @media (prefers-color-scheme: dark){.btn.go{background:#1A7F37}}
 .btn.armed{background:var(--text);color:var(--bg)}
 .btn.small{min-height:36px;font-size:14px;padding:0 14px}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--text)}
 .btn.link{background:transparent;color:var(--blue-text);padding:0 8px}
 .btn.danger{background:var(--red-soft);color:var(--red)}
 .btn:disabled{opacity:.5;cursor:default}
@@ -183,6 +184,29 @@ button.row:hover{background:var(--fill-2)}
 .hbar .track::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--text-2);opacity:.5}
 .hbar .val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .factor{display:flex;justify-content:space-between;font-size:13px;padding:4px 0}
+/* rulebook */
+.rbline{margin-top:8px;font-size:14px}
+.rb-k{font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em;margin-right:4px}
+.rb-group{font-size:13px;font-weight:600;color:var(--text-2);margin:16px 0 4px}
+.rbrow{display:grid;grid-template-columns:minmax(0,1fr) 64px 76px;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--sep)}
+.rbrow .rb-name{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rbrow .track{display:block;height:4px;margin-top:6px;background:var(--fill);border-radius:999px;position:relative}
+.rbrow .track i{position:absolute;top:0;bottom:0;border-radius:999px}
+.rbrow .track::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--text-2);opacity:.5}
+.rbrow .val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;line-height:1.25}
+.rbrow .val small{display:block;font-weight:400;font-size:12px;color:var(--text-2)}
+.spark{display:block;width:64px;height:24px;overflow:visible}
+.rbchart{position:relative;margin-top:12px}
+.rbchart svg{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}
+.rbchart .tip{position:absolute;top:0;pointer-events:none;background:var(--surface);border:1px solid var(--sep);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.4;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.12);transform:translateX(-50%)}
+.rbchart .tip[hidden]{display:none}
+.rblegend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--text-2);margin-top:12px}
+.rblegend i{display:inline-block;width:16px;height:2px;border-radius:1px;vertical-align:middle;margin-right:6px}
+.rbtable{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.rbtable th{text-align:left;font-weight:600;color:var(--text-2);padding:6px 4px;border-bottom:1px solid var(--sep);position:sticky;top:0;background:var(--surface)}
+.rbtable td{padding:6px 4px;border-bottom:1px solid var(--sep);font-variant-numeric:tabular-nums}
+.rbtable td.n,.rbtable th.n{text-align:right}
+.rbscroll{max-height:320px;overflow:auto;margin-top:4px}
 details.more summary{cursor:pointer;color:var(--blue-text);font-size:14px;font-weight:600;margin-top:12px;list-style:none;min-height:32px;display:flex;align-items:center}
 details.more summary::-webkit-details-marker{display:none}
 
@@ -272,7 +296,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <h1>Trade Desk</h1>
         <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
       </div>
-      <button class="btn small" id="scanBtn" type="button">Check now</button>
+      <div style="display:flex;gap:8px"><a class="btn small" href="/trade/signals" id="sigLink">Signals</a>
+        <button class="btn small" id="scanBtn" type="button">Check now</button></div>
     </div>
   </header>
 
@@ -347,7 +372,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <button type="button" aria-pressed="false" data-f="executed">Taken</button>
           <button type="button" aria-pressed="false" data-f="skipped">Skipped</button>
           <button type="button" aria-pressed="false" data-f="denied">Denied</button>
-          <button type="button" aria-pressed="false" data-f="expired">Expired</button>
+          <button type="button" aria-pressed="false" data-f="expired">Missed</button>
           <button type="button" aria-pressed="false" data-f="blocked">Blocked</button>
         </div>
         <div id="recent"></div>
@@ -358,6 +383,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div class="set-group">
           <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only when the model has passed its check on signals it never saw.</div></div>
             <input type="checkbox" class="switch" role="switch" id="sAuto" aria-describedby="autoNote"></div>
+          <div class="set-row"><div><div class="t">Autopilot follows</div><div class="d" id="autoByNote">The model, or the rulebook in Insights. Either one only once it has passed its own check.</div></div>
+            <div class="mini-seg" id="sAutoBy"><button type="button" data-v="model">Model</button><button type="button" data-v="rulebook">Rulebook</button></div></div>
           <div class="set-row"><div><div class="t"><label for="sProb">Minimum chance of target</label></div><div class="d">The model's estimate for the chosen target.</div></div>
             <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sProb" min="40" max="90" step="1"><span class="range-val" id="sProbV"></span></div></div>
           <div class="set-row"><div><div class="t"><label for="sEV">Minimum expected result</label></div><div class="d">In R: 1R is the money at risk on the trade.</div></div>
@@ -365,8 +392,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         </div>
         <h2 class="group">Every trade</h2>
         <div class="set-group">
-          <div class="set-row"><div><div class="t">Risk per trade</div><div class="d">The rule book allows 1–2% of the balance.</div></div>
+          <div class="set-row"><div><div class="t">Risk per trade</div><div class="d">The risk rules allow 1–2% of the balance.</div></div>
             <div class="mini-seg" id="sRisk"><button type="button" data-v="1">1%</button><button type="button" data-v="1.5">1.5%</button><button type="button" data-v="2">2%</button></div></div>
+          <div class="set-row"><div><div class="t">Combined open risk</div><div class="d" id="maxRiskNote">All open trades together, if every stop were hit.</div></div>
+            <div class="mini-seg" id="sMaxRisk"><button type="button" data-v="5">5%</button><button type="button" data-v="10">10%</button><button type="button" data-v="20">20%</button></div></div>
           <div class="set-row"><div><div class="t">Take-profit</div><div class="d">Which Tradepedia target closes the trade.</div></div>
             <div class="mini-seg" id="sTarget"><button type="button" data-v="t1">T1</button><button type="button" data-v="t2">T2</button><button type="button" data-v="t3">T3</button></div></div>
           <div class="set-row"><div><div class="t"><label for="sGoal">Goal</label></div><div class="d">Paper balance target and date.</div></div>
@@ -408,7 +437,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <div class="card"><p class="muted" style="margin:0">Loading insights…</p></div>
     </aside>
   </main>
-  <footer>Paper account on live XM prices from Tradepedia. Every approval is re-checked against the 1–2% rule book before it fills.</footer>
+  <footer>Paper account on live XM prices from Tradepedia. Every approval is re-checked against the risk rules (1–2% a trade, combined and daily limits) before it fills.</footer>
 </div>
 
 <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
@@ -472,7 +501,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     clearTimeout(timer);
   }
   $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
-  function start() { $('login').hidden = true; $('app').hidden = false; refresh(); loadInsights(); }
+  function start() { $('login').hidden = true; $('app').hidden = false; refresh(); loadInsights();
+    const want = new URLSearchParams(location.search).get('tab'), btn = want && $('t-' + want);
+    if (btn && getComputedStyle(btn).display !== 'none') btn.click(); else if (want === 'insights') $('insights').scrollIntoView(); }
 
   async function refresh() {
     clearTimeout(timer);
@@ -511,16 +542,17 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const since = a.balance - a.start_balance;
     $('sinceStart').innerHTML = `<span class="${tone(since)}">${signed(since)}</span> since start (${usd(a.start_balance)})`;
     $('equity').textContent = usd(a.equity);
-    $('openRisk').textContent = a.equity > 0 ? (a.open_risk / a.equity * 100).toFixed(1) + '%' : '–';
+    $('openRisk').innerHTML = a.equity > 0 ? `${(a.open_risk / a.equity * 100).toFixed(1)}% <span class="muted" style="font-weight:400">of ${st.maxOpenRisk}%</span>` : '–';
     const wins = s.closed.filter((c) => c.pnl > 0).length;
     $('winRate').textContent = s.closed.length ? `${s.closed.length} · ${Math.round(wins / s.closed.length * 100)}% won` : 'none yet';
     $('profileName').textContent = s.profile ? `${s.profile.name}` : '–';
-    $('profileName').title = s.profile ? `${s.profile.symbols.length} symbols` : '';
+    $('profileName').title = s.profile ? `${(s.profile.symbols_count ?? s.profile.symbols.length).toLocaleString()} symbols` : '';
     renderGoal();
 
     $('killBanner').hidden = !s.kill;
-    const pending = s.items.filter((i) => i.status === 'pending')
-      .sort((x, y) => ((y.ml && y.ml.ev) ?? -9) - ((x.ml && x.ml.ev) ?? -9));
+    // best first: by the model once it is ready, otherwise by the rulebook
+    const evOf = (i) => (i.ml && i.ml.ready && i.ml.ev != null ? i.ml.ev : i.rb && i.rb.ev != null ? i.rb.ev : -9);
+    const pending = s.items.filter((i) => i.status === 'pending').sort((x, y) => evOf(y) - evOf(x));
     $('pendingCount').textContent = pending.length || '';
     $('pendingBadge').hidden = !pending.length; $('pendingBadge').textContent = pending.length;
     document.title = pending.length ? `(${pending.length}) Trade Desk` : 'Trade Desk';
@@ -572,19 +604,29 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <div><b>${Math.round(ml.p * 100)}%</b> chance of target${evTxt}${why}</div></div>`;
   }
 
+  // The rulebook's view of a signal: expected R and the rules that moved it most.
+  function rbHTML(rb) {
+    if (!rb || rb.ev == null) return '';
+    const why = (rb.reasons || []).map((x) => `${x.w > 0 ? '▲' : '▼'} ${esc(x.label)} <span class="num">${rStr(x.w)}</span>`).join(' · ');
+    return `<div class="rbline"><span class="rb-k">Rulebook</span> expects <b class="${tone(rb.ev)}">${rStr(rb.ev)}</b>${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
+      ${why ? `<div class="muted" style="font-size:13px;margin-top:2px">${why}</div>` : ''}</div>`;
+  }
+  const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '');
+
   function cardHTML(i) {
     const sig = i.signal || {}, r = rr(sig.entry ?? i.entry_used, sig.sl, sig.tp);
     const name = i.broker_symbol || sig.symbol;
     const reasons = (i.reviews || []).filter((x) => !/switched off/.test(x)).map((x) => `<li>${esc(x)}</li>`).join('');
     const go = isArmed('a' + i.id);
     const tf = (i.tp && i.tp.timeframe) || (sig.tradepedia && sig.tradepedia.timeframe);
+    const act = i.tp && i.tp.dates && i.tp.dates.activation;
     return `<article class="card sig" data-open="${esc(i.id)}" tabindex="0" aria-label="${esc(sig.direction)} ${esc(name)}, open chart">
       <div class="sig-top"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span>
         <span class="sym">${esc(name)}</span>${tf ? `<span class="tag">${esc(tf)}</span>` : ''}
         ${sig.target && sig.target !== 't1' ? `<span class="tag">${esc(sig.target.toUpperCase())}</span>` : ''}
         <span class="timer" data-exp="${esc(i.expires_at || '')}"></span></div>
-      <p class="sig-note">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}</p>
-      ${mlHTML(i.ml)}
+      <p class="sig-note">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}${act ? ` · activated ${esc(hm(act))}, fills at its entry` : ''}</p>
+      ${mlHTML(i.ml)}${rbHTML(i.rb)}
       <dl class="facts">
         <div><dt>Entry</dt><dd>${sig.entry == null ? 'Market' : esc(fmtP(sig.entry))}</dd></div>
         <div><dt>Stop-loss</dt><dd>${esc(fmtP(sig.sl))}</dd></div>
@@ -621,8 +663,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
 
   const LABEL = {received:'Checking', approved:'Approved', executed:'Taken', rejected:'Blocked', denied:'Denied',
-    expired:'Expired', failed:'Failed', blocked:'Blocked on recheck', suspended:'Paused', skipped:'Skipped', pending:'Waiting'};
-  const CHIP = {executed:'ok', rejected:'bad', blocked:'bad', failed:'bad', suspended:'bad', pending:'wait', skipped:'', denied:'', expired:''};
+    expired:'Expired', failed:'Failed', blocked:'Blocked on recheck', suspended:'Paused', skipped:'Skipped', pending:'Waiting',
+    finished:'Already over'};
+  const CHIP = {executed:'ok', rejected:'bad', blocked:'bad', failed:'bad', suspended:'bad', pending:'wait', skipped:'', denied:'', expired:'', finished:''};
   function shadowTxt(i) {
     const o = i.shadow; if (!o || !o.r) return i.source === 'tradepedia' ? '<span class="muted">signal running</span>' : '';
     const t = (i.signal && i.signal.target) || 't1', v = o.r[t];
@@ -630,14 +673,15 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     return `<span class="${tone(v)}">signal ${v > 0 ? 'hit ' + t.toUpperCase() : v < 0 ? 'stopped' : 'closed'} ${rStr(v)}</span>`;
   }
   function renderHistory() {
-    const groups = { blocked: ['rejected', 'blocked', 'suspended', 'failed'] };
+    const groups = { blocked: ['rejected', 'blocked', 'suspended', 'failed'], expired: ['expired', 'finished'] };
     const list = S.items.filter((i) => i.status !== 'pending')
       .filter((i) => filter === 'all' || (groups[filter] || [filter]).includes(i.status));
     $('recent').innerHTML = list.length ? `<div class="list">${list.slice(0, 60).map((i) => {
       const sig = i.signal || {}, res = i.result || {};
       let detail;
-      if (i.status === 'executed') detail = `${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${i.auto ? ' · autopilot' : ''}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
+      if (i.status === 'executed') detail = `${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}${i.auto ? ' · autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook)' : '') : ''}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
       else if (i.status === 'skipped') detail = esc(i.skip_reason || 'skipped');
+      else if (i.status === 'finished') detail = esc(i.finish_note || 'Tradepedia had already finished this signal');
       else if (['rejected', 'blocked', 'suspended'].includes(i.status)) detail = esc([...(i.suspends || []), ...(i.rejects || [])].join(' · ') || res.message || '');
       else detail = `SL ${esc(fmtP(sig.sl))} · TP ${esc(fmtP(sig.tp))}`;
       return `<button class="row" type="button" data-open="${esc(i.id)}"><div class="main">
@@ -670,13 +714,24 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       $('sEV').value = Math.round(st.minEV * 100); $('sEVV').textContent = rStr(st.minEV);
       document.querySelectorAll('#sRisk button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === st.riskPct)));
       document.querySelectorAll('#sTarget button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.target)));
+      document.querySelectorAll('#sAutoBy button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.autoBy)));
+      document.querySelectorAll('#sMaxRisk button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === st.maxOpenRisk)));
       $('sMt5').checked = st.mt5;
       if (document.activeElement !== $('sGoal')) $('sGoal').value = st.goal.amount;
       if (document.activeElement !== $('sGoalBy')) $('sGoalBy').value = st.goal.by;
     }
-    $('autoNote').textContent = m && m.ready
-      ? `Model passed its check on ${m.metrics.test} unseen signals (AUC ${m.metrics.auc}). Skipped signals are kept in History.`
-      : `Waits for the model: ${m ? m.why : 'not trained yet'}. Until then every signal asks you.`;
+    const book = S.rulebook;
+    if (st.autoBy === 'rulebook') {
+      $('autoNote').textContent = book && book.ready
+        ? `The rulebook passed its check: the signals it rated well made ${rStr(book.picked.avg)} each vs ${rStr(book.all.avg)} for all. Skipped signals are kept in History.`
+        : `Waits for the rulebook: ${book ? book.why : 'not built yet'}. Until then every signal asks you.`;
+    } else {
+      $('autoNote').textContent = m && m.ready
+        ? `Model passed its check on ${m.metrics.test} unseen signals (AUC ${m.metrics.auc}). Skipped signals are kept in History.`
+        : `Waits for the model: ${m ? m.why : 'not trained yet'}. Until then every signal asks you.`;
+    }
+    const per = Math.floor(st.maxOpenRisk / st.riskPct);
+    $('maxRiskNote').textContent = `All open trades together, if every stop were hit: up to ${per} trades at ${st.riskPct}% each. A day's realised loss stops new trades at ${S.rules.daily ?? 4}%.`;
     const ea = S.mt5 && S.mt5.status, online = ea && Date.now() - Date.parse(ea.seen_at) < 5 * 60000;
     $('eaPill').textContent = online ? 'Connected' : ea ? 'Offline' : 'Not connected';
     $('eaPill').className = 'pill' + (online ? ' blue' : '');
@@ -687,9 +742,11 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       $('eaDetail').textContent = `${ac.server || ''} · balance ${ac.balance ?? '–'} ${ac.currency || ''} · ${(ea.positions || []).length} open · seen ${ago(ea.seen_at)}${S.mt5.queued ? ` · ${S.mt5.queued} order(s) waiting` : ''}`;
     }
     const p = S.profile;
-    $('profTitle').textContent = p ? `${p.name} · ${p.symbols.length} symbols` : 'Not read yet';
+    const count = p ? (p.symbols_count ?? p.symbols.length) : 0;
+    $('profTitle').textContent = p ? `${p.name} · ${count.toLocaleString()} symbols` : 'Not read yet';
     $('profNote').textContent = p ? `Checked ${ago(p.checked_at)}${p.previous ? ` · switched from ${p.previous.name} ${ago(p.changed_at)}` : ''}. Switch profiles in Tradepedia; the desk follows within 15 minutes.` : 'Press Refresh to read your active Tradepedia profile.';
-    $('profChips').innerHTML = p ? p.symbols.map((x) => `<span class="chip">${esc(x)}</span>`).join('') : '';
+    $('profChips').innerHTML = p ? p.symbols.slice(0, 40).map((x) => `<span class="chip">${esc(x)}</span>`).join('')
+      + (count > 40 ? `<span class="chip">+${(count - 40).toLocaleString()} more</span>` : '') : '';
   }
   async function saveSettings(patch) {
     settingsDirty = Date.now();
@@ -705,6 +762,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   $('sEV').addEventListener('change', (e) => saveSettings({minEV: Number(e.target.value) / 100}));
   $('sRisk').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({riskPct: Number(b.dataset.v)}); });
   $('sTarget').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({target: b.dataset.v}); });
+  $('sAutoBy').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({autoBy: b.dataset.v}); });
+  $('sMaxRisk').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({maxOpenRisk: Number(b.dataset.v)}); });
   const saveGoal = () => saveSettings({goal: {amount: Number($('sGoal').value), by: $('sGoalBy').value}});
   $('sGoal').addEventListener('change', saveGoal); $('sGoalBy').addEventListener('change', saveGoal);
   $('profBtn').addEventListener('click', async (e) => {
@@ -713,13 +772,88 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     e.target.disabled = false; e.target.textContent = 'Refresh';
   });
 
+  // ---- rulebook panel ----
+  const w3 = (v) => (typeof v === 'number' ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(3) : '–');
+  // A rule's weight over the learning steps; the dashed line is zero.
+  function spark(series, color) {
+    if (!series || series.length < 2) return '<span></span>';
+    const W = 64, H = 24, lo = Math.min(0, ...series), hi = Math.max(0, ...series), span = hi - lo || 1;
+    const y = (v) => (H - 2 - (v - lo) / span * (H - 4)).toFixed(1);
+    const pts = series.map((v, i) => `${(i / (series.length - 1) * W).toFixed(1)},${y(v)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--text-2)" stroke-width="1" stroke-dasharray="2 2" opacity=".6"/>
+      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+  function rulebookHTML(B) {
+    const tr = B.track || {}, all = tr.all || {}, pk = tr.picked || {};
+    const shown = [...(B.boosts || []), ...(B.penalties || [])];
+    const max = Math.max(0.01, ...shown.map((x) => Math.abs(x.w)));
+    const row = (x) => {
+      const c = x.w >= 0 ? 'var(--up)' : 'var(--down)', wpct = Math.abs(x.w) / max * 50;
+      return `<div class="rbrow" title="${esc(x.label)}: ${w3(x.w)}R per signal · matched ${x.n} results · ${w3(x.d24)} in 24 h">
+        <div><div class="rb-name">${esc(x.label)} <span class="muted">(${x.n})</span></div>
+          <span class="track" aria-hidden="true"><i style="left:${x.w < 0 ? 50 - wpct : 50}%;width:${wpct}%;background:${c}"></i></span></div>
+        ${spark(x.series, c)}
+        <div class="val ${tone(x.w)}">${w3(x.w)}R<small>${x.d24 ? `${x.d24 > 0 ? '▲' : '▼'} ${Math.abs(x.d24).toFixed(3)} today` : 'no change today'}</small></div></div>`;
+    };
+    return `<section class="card" id="rulebookCard"><div class="ins-head"><div><h3 class="section-title">Rulebook</h3>
+      <p class="section-sub">Learns from every finished signal at a learning rate of 0.01: it compares what it expected with what happened and moves each rule the signal matched by 1% of the difference.</p></div>
+      <span class="pill${tr.ready ? ' blue' : ''}">${tr.ready ? 'Ready' : 'Learning'}</span></div>
+      <dl class="kv"><dt>Learning steps</dt><dd>${(B.steps || 0).toLocaleString()} <span class="muted" style="font-weight:400">· ${B.steps24 || 0} in 24 h</span></dd>
+        <dt>Baseline (any ${esc(String(B.target || 't1').toUpperCase())} signal)</dt><dd class="${tone(B.bias)}">${w3(B.bias)}R <span class="muted" style="font-weight:400">${B.bias24 ? (B.bias24 > 0 ? '▲' : '▼') + Math.abs(B.bias24).toFixed(3) + ' today' : ''}</span></dd>
+        <dt>Signals it rated ${rStr(B.minEV)} or better</dt><dd class="${tone(pk.avg)}">${pk.n ? rStr(pk.avg) + ' each (' + pk.n + ')' : '–'}</dd>
+        <dt>All signals, same period</dt><dd class="${tone(all.avg)}">${all.n ? rStr(all.avg) + ' each (' + all.n + ')' : '–'}</dd></dl>
+      ${tr.ready ? '' : `<div class="callout">${esc(tr.why || 'Still learning.')}</div>`}
+      ${(B.curve || []).length > 2 ? `<div class="rblegend"><span><i style="background:var(--entry)"></i>Signals it rated well</span><span><i style="background:var(--text-2)"></i>Every signal</span></div>
+        <div class="rbchart" id="rbChart" role="img" aria-label="Running total in R: signals the rulebook rated well, ${rStr((B.curve.at(-1) || {}).picked)}; every signal, ${rStr((B.curve.at(-1) || {}).all)}"></div>
+        <p class="section-sub" style="margin-top:4px">Running total in R. Each guess was made when the signal activated, before its result was known.</p>` : ''}
+      ${(B.boosts || []).length ? `<div class="rb-group">Rules that add to a signal</div>${B.boosts.map(row).join('')}` : ''}
+      ${(B.penalties || []).length ? `<div class="rb-group">Rules that take away</div>${B.penalties.map(row).join('')}` : ''}
+      ${!shown.length ? '<p class="muted" style="font-size:14px">No rule has matched 5 finished signals yet.</p>' : ''}
+      ${(B.all_rules || []).length ? `<details class="more"><summary>All ${B.all_rules.length} rules as a table</summary><div class="rbscroll"><table class="rbtable">
+        <thead><tr><th>Rule</th><th class="n">Results</th><th class="n">Weight</th><th class="n">24 h</th></tr></thead><tbody>
+        ${B.all_rules.map((x) => `<tr><td>${esc(x.label)}</td><td class="n">${x.n}</td><td class="n ${tone(x.w)}">${w3(x.w)}</td><td class="n">${w3(x.d24)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    </section>`;
+  }
+  // Two running totals with a crosshair and tooltip.
+  function wireRulebookChart(B) {
+    const box = $('rbChart'); if (!box || !(B.curve || []).length) return;
+    const C = B.curve, W = 320, H = 140, P = {l: 4, r: 4, t: 10, b: 18};
+    const vals = C.flatMap((p) => [p.all, p.picked]), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
+    const x = (i) => P.l + i / Math.max(1, C.length - 1) * (W - P.l - P.r);
+    const y = (v) => P.t + (hi - v) / span * (H - P.t - P.b);
+    const path = (k) => C.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+    const d0 = new Date(C[0].t), d1 = new Date(C.at(-1).t), fd = (d) => d.toLocaleDateString([], {day: 'numeric', month: 'short'});
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="aspect-ratio:${W}/${H}">
+      <line x1="${P.l}" x2="${W - P.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--sep)" stroke-width="1"/>
+      <path d="${path('all')}" fill="none" stroke="var(--text-2)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <path d="${path('picked')}" fill="none" stroke="var(--entry)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <line id="rbX" x1="0" x2="0" y1="${P.t}" y2="${H - P.b}" stroke="var(--text-2)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/>
+      <text x="${P.l}" y="${H - 4}" font-size="10" fill="var(--text-2)">${fd(d0)}</text>
+      <text x="${W - P.r}" y="${H - 4}" font-size="10" fill="var(--text-2)" text-anchor="end">${fd(d1)}</text>
+      <rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="rbHit"/></svg><div class="tip" id="rbTip" hidden></div>`;
+    const svg = box.querySelector('svg'), tip = $('rbTip'), cross = $('rbX');
+    const move = (ev) => {
+      const r = svg.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width * W;
+      const i = Math.max(0, Math.min(C.length - 1, Math.round((fx - P.l) / (W - P.l - P.r) * (C.length - 1))));
+      const p = C[i], px = x(i) / W * r.width;
+      cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('opacity', '.6');
+      tip.hidden = false; tip.style.left = Math.max(70, Math.min(r.width - 70, px)) + 'px';
+      tip.innerHTML = `<b>${new Date(p.t).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</b><br>
+        Rated well: <b>${rStr(p.picked)}</b><br>Every signal: <b>${rStr(p.all)}</b>`;
+    };
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move);
+    svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('opacity', '0'); });
+  }
+
   // ---- insights ----
-  const dimLabel = (c) => c.map(([k, v]) => ({side: v === 'BUY' ? 'Buys' : v === 'SELL' ? 'Sells' : v, timeframe: v, class: v, symbol: v}[k] || v)).join(' · ');
+  const dimLabel =(c) => c.map(([k, v]) => ({side: v === 'BUY' ? 'Buys' : v === 'SELL' ? 'Sells' : v, timeframe: v, class: v, symbol: v}[k] || v)).join(' · ');
   function renderInsights() {
     const I = INS; if (!I) return;
     const st = (S && S.settings) || {riskPct: 1};
     const money = (r) => (S ? usd(S.account.balance * st.riskPct / 100 * r) : '');
     const parts = [];
+    // Rulebook
+    if (I.rulebook) parts.push(rulebookHTML(I.rulebook));
     // Best combinations
     const rules = I.rules || {};
     const base = (rules.baseline || []).find((b) => b.target === 't1');
@@ -787,6 +921,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <p>${esc(x.text)}</p><p class="fix">${esc(x.rule)}</p></div>`).join('')}</div></section>`);
     }
     $('insights').innerHTML = parts.join('');
+    if (I.rulebook) wireRulebookChart(I.rulebook);
     renderGoal();
     const rb = $('insRefresh'); if (rb) rb.onclick = async () => { rb.disabled = true; rb.textContent = 'Updating…'; await loadInsights(true); };
     const hb = $('harvestBtn'); if (hb) hb.onclick = async () => {
@@ -816,6 +951,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       try {
         const out = await call('decide', {id, decision: kind});
         if (out.item && out.item.status === 'blocked') alert('Blocked on recheck: ' + [...(out.item.suspends || []), ...(out.item.rejects || [])].join('; '));
+        if (out.item && out.item.status === 'finished') alert(out.item.finish_note || 'Tradepedia had already finished this signal.');
         if ($('sheet').open && sheetId === id) $('sheet').close();
       } catch (err) { if (err.message !== 'locked') alert(err.message); }
       delete armed['a' + id]; return refresh();
@@ -906,10 +1042,17 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       x ? ['Result', `<span class="${tone(x.pnl)}">${signed(x.pnl)}${x.r != null ? ' · ' + rStr(x.r) : ''}</span>`]
         : pos ? ['Open P/L', `<span class="${tone(pos.pnl)}">${signed(pos.pnl)}</span>`]
         : data.shadow && data.shadow.r ? ['Signal then', shadowTxt({shadow: data.shadow, signal: sig, source: 'tradepedia'})] : ['Status', esc(LABEL[item && item.status] || '–'), 1]];
+    // The trade opens at Tradepedia's activation date and closes at its close date.
+    const when = (iso) => (iso ? new Date(iso).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '–');
+    const D = data.dates;
+    if (D) facts.push(['Activated (trade opens)', esc(when(D.activation)), 1], ['Inception', esc(when(D.inception)), 1]);
+    if (f) facts.push(['Opened', esc(when(f.t)), 1]);
+    if (x) facts.push(['Closed', `${esc(when(x.t))} <span class="muted">· ${esc(x.reason)}</span>`, 1]);
+    else if (D && (D.exit || D.stop)) facts.push([D.exit ? 'Tradepedia closed it' : 'Stop reached', esc(when(D.exit || D.stop)), 1]);
     if (data.info && data.info.score != null) facts.push(['Tradepedia score', `${data.info.score}/10`], ['Trend quality', `${data.info.trend_quality ?? '–'}/10`],
       ['Strategy', esc(data.info.strategy || '–'), 1], ['Pattern', esc(data.info.pattern || data.info.type || '–'), 1]);
     $('shFacts').innerHTML = facts.map(([k, v, text]) => `<div><dt>${k}</dt><dd${text ? ' class="text"' : ''}>${v}</dd></div>`).join('');
-    $('shMl').innerHTML = mlHTML(data.ml);
+    $('shMl').innerHTML = mlHTML(data.ml) + rbHTML(data.rb);
     $('shDesc').textContent = (data.info && data.info.description) || '';
     const foot = [];
     if (data.info && data.info.image) foot.push(`<a href="${esc(data.info.image)}" target="_blank" rel="noopener noreferrer">Tradepedia's chart ↗</a>`);
@@ -959,9 +1102,11 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const marks = [];
     const buy = d.direction === 'BUY';
     const near = d.fill && d.signal_at && Math.abs(Date.parse(d.fill.t) - Date.parse(d.signal_at)) < 3 * 1000 * (times[1] - times[0] || 3600);
-    if (d.signal_at) marks.push({ time: snap(d.signal_at), position: buy ? 'belowBar' : 'aboveBar', color: css('--text-2'), shape: 'circle', text: near ? '' : 'Signal' });
+    if (d.signal_at && !near) marks.push({ time: snap(d.signal_at), position: buy ? 'belowBar' : 'aboveBar', color: css('--text-2'), shape: 'circle', text: 'Activated' });
     if (d.fill) marks.push({ time: snap(d.fill.t), position: buy ? 'belowBar' : 'aboveBar', color: css('--entry'), shape: buy ? 'arrowUp' : 'arrowDown', text: `${buy ? 'Buy' : 'Sell'} ${d.fill.volume}` });
-    if (d.exit) marks.push({ time: snap(d.exit.t), position: buy ? 'aboveBar' : 'belowBar', color: d.exit.pnl >= 0 ? up : down, shape: 'square', text: d.exit.reason === 'take-profit' ? 'Target hit' : d.exit.reason === 'stop-loss' ? 'Stopped' : 'Closed' });
+    if (d.exit) marks.push({ time: snap(d.exit.t), position: buy ? 'aboveBar' : 'belowBar', color: d.exit.pnl >= 0 ? up : down, shape: 'square',
+      text: d.exit.reason === 'take-profit' ? 'Target hit' : d.exit.reason === 'stop-loss' ? 'Stopped' : d.exit.reason === 'closed by Tradepedia' ? 'Closed by Tradepedia' : 'Closed' });
+    else if (!d.fill && d.dates && (d.dates.exit || d.dates.stop)) marks.push({ time: snap(d.dates.exit || d.dates.stop), position: buy ? 'aboveBar' : 'belowBar', color: css('--text-2'), shape: 'square', text: d.dates.exit ? 'Tradepedia closed' : 'Stop reached' });
     marks.sort((a, b) => a.time - b.time);
     if (marks.length && LC.createSeriesMarkers) LC.createSeriesMarkers(series, marks);
     chart.timeScale().fitContent();

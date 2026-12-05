@@ -3,7 +3,8 @@
 // D:/ai-art/trading-automation (tests there and in tests/trade-risk.test.js).
 const RULES = {
   minPct: 1.0, maxPct: 2.0, targetPct: 1.0,     // per-trade risk band (rule book)
-  maxOpenRiskPct: 4.0, maxDailyLossPct: 4.0,    // proposed safeguards
+  maxOpenRiskPct: 20.0,                         // combined risk of all open trades (user's limit, 5 Dec 2026; Settings can lower it)
+  maxDailyLossPct: 4.0,                         // realised loss today + this trade's risk
   autoTrading: false,                           // testing phase: every trade needs approval
   maxEntryDeviationOfSl: 0.2,
   signalMaxAgeMinutes: 60,                      // hourly signals stay valid for one hour
@@ -55,7 +56,7 @@ function sizePosition({ equity, entry, stopLoss, spec, rules = RULES }) {
 
 // ctx: { signal:{symbol,direction,entry,sl,tp,issuedAt,expiresAt,parseConfident}, spec|null,
 //        mappingConfident, quote:{bid,ask,time}|null, equity, freeMargin, marginPerLot|null,
-//        openRisk, dailyLoss, isDuplicate, connected, now, killSwitch }
+//        openRisk, dailyLoss, isDuplicate, connected, now, killSwitch, fillAt? }
 function evaluate(ctx, { approved = false, rules = RULES } = {}) {
   const sig = ctx.signal;
   const d = { action: 'EXECUTE', sizing: null, entryUsed: null, suspends: [], rejects: [], reviews: [] };
@@ -100,7 +101,8 @@ function evaluate(ctx, { approved = false, rules = RULES } = {}) {
 function priceAndSize(ctx, rules, d) {
   const sig = ctx.signal, q = ctx.quote, side = sig.direction === 'BUY' ? 1 : -1;
   const { sl, tp } = sig;
-  const fill = side > 0 ? q.ask : q.bid;
+  // ctx.fillAt: a Tradepedia signal fills at its entry price as of its activation date.
+  const fill = ctx.fillAt != null ? ctx.fillAt : side > 0 ? q.ask : q.bid;
   const mark = side > 0 ? q.bid : q.ask;
   const ref = sig.entry != null ? sig.entry : fill;
 

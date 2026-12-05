@@ -69,21 +69,40 @@ async function call(path, body) {
 }
 
 // ---- time ---------------------------------------------------------------------
-// Tradepedia/XM write dates as "2026.12.05 09:49:00" in XM server time:
-// GMT+2, or GMT+3 while US daylight saving is on (2nd Sunday of March to 1st Sunday of November).
-function usDst(y, m, d) {
-  const nthSunday = (month, n) => { const first = new Date(Date.UTC(y, month, 1)).getUTCDay(); return 1 + ((7 - first) % 7) + 7 * (n - 1); };
-  const start = nthSunday(2, 2), end = nthSunday(10, 1);
-  if (m < 2 || m > 10) return false;
-  if (m > 2 && m < 10) return true;
-  return m === 2 ? d >= start : d < end;
-}
+// Tradepedia writes dates as "2026.12.05 09:49:00" in server time: GMT+2, or GMT+3 from the
+// last Sunday of March to the last Sunday of October (01:00 UTC). This is the rule Tradepedia's
+// own web app uses to show those dates, so the desk shows the same times.
+const lastSunday = (y, m) => { const e = new Date(Date.UTC(y, m + 1, 0)); return Date.UTC(y, m, e.getUTCDate() - e.getUTCDay(), 1); };
+const serverOffsetHours = (ms) => { const y = new Date(ms).getUTCFullYear(); return ms >= lastSunday(y, 2) && ms < lastSunday(y, 9) ? 3 : 2; };
 function serverToUtc(s) {
   const m = /^(\d{4})[.-](\d{2})[.-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(s || ''));
   if (!m) return null;
   const [y, mo, d, h, mi, se] = m.slice(1).map(Number);
-  const offset = usDst(y, mo - 1, d) ? 3 : 2;
-  return Date.UTC(y, mo - 1, d, h - offset, mi, se || 0);
+  const asUtc = Date.UTC(y, mo - 1, d, h, mi, se || 0);
+  return asUtc - serverOffsetHours(asUtc - 2 * 3600000) * 3600000;
+}
+
+// BUY or SELL exactly as Tradepedia's app decides it: a stop above the entry is a sell.
+// (dir "UD"/"DU" is the trend change, not the side: a "Bull Trap" is UD and a sell.)
+function dirOf(s) {
+  const en = Number(s && s.en), st = Number(s && s.s2);
+  if (Number.isFinite(en) && Number.isFinite(st) && en !== st) return en < st ? 'SELL' : 'BUY';
+  return /bear/i.test((s && s.signalDir) || '') ? 'SELL' : 'BUY';
+}
+
+// The price at a moment, from candles [t, o, h, l, c]: the open or the close of the candle it
+// falls in, whichever is nearer in time.
+function priceAt(candles, t, tfSec) {
+  if (!t || !Array.isArray(candles) || !candles.length) return null;
+  const tf = (tfSec || 3600) * 1000;
+  for (let i = candles.length - 1; i >= 0; i--) {
+    const c = candles[i];
+    if (c[0] <= t) {
+      if (t >= c[0] + tf && i < candles.length - 1) return candles[i + 1][1];
+      return t - c[0] < tf / 2 ? c[1] : c[4];
+    }
+  }
+  return null;
 }
 
 // ---- signal detail ----------------------------------------------------------------
@@ -105,7 +124,11 @@ async function fetchDetail(uid) {
   const candles = (Array.isArray(d.candles) ? d.candles : [])
     .map((c) => [serverToUtc(c.date), c.open, c.high, c.low, c.close])
     .filter((c) => c[0] && c.slice(1).every((v) => typeof v === 'number'));
-  return { uid, symbol: s.symbol, tf: s.timeframe, tfSec, at: Date.now(), candles, raw: compactRaw(s),
+  const raw = compactRaw(s);
+  // Tradepedia closes some signals early ("forced us to close our position earlier"): keep the price then.
+  const xp = priceAt(candles, serverToUtc(s.reachedEarlyExitDate), tfSec);
+  if (xp != null) raw.xp = xp;
+  return { uid, symbol: s.symbol, tf: s.timeframe, tfSec, at: Date.now(), candles, raw,
     description: String(s.description || '').trim().slice(0, 400) };
 }
 
@@ -125,11 +148,13 @@ async function detail(uid, { maxAgeMs = 45000 } = {}) {
 
 // The user's chosen target (t1 by default; t2/t3 from Settings). Stop = s2, as Tradepedia's chart.
 function toSignal(s, target = 't1') {
-  const direction = /bull/i.test(s.signalDir || '') || /^U/.test(s.dir || '') ? 'BUY' : 'SELL';
+  const direction = dirOf(s);
   const tp = s[target] != null ? s[target] : s.t1;
+  const act = serverToUtc(s.activationDate), inc = Date.parse(s.signalInceptionDate || '');
   return { symbol: s.symbol, direction, entry: s.en, sl: s.s2, tp, provider_id: s.uid, target,
     note: `${s.name} on the ${s.timeframe} chart · Tradepedia, ${s.score}/10 score`,
     tradepedia: { uid: s.uid, timeframe: s.timeframe, t1: s.t1, t2: s.t2, t3: s.t3, s1: s.s1, status: s.currentStatus,
+      activated_at: act ? new Date(act).toISOString() : null, inception_at: inc ? new Date(inc).toISOString() : null,
       description: String(s.description || '').trim().slice(0, 300) } };
 }
 
@@ -197,9 +222,14 @@ async function syncProfile() {
   const timeframes = [...new Set(detailed.flatMap((d) => split(d.profile_timeframe)))];
   const id = detailed.map(pid).join('+');
   const changed = !prev || prev.id !== id || String(prev.symbols) !== String(symbols);
+  // The main profile's filters, so /trade/signals can ask Tradepedia for the same list its app shows.
+  const m = detailed[0];
+  const main = { id: pid(m), name: String(m.profile_name ?? m.name ?? 'Profile').trim(), symbols: split(m.profile_symbols),
+    timeframes: split(m.profile_timeframe), strategies: split(m.profile_strategies), stateT: split(m.profile_stateT),
+    stateW: split(m.profile_stateW), score: split(m.profile_score) };
   const profile = {
     id, name: detailed.map((d) => String(d.profile_name ?? d.name ?? 'Profile').trim()).join(' + '),
-    symbols, timeframes,
+    symbols, timeframes, main,
     all: list.map((p) => ({ id: pid(p), name: String(p.profile_name ?? p.name ?? '').trim(), notify: notifyOn(p, auto),
       default: isDefault(p), own: String(p.profile_user_id ?? '0') !== '0', symbols: split(p.profile_symbols).length || null })),
     keys: Object.keys(list[0]).slice(0, 30), checked_at: new Date().toISOString(),
@@ -271,5 +301,92 @@ async function poll(engine, { target = 't1', onDetail } = {}) {
   return summary;
 }
 
+// ---- the signal page (/trade/signals) ------------------------------------------------------
+// Same lists and the same request Tradepedia's own Signals page sends for a profile (pending =
+// waiting, active, cancelled), read-only, cached for a minute in memory.
+const LISTS = { pending: 'swing/signalswaiting', active: 'swing/signalsactive', cancelled: 'swing/signalscancelled' };
+const LIST_FIELDS = ['uid', 'symbol', 'timeframe', 'name', 'currentStatus', 'en', 's2', 't1', 't2', 't3', 'signalInceptionDate',
+  'activationDate', 'signalDir', 'dir', 'score', 'reachedT1Date', 'reachedT2Date', 'reachedT3Date', 'reachedStopDate', 'reachedEarlyExitDate'];
+const memo = new Map();
+async function remember(key, ms, load) {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ms) return hit.value;
+  const value = await load();
+  memo.set(key, { at: Date.now(), value });
+  if (memo.size > 200) memo.delete(memo.keys().next().value);
+  return value;
+}
+
+function listBody(p, symbols, from) {
+  return { forceLang: false, apiKey: null, getDebugMessages: false, getIncludeOriginal: false, includeSymbols: true,
+    getIncludeCandles: false, getIncludeLnrArray: false, getIncludeOptimized: false, getIncludeSignals: true, lang: 'en',
+    symbolList: symbols, timeframeList: p.timeframes,
+    mainFilter: { patterns: [], quality: [], stateWave: p.stateW || [], stateTrend: p.stateT || [], Strategies: p.strategies || [] },
+    filters: (p.score || []).map((a) => a.split(':')).filter((a) => a.length === 3)
+      .map(([a, e, i]) => ({ strategies: [a], scoreFrom: e, scoreTo: i })),
+    signalFrom: from, signalCount: 50, onlySignals: true };
+}
+
+// only / tfs: the Search tab's chosen symbols and timeframes (within the profile).
+async function listSignals({ kind = 'pending', from = 0, cat = '', only = null, tfs = null } = {}) {
+  const path = LISTS[kind];
+  if (!path) throw new Error('unknown list');
+  const profile = (await db().get(PROFILE_KEY)) || (await syncProfile());
+  const base = profile.main && profile.main.symbols.length ? profile.main
+    : { id: profile.id, name: profile.name, symbols: profile.symbols, timeframes: profile.timeframes };
+  const p = tfs && tfs.length ? { ...base, timeframes: base.timeframes.filter((t) => tfs.includes(t)) } : base;
+  let symbols = only && only.length ? base.symbols.filter((s) => only.includes(s)) : base.symbols;
+  if (/^[1-5]$/.test(String(cat))) {
+    const c = await catalog();
+    symbols = symbols.filter((s) => String((c.map[s] || [''])[0]).startsWith(`${cat}.`));
+  }
+  const head = { profile: { id: base.id, name: base.name, symbols: base.symbols.length, timeframes: base.timeframes } };
+  if (!symbols.length || !p.timeframes.length) return { ...head, signals: [], hasNext: false };
+  const start = Math.max(0, Number(from) || 0);
+  return remember(`${kind}|${start}|${cat}|${base.id}|${symbols.join(',').slice(0, 400)}|${p.timeframes.join(',')}`, 60000, async () => {
+    const res = await fetch(ANALYZER + path, { method: 'POST', headers: { ...analyzerHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(listBody(p, symbols, start)), signal: AbortSignal.timeout(25000) });
+    if (!res.ok) throw new Error(`Tradepedia signal list HTTP ${res.status}`);
+    const d = await res.json();
+    if (!Array.isArray(d && d.signals)) throw new Error('Tradepedia returned no signal list');
+    const signals = d.signals.map((x) => ({
+      symbol: { digits: x.symbol && Number.isFinite(x.symbol.digits) ? x.symbol.digits : 2, category: x.symbol && x.symbol.category },
+      signalActual: Object.fromEntries(LIST_FIELDS.map((k) => [k, x.signalActual ? x.signalActual[k] ?? null : null])),
+    })).filter((x) => x.signalActual.uid);
+    return { ...head, signals, hasNext: d.hasNext === true };
+  });
+}
+
+// Everything the signal detail panel draws: levels, dates, gauges, candles, indicator lines, the optimized path.
+async function fullDetail(uid) {
+  if (!/^[A-F0-9]{16,40}$/i.test(String(uid))) throw new Error('bad signal id');
+  return remember(`full|${uid}`, 30000, async () => {
+    const res = await fetch(`${ANALYZER}swing/signal?uid=${encodeURIComponent(uid)}&lang=en`,
+      { headers: analyzerHeaders(), signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`signal detail HTTP ${res.status}`);
+    const d = await res.json();
+    const s = d && d.signal && d.signal.signalActual;
+    if (!s || s.uid !== uid) throw new Error('signal detail missing');
+    const { image, ...actual } = s;
+    return { symbol: { digits: d.symbol && Number.isFinite(d.symbol.digits) ? d.symbol.digits : 2, name: s.symbol },
+      signal: { signalActual: actual }, candles: Array.isArray(d.candles) ? d.candles : [],
+      indicatorLines: Array.isArray(d.indicatorLines) ? d.indicatorLines : [], Optimized: Array.isArray(d.Optimized) ? d.Optimized : [] };
+  });
+}
+
+// Current bid/ask for the panel's "Current" level (Tradepedia's data/current, as its app polls every 3 s).
+async function currentPrice(symbol) {
+  if (!/^[A-Za-z0-9._#-]{2,30}$/.test(String(symbol))) throw new Error('bad symbol');
+  return remember(`px|${symbol}`, 3000, async () => {
+    const res = await fetch(`${ANALYZER}data/current`, { method: 'POST', headers: { ...analyzerHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify([symbol]), signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(`current price HTTP ${res.status}`);
+    const list = await res.json();
+    const x = Array.isArray(list) ? list.find((q) => q && q.name === symbol) : null;
+    return x ? { bid: parseFloat(x.bid), ask: parseFloat(x.ask) } : null;
+  });
+}
+
 module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile, activeProfiles,
-  pageNotes, isActivation, serverToUtc, compactRaw, POLL_KEY, PROFILE_KEY };
+  pageNotes, isActivation, serverToUtc, serverOffsetHours, dirOf, priceAt, compactRaw, listSignals, fullDetail, currentPrice,
+  POLL_KEY, PROFILE_KEY };

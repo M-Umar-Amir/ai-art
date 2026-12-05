@@ -14,6 +14,7 @@ const market = require('./_lib/market');
 const registry = require('./_lib/registry');
 const tradepedia = require('./_lib/tradepedia');
 const learn = require('./_lib/learn');
+const rulebook = require('./_lib/rulebook');
 const settings = require('./_lib/settings');
 const lessons = require('./_lib/lessons');
 const { INSTRUMENTS } = require('./_lib/instruments');
@@ -48,14 +49,29 @@ async function state(res) {
   await engine.manageThrottled();
   const [items, account, closed, misc] = await Promise.all([
     recentItems(80), paper.snapshot(), db().lrange(K.closed, 0, 99),
-    db().mget(K.kill, K.scan, K.agent, tradepedia.PROFILE_KEY, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox)]);
-  const [kill, lastscan, agent, profile, st, model, ea, harvest, inbox] = misc || [];
+    db().mget(K.kill, K.scan, K.agent, tradepedia.PROFILE_KEY, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox, K.rulebookBrief)]);
+  const [kill, lastscan, agent, profile, st, model, ea, harvest, inbox, book] = misc || [];
   res.status(200).json({ now: new Date().toISOString(), mode: 'paper', kill: !!kill, lastscan: lastscan || null,
-    rules: { min: RULES.minPct, max: RULES.maxPct, window: RULES.approvalWindowMinutes },
-    settings: settings.clean(st), profile: profile || null, model: modelSummary(model),
+    rules: { min: RULES.minPct, max: RULES.maxPct, window: RULES.approvalWindowMinutes, daily: RULES.maxDailyLossPct },
+    settings: settings.clean(st), profile: slimProfile(profile), model: modelSummary(model), rulebook: book || null,
     mt5: { status: ea || null, queued: (inbox && inbox.orders || []).length },
     harvest: harvest ? { done: harvest.done, oldest: harvest.oldest, queued: (harvest.queue || []).length, added: harvest.added } : null,
     account, closed: closed || [], items: items.map(slim), agent: agent || null });
+}
+
+// A profile like "ALL INSTRUMENTS" lists 1,500 symbols: the page only needs a sample and the count.
+function slimProfile(p) {
+  if (!p) return null;
+  const { main, keys, ...rest } = p;
+  return { ...rest, symbols: (p.symbols || []).slice(0, 40), symbols_count: (p.symbols || []).length };
+}
+
+const utc = (s) => { const t = tradepedia.serverToUtc(s); return t ? new Date(t).toISOString() : null; };
+// The signal's own dates, as Tradepedia's page lists them (ISO, UTC).
+function tpDates(r) {
+  return { inception: Date.parse(r.signalInceptionDate || '') ? new Date(Date.parse(r.signalInceptionDate)).toISOString() : null,
+    activation: utc(r.activationDate), t1: utc(r.reachedT1Date), t2: utc(r.reachedT2Date), t3: utc(r.reachedT3Date),
+    stop: utc(r.reachedStopDate), exit: utc(r.reachedEarlyExitDate) };
 }
 
 // Cards do not need the full Tradepedia record.
@@ -63,7 +79,7 @@ function slim(i) {
   if (!i.tp_raw) return i;
   const r = i.tp_raw;
   return { ...i, tp_raw: undefined, tp: { score: r.score, timeframe: r.timeframe, name: r.name, strategy: r.fullStrategy,
-    type: r.fullType, pattern: r.fullPattern, status: r.currentStatus, t1: r.t1, t2: r.t2, t3: r.t3 } };
+    type: r.fullType, pattern: r.fullPattern, status: r.currentStatus, t1: r.t1, t2: r.t2, t3: r.t3, dates: tpDates(r) } };
 }
 
 async function decide(res, b) {
@@ -159,14 +175,16 @@ async function chart(res, q) {
     candles: candles.map((c) => [Math.floor(c.t / 1000), c.o, c.h, c.l, c.c]),
     levels: { entry: sig.entry ?? (trade && trade.entry) ?? null, sl: (trade && trade.sl) ?? sig.sl ?? null,
       tp: (trade && trade.tp) ?? sig.tp ?? null, t1: raw.t1 ?? null, t2: raw.t2 ?? null, t3: raw.t3 ?? null },
-    signal_at: item ? item.created_at : null,
+    // the trade opens at Tradepedia's activation date (not its inception date) and closes at its close date
+    signal_at: (raw.activationDate && utc(raw.activationDate)) || (item ? item.created_at : null),
+    dates: raw.uid ? tpDates(raw) : null,
     fill: trade ? { t: trade.opened_at, price: trade.entry, volume: trade.volume } : null,
     exit: done ? { t: done.closed_at, price: done.exit, reason: done.reason, pnl: done.pnl, r: done.r } : null,
     mark: pos ? { price: null } : null,
     info: { name: raw.name, score: raw.score, trend_quality: raw.trendQuality, strategy: raw.fullStrategy, type: raw.fullType,
       pattern: raw.fullPattern, status: raw.currentStatus, description: data.description || (sig.tradepedia && sig.tradepedia.description) || sig.note || null,
       image: raw.image || null },
-    ml: item ? item.ml || null : null, shadow: item ? item.shadow || null : null,
+    ml: item ? item.ml || null : null, shadow: item ? item.shadow || null : null, rb: item ? item.rb || null : null,
   });
 }
 
@@ -179,11 +197,16 @@ async function insights(res, q) {
     settings.get(), paper.closedTrades(500), paper.snapshot()]);
   const finished = rows.filter((r) => { const o = learn.outcome(r.raw); return o && o.r.t1 != null; });
   const pr = closed.filter((c) => c.r != null);
+  // Hindsight may hold as many trades at once as the combined-risk limit allows at the chosen risk.
+  const maxOpen = Math.max(1, Math.min(20, Math.floor(st.maxOpenRisk / st.riskPct)));
+  const book = await rulebook.save(rulebook.build(rows, { target: st.target, minEV: st.minEV }));
+  const { weights, ...bookOut } = book;
   const out = {
     at: new Date().toISOString(), rows: rows.length, finished: finished.length,
     first: rows.length ? new Date(Math.min(...rows.map((r) => r.act || Date.now()))).toISOString() : null,
-    rules: learn.bestRules(finished), hindsight: learn.hindsight(finished, { riskPct: st.riskPct, start: account.start_balance || 1000 }),
-    hindsight7: learn.hindsight(finished, { days: 7, riskPct: st.riskPct, start: account.start_balance || 1000 }),
+    rules: learn.bestRules(finished), hindsight: learn.hindsight(finished, { riskPct: st.riskPct, maxOpen, start: account.start_balance || 1000 }),
+    hindsight7: learn.hindsight(finished, { days: 7, riskPct: st.riskPct, maxOpen, start: account.start_balance || 1000 }),
+    rulebook: bookOut,
     decisions: learn.decisions(items), model: modelSummary(model), lessons,
     paper: { trades: closed.length, net: Number(closed.reduce((a, c) => a + c.pnl, 0).toFixed(2)),
       win: closed.length ? Number((closed.filter((c) => c.pnl > 0).length / closed.length).toFixed(3)) : null,
@@ -204,7 +227,42 @@ async function retrain(res) {
   const lock = await db().set('ml:trainlock', 1, { nx: true, ex: 60 });
   if (!lock) return res.status(429).json({ error: 'training ran less than a minute ago' });
   const st = await settings.get();
-  res.status(200).json({ ok: true, model: await learn.retrain(st.target) });
+  const model = await learn.retrain(st.target);
+  const book = await rulebook.rebuild({ target: st.target, minEV: st.minEV });
+  res.status(200).json({ ok: true, model, rulebook: rulebook.brief(book) });
+}
+
+// ---- the copy of Tradepedia's Signals page (/trade/signals) ---------------------------------
+async function tpSignals(res, q) {
+  const kind = ['pending', 'active', 'cancelled'].includes(q.kind) ? q.kind : 'pending';
+  const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter((x) => /^[A-Za-z0-9._#-]{1,30}$/.test(x)).slice(0, 30);
+  const out = await tradepedia.listSignals({ kind, from: Number(q.from) || 0, cat: String(q.cat || ''),
+    only: list(q.sym), tfs: list(q.tf) });
+  res.setHeader('Cache-Control', 'private, max-age=30');
+  res.status(200).json(out);
+}
+
+async function tpSignal(res, q) {
+  const uid = String(q.uid || '');
+  const [d, item] = await Promise.all([tradepedia.fullDetail(uid), getItem(`tp-${uid.slice(0, 20)}`).catch(() => null)]);
+  const desk = item ? { id: item.id, status: item.status, auto: !!item.auto,
+    note: item.finish_note || item.skip_reason || [...(item.suspends || []), ...(item.rejects || [])][0] || null,
+    result: item.result || null, shadow: item.shadow || null, rb: item.rb || null, ml: item.ml || null } : null;
+  res.setHeader('Cache-Control', 'private, max-age=20');
+  res.status(200).json({ ...d, desk });
+}
+
+// The profile's symbols for the Search tab's suggestions.
+async function tpSymbols(res) {
+  const p = await db().get(tradepedia.PROFILE_KEY);
+  const m = (p && p.main) || p || {};
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.status(200).json({ name: m.name || null, symbols: m.symbols || [], timeframes: m.timeframes || [] });
+}
+
+async function tpPrice(res, q) {
+  res.setHeader('Cache-Control', 'private, max-age=2');
+  res.status(200).json(await tradepedia.currentPrice(String(q.symbol || '')));
 }
 
 async function harvestNow(res, b) {
@@ -314,6 +372,10 @@ module.exports = async (req, res) => {
         if (op === 'state') return await state(res);
         if (op === 'chart') return await chart(res, req.query);
         if (op === 'insights') return await insights(res, req.query);
+        if (op === 'tpsignals') return await tpSignals(res, req.query);
+        if (op === 'tpsignal') return await tpSignal(res, req.query);
+        if (op === 'tpprice') return await tpPrice(res, req.query);
+        if (op === 'tpsymbols') return await tpSymbols(res);
       } else if (req.method === 'POST') {
         if (op === 'decide') return await decide(res, b);
         if (op === 'signal') return await newSignal(res, b);

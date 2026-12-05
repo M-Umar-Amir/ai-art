@@ -23,6 +23,8 @@ const K = {
   mlModel: 'ml:model',
   mlHarvest: 'ml:harvest',
   insights: 'ml:insights',
+  rulebook: 'ml:rulebook',      // learned rule weights (api/_lib/rulebook.js)
+  rulebookBrief: 'ml:rulebook:brief',
 };
 const ITEM_TTL = 60 * 60 * 24 * 30;
 
