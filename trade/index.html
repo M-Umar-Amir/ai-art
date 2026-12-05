@@ -455,6 +455,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   </div>
 </dialog>
 
+<script src="/trade/plain.js"></script>
 <script>
 (() => {
   const API = '/api/trade';
@@ -470,32 +471,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const rUsd = (v) => { if (typeof v !== 'number') return '–'; const d = v * riskAmt(); return (d >= 0.005 ? '+' : d <= -0.005 ? '−' : '') + usd(Math.abs(d)); };
   const cents = (v) => `${Math.round(v * 100)}¢ for every $1 risked`;
 
-  // Risk-check and autopilot messages from the server, in everyday words.
-  const PLAIN = [
-    [/^kill switch engaged$/, () => 'trading is stopped (Stop all trading is on)'],
-    [/^market data unavailable$|^no live quote$/, () => 'no live price for this market'],
-    [/^quote is (\d+) min old \(market closed\)$/, (m) => `the last price is ${m[1]} min old (market closed)`],
-    [/^account equity unavailable$/, () => "couldn't read the account balance"],
-    [/^daily loss limit reached \(([\d.]+)%\)$/, (m) => `daily loss limit reached (down ${m[1]}% today)`],
-    [/^duplicate signal$/, () => 'same trade as one already open'],
-    [/^missing stop-loss$/, () => 'no stop-loss given'],
-    [/^signal older than (\d+) minutes$/, (m) => `signal arrived more than ${m[1]} minutes late`],
-    [/^instrument "(.+)" not in the registry$/, (m) => `${m[1]} is not a market the desk knows`],
-    [/^instrument mapping uncertain \((.+) -> (.+)\)$/, (m) => `not sure ${m[1]} is the same market as ${m[2]}`],
-    [/^signal interpretation uncertain$/, () => 'not sure the signal was read correctly'],
-    [/^price is (\d+)% of the SL distance away from the signal entry$/, (m) => `the price has already moved ${m[1]}% of the way from the entry towards the stop-loss`],
-    [/^combined open risk would be ([\d.]+)% \(limit ([\d.]+)%\)$/, (m) => `with this trade, all open trades together could lose ${m[1]}% (your limit is ${m[2]}%)`],
-    [/^a stop-out would take today's loss to ([\d.]+)% \(limit ([\d.]+)%\)$/, (m) => `if it hit its stop-loss, today's loss would reach ${m[1]}% (limit ${m[2]}%)`],
-    [/^margin requirement unknown$/, () => "couldn't check how much margin it needs"],
-    [/^insufficient margin: need ([\d.]+) incl\. buffer, free ([\d.]+)$/, (m) => `not enough free margin (needs $${m[1]}, has $${m[2]})`],
-    [/^risk above ([\d.]+)%: even the minimum ([\d.]+) lot risks ([\d.]+)% \(stop-loss too wide\)$/, (m) => `stop-loss too far away: even the smallest size (${m[2]} lot) would risk ${m[3]}%, above your ${m[1]}% limit`],
-    [/^risk below ([\d.]+)%: even the maximum ([\d.]+) lot risks only ([\d.]+)%$/, (m) => `even the biggest size (${m[2]} lot) would risk only ${m[3]}%, under ${m[1]}%`],
-    [/^no ([\d.]+)-lot step lands between ([\d.]+)% and ([\d.]+)% risk$/, (m) => `no trade size keeps the risk between ${m[2]}% and ${m[3]}%`],
-    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R$/, (m) => `the model gave it a ${m[1]}% chance to win, about ${rUsd(Number(m[2]))} a trade on average: under your Autopilot minimums`],
-    [/^rulebook: expected ([+-]?[\d.]+)R$/, (m) => `the rulebook expected about ${rUsd(Number(m[1]))} a trade: under your Autopilot minimum`],
-  ];
-  const plain = (msg) => { const s = String(msg ?? ''); for (const [re, f] of PLAIN) { const m = s.match(re); if (m) return f(m); } return s; };
-  const plainList = (list) => [...new Set((list || []).map(plain))];
+  // Server messages in everyday words (shared with the Signals page: /trade/plain.js).
+  const plain = (msg) => TradeWords.plain(msg, rUsd);
+  const plainList = (list) => TradeWords.plainList(list, rUsd);
   // The model's factor names, for the few that are trader shorthand.
   const FACTOR = {'reward:risk to target': 'target size compared with stop size', 'stop distance': 'how far away the stop-loss is',
     'trend quality': "Tradepedia's trend quality", 'buy side': 'buy signal (not sell)'};
@@ -855,7 +833,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div class="val ${tone(x.w)}">${rUsd(x.w)}<small>${today(x.d24) || 'no change today'}</small></div></div>`;
     };
     return `<section class="card" id="rulebookCard"><div class="ins-head"><div><h3 class="section-title">Rulebook</h3>
-      <p class="section-sub">A list of simple rules, each worth a little plus or minus. It adds up the rules that fit a signal to guess what the signal will make. After every finished signal it compares its guess with the real result and moves each rule that fitted 1% of the way towards it, so one lucky or unlucky trade barely changes it.</p></div>
+      <p class="section-sub">Simple rules, each worth a little plus or minus; the rules that fit a signal add up to its guess. After each finished signal, every rule that fitted moves 1% towards the real result, so one trade barely changes it.</p></div>
       <span class="pill${tr.ready ? ' blue' : ''}">${tr.ready ? 'Ready' : 'Still learning'}</span></div>
       <dl class="kv"><dt>Finished signals it learned from</dt><dd>${(B.steps || 0).toLocaleString()} <span class="muted" style="font-weight:400">· ${B.steps24 || 0} in the last 24 h</span></dd>
         <dt>Its starting guess for any signal</dt><dd class="${tone(B.bias)}">${rUsd(B.bias)} <span class="muted" style="font-weight:400">${today(B.bias24)}</span></dd>

@@ -246,7 +246,7 @@ async function tpSignals(res, q) {
 async function tpSignal(res, q) {
   const uid = String(q.uid || '');
   const [d, item] = await Promise.all([tradepedia.fullDetail(uid), getItem(`tp-${uid.slice(0, 20)}`).catch(() => null)]);
-  const desk = item ? { id: item.id, status: item.status, auto: !!item.auto,
+  const desk = item ? { id: item.id, status: item.status, auto: !!item.auto, risk_amount: item.risk_amount ?? null,
     note: item.finish_note || item.skip_reason || [...(item.suspends || []), ...(item.rejects || [])][0] || null,
     result: item.result || null, shadow: item.shadow || null, rb: item.rb || null, ml: item.ml || null } : null;
   res.setHeader('Cache-Control', 'private, max-age=20');

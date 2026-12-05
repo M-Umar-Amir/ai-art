@@ -263,6 +263,7 @@ button{text-transform:none}
 </div>
 </div>
 
+<script src="/trade/plain.js"></script>
 <script>
 (() => {
   const API = '/api/trade';
@@ -477,11 +478,14 @@ button{text-transform:none}
   // This desk's own record for the signal (not part of Tradepedia's page).
   function deskNote(x) {
     if (!x) return `<div class="desk-note">Trade Desk: this signal did not reach the desk (the desk reads activations every 15 minutes).</div>`;
-    const words = {executed: 'taken on the paper account', pending: 'waiting for your decision', denied: 'denied by you', expired: 'missed (approval window closed)',
-      skipped: 'skipped by autopilot', rejected: 'blocked by the risk rules', blocked: 'blocked on recheck', suspended: 'paused', finished: 'already over when the desk saw it'};
-    const rb = x.rb && x.rb.ev != null ? ` · rulebook expected ${x.rb.ev > 0 ? '+' : ''}${x.rb.ev}R` : '';
+    const words = {executed: 'taken on the practice account', pending: 'waiting for your decision', denied: 'denied by you', expired: 'missed (not approved in time)',
+      skipped: 'skipped by autopilot', rejected: 'blocked by your limits', blocked: 'blocked when you approved it', suspended: 'held back', finished: 'already over when the desk saw it'};
+    // Dollars from this trade's own risk when the desk sized it; otherwise a multiple of the risk.
+    const money = typeof x.risk_amount === 'number'
+      ? (r) => { const d = r * x.risk_amount; return (d >= 0.005 ? '+' : d <= -0.005 ? '−' : '') + '$' + Math.abs(d).toFixed(2); } : TradeWords.timesRisk;
+    const rb = x.rb && x.rb.ev != null ? ` · the rulebook expected about ${money(x.rb.ev)} a trade` : '';
     const res = x.result && x.result.price ? ` at ${esc(x.result.price)}${x.result.opened_at ? ', opened ' + fmtDate(new Date(x.result.opened_at)) : ''}` : '';
-    return `<div class="desk-note">Trade Desk: <b>${esc(words[x.status] || x.status)}</b>${res}${x.auto ? ' (autopilot)' : ''}${rb}${x.note ? `<br>${esc(x.note)}` : ''}
+    return `<div class="desk-note">Trade Desk: <b>${esc(words[x.status] || x.status)}</b>${res}${x.auto ? ' (autopilot)' : ''}${rb}${x.note ? `<br>${esc(TradeWords.plain(x.note, money))}` : ''}
       <br><a class="desk-link" href="/trade">Open the desk</a></div>`;
   }
   function watchPrice() {
