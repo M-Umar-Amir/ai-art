@@ -318,8 +318,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <div class="goal-row"><span id="goalNeed"></span><span id="goalPace"></span></div>
         </div>
         <div class="stats">
-          <div class="stat"><span class="k">Equity</span><span class="v" id="equity">–</span></div>
-          <div class="stat"><span class="k">Open risk</span><span class="v" id="openRisk">–</span></div>
+          <div class="stat"><span class="k">With open trades</span><span class="v" id="equity">–</span></div>
+          <div class="stat"><span class="k">At risk now</span><span class="v" id="openRisk">–</span></div>
           <div class="stat"><span class="k">Closed trades</span><span class="v" id="winRate">–</span></div>
           <div class="stat"><span class="k">Signal profile</span><span class="v" id="profileName">–</span></div>
         </div>
@@ -347,7 +347,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <details class="box" id="newBox">
           <summary>Enter a signal yourself</summary>
           <form class="signal" id="signalForm" novalidate>
-            <label>Instrument <span class="hint">as Tradepedia writes it, e.g. GOLD or SOLUSD</span>
+            <label>Market <span class="hint">as Tradepedia writes it, e.g. GOLD or SOLUSD</span>
               <input type="text" name="symbol" autocapitalize="characters" autocomplete="off" spellcheck="false" required maxlength="20"></label>
             <div class="mini-seg" role="radiogroup" aria-label="Direction" id="dirSeg">
               <button type="button" aria-pressed="true" data-dir="BUY">Buy</button><button type="button" aria-pressed="false" data-dir="SELL">Sell</button>
@@ -358,7 +358,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
               <label>Take-profit<input name="tp" inputmode="decimal" autocomplete="off"></label>
             </div>
             <p class="msg" id="signalMsg" role="status"></p>
-            <button class="btn primary" type="submit">Run the risk check</button>
+            <button class="btn primary" type="submit">Check it against my limits</button>
           </form>
         </details>
       </section>
@@ -381,24 +381,24 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <section class="tabpanel" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
         <h2 class="group">Autopilot</h2>
         <div class="set-group">
-          <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only when the model has passed its check on signals it never saw.</div></div>
+          <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only once its helper (next setting) has proven it can pick winners.</div></div>
             <input type="checkbox" class="switch" role="switch" id="sAuto" aria-describedby="autoNote"></div>
-          <div class="set-row"><div><div class="t">Autopilot follows</div><div class="d" id="autoByNote">The model, or the rulebook in Insights. Either one only once it has passed its own check.</div></div>
+          <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Model</b>: a calculator that learned from past signals which kinds tend to win. <b>Rulebook</b>: a simple points list, shown under Insights. Either one is used only after it has proven itself.</div></div>
             <div class="mini-seg" id="sAutoBy"><button type="button" data-v="model">Model</button><button type="button" data-v="rulebook">Rulebook</button></div></div>
-          <div class="set-row"><div><div class="t"><label for="sProb">Minimum chance of target</label></div><div class="d">The model's estimate for the chosen target.</div></div>
+          <div class="set-row"><div><div class="t"><label for="sProb">Lowest chance to win</label></div><div class="d">Skip a signal if the model gives it less than this chance of reaching the take-profit before the stop-loss.</div></div>
             <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sProb" min="40" max="90" step="1"><span class="range-val" id="sProbV"></span></div></div>
-          <div class="set-row"><div><div class="t"><label for="sEV">Minimum expected result</label></div><div class="d">In R: 1R is the money at risk on the trade.</div></div>
+          <div class="set-row"><div><div class="t"><label for="sEV">Lowest expected profit</label></div><div class="d" id="evNote">Skip a signal unless trades like it make at least this much on average, after wins and losses.</div></div>
             <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sEV" min="-20" max="100" step="5"><span class="range-val" id="sEVV"></span></div></div>
         </div>
         <h2 class="group">Every trade</h2>
         <div class="set-group">
-          <div class="set-row"><div><div class="t">Risk per trade</div><div class="d">The risk rules allow 1–2% of the balance.</div></div>
+          <div class="set-row"><div><div class="t">Risk per trade</div><div class="d" id="riskNote">The most one trade can lose if its stop-loss is hit, as a share of the balance.</div></div>
             <div class="mini-seg" id="sRisk"><button type="button" data-v="1">1%</button><button type="button" data-v="1.5">1.5%</button><button type="button" data-v="2">2%</button></div></div>
-          <div class="set-row"><div><div class="t">Combined open risk</div><div class="d" id="maxRiskNote">All open trades together, if every stop were hit.</div></div>
+          <div class="set-row"><div><div class="t">Most at risk at once</div><div class="d" id="maxRiskNote">The most you could lose if every open trade hit its stop-loss together.</div></div>
             <div class="mini-seg" id="sMaxRisk"><button type="button" data-v="5">5%</button><button type="button" data-v="10">10%</button><button type="button" data-v="20">20%</button></div></div>
-          <div class="set-row"><div><div class="t">Take-profit</div><div class="d">Which Tradepedia target closes the trade.</div></div>
-            <div class="mini-seg" id="sTarget"><button type="button" data-v="t1">T1</button><button type="button" data-v="t2">T2</button><button type="button" data-v="t3">T3</button></div></div>
-          <div class="set-row"><div><div class="t"><label for="sGoal">Goal</label></div><div class="d">Paper balance target and date.</div></div>
+          <div class="set-row"><div><div class="t">Where to take profit</div><div class="d">Tradepedia gives three targets. The 1st is closest and reached most often; the 3rd is furthest and pays the most, but is reached less often.</div></div>
+            <div class="mini-seg" id="sTarget"><button type="button" data-v="t1">1st</button><button type="button" data-v="t2">2nd</button><button type="button" data-v="t3">3rd</button></div></div>
+          <div class="set-row"><div><div class="t"><label for="sGoal">Goal</label></div><div class="d">The balance you're aiming for, and by when.</div></div>
             <div style="display:flex;gap:8px"><input id="sGoal" inputmode="decimal" style="width:96px;min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 10px;font-family:var(--mono)">
               <input id="sGoalBy" type="date" style="min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 8px"></div></div>
         </div>
@@ -406,7 +406,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
         <h2 class="group">MetaTrader 5 <span class="pill" id="eaPill">Not connected</span></h2>
         <div class="set-group">
-          <div class="set-row"><div><div class="t">Send fills to MT5</div><div class="d">Each paper fill is also placed on your MT5 demo account by the TradeDesk Expert Advisor.</div></div>
+          <div class="set-row"><div><div class="t">Copy trades to MT5</div><div class="d">Every trade the desk opens is also placed on your MT5 demo account, by the TradeDesk add-on running inside MT5 (MT5 calls these "Expert Advisors").</div></div>
             <input type="checkbox" class="switch" role="switch" id="sMt5"></div>
           <div class="set-row" id="eaRow" hidden><div><div class="t" id="eaAcct"></div><div class="d" id="eaDetail"></div></div></div>
           <details class="more" style="padding:0 16px 8px"><summary>How to connect (10 minutes)</summary>
@@ -420,9 +420,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           </details>
         </div>
 
-        <h2 class="group">Tradepedia profile</h2>
+        <h2 class="group">Tradepedia signal profile</h2>
         <div class="set-group">
-          <div class="set-row"><div><div class="t" id="profTitle">–</div><div class="d" id="profNote">Switch profiles in Tradepedia; the desk follows within 15 minutes.</div></div>
+          <div class="set-row"><div><div class="t" id="profTitle">–</div><div class="d" id="profNote">Which markets and signal types Tradepedia sends you. Change it in Tradepedia; the desk follows within 15 minutes.</div></div>
             <button class="btn small" type="button" id="profBtn">Refresh</button></div>
           <div class="chips" id="profChips"></div>
         </div>
@@ -437,7 +437,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <div class="card"><p class="muted" style="margin:0">Loading insights…</p></div>
     </aside>
   </main>
-  <footer>Paper account on live XM prices from Tradepedia. Every approval is re-checked against the risk rules (1–2% a trade, and the combined limit) before it fills. No daily loss limit: this is a paper test account.</footer>
+  <footer>Practice account (no real money) on live XM prices from Tradepedia. Before any trade opens, the desk checks it again against your limits: 1–2% at risk per trade, and the most at risk at once. There is no daily loss limit, because this is a test account.</footer>
 </div>
 
 <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
@@ -464,7 +464,59 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const show = (v) => (v === null || v === undefined || v === '' ? '–' : String(v));
   const usd = (v) => (typeof v === 'number' ? v.toLocaleString(undefined, {style:'currency', currency:'USD'}) : '–');
   const signed = (v) => (typeof v === 'number' ? (v > 0 ? '+' : v < 0 ? '−' : '') + usd(Math.abs(v)) : '–');
-  const rStr = (v) => (typeof v === 'number' ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2).replace(/\.?0+$/, '') + 'R' : '–');
+  // Money in dollars instead of "R". The server counts results in R, where 1R is what one trade
+  // risks; here 1R = today's balance x risk per trade (Settings), so every figure reads in dollars.
+  const riskAmt = () => (S ? S.account.balance * S.settings.riskPct / 100 : 10);
+  const rUsd = (v) => { if (typeof v !== 'number') return '–'; const d = v * riskAmt(); return (d >= 0.005 ? '+' : d <= -0.005 ? '−' : '') + usd(Math.abs(d)); };
+  const cents = (v) => `${Math.round(v * 100)}¢ for every $1 risked`;
+
+  // Risk-check and autopilot messages from the server, in everyday words.
+  const PLAIN = [
+    [/^kill switch engaged$/, () => 'trading is stopped (Stop all trading is on)'],
+    [/^market data unavailable$|^no live quote$/, () => 'no live price for this market'],
+    [/^quote is (\d+) min old \(market closed\)$/, (m) => `the last price is ${m[1]} min old (market closed)`],
+    [/^account equity unavailable$/, () => "couldn't read the account balance"],
+    [/^daily loss limit reached \(([\d.]+)%\)$/, (m) => `daily loss limit reached (down ${m[1]}% today)`],
+    [/^duplicate signal$/, () => 'same trade as one already open'],
+    [/^missing stop-loss$/, () => 'no stop-loss given'],
+    [/^signal older than (\d+) minutes$/, (m) => `signal arrived more than ${m[1]} minutes late`],
+    [/^instrument "(.+)" not in the registry$/, (m) => `${m[1]} is not a market the desk knows`],
+    [/^instrument mapping uncertain \((.+) -> (.+)\)$/, (m) => `not sure ${m[1]} is the same market as ${m[2]}`],
+    [/^signal interpretation uncertain$/, () => 'not sure the signal was read correctly'],
+    [/^price is (\d+)% of the SL distance away from the signal entry$/, (m) => `the price has already moved ${m[1]}% of the way from the entry towards the stop-loss`],
+    [/^combined open risk would be ([\d.]+)% \(limit ([\d.]+)%\)$/, (m) => `with this trade, all open trades together could lose ${m[1]}% (your limit is ${m[2]}%)`],
+    [/^a stop-out would take today's loss to ([\d.]+)% \(limit ([\d.]+)%\)$/, (m) => `if it hit its stop-loss, today's loss would reach ${m[1]}% (limit ${m[2]}%)`],
+    [/^margin requirement unknown$/, () => "couldn't check how much margin it needs"],
+    [/^insufficient margin: need ([\d.]+) incl\. buffer, free ([\d.]+)$/, (m) => `not enough free margin (needs $${m[1]}, has $${m[2]})`],
+    [/^risk above ([\d.]+)%: even the minimum ([\d.]+) lot risks ([\d.]+)% \(stop-loss too wide\)$/, (m) => `stop-loss too far away: even the smallest size (${m[2]} lot) would risk ${m[3]}%, above your ${m[1]}% limit`],
+    [/^risk below ([\d.]+)%: even the maximum ([\d.]+) lot risks only ([\d.]+)%$/, (m) => `even the biggest size (${m[2]} lot) would risk only ${m[3]}%, under ${m[1]}%`],
+    [/^no ([\d.]+)-lot step lands between ([\d.]+)% and ([\d.]+)% risk$/, (m) => `no trade size keeps the risk between ${m[2]}% and ${m[3]}%`],
+    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R$/, (m) => `the model gave it a ${m[1]}% chance to win, about ${rUsd(Number(m[2]))} a trade on average: under your Autopilot minimums`],
+    [/^rulebook: expected ([+-]?[\d.]+)R$/, (m) => `the rulebook expected about ${rUsd(Number(m[1]))} a trade: under your Autopilot minimum`],
+  ];
+  const plain = (msg) => { const s = String(msg ?? ''); for (const [re, f] of PLAIN) { const m = s.match(re); if (m) return f(m); } return s; };
+  const plainList = (list) => [...new Set((list || []).map(plain))];
+  // The model's factor names, for the few that are trader shorthand.
+  const FACTOR = {'reward:risk to target': 'target size compared with stop size', 'stop distance': 'how far away the stop-loss is',
+    'trend quality': "Tradepedia's trend quality", 'buy side': 'buy signal (not sell)'};
+  const plainFactor = (s) => FACTOR[s] || String(s).replace(/^class /, '').replace(/^session /, 'trading hours: ');
+  // Why the model or the rulebook is not ready yet, in words.
+  function modelWhy(m) {
+    if (!m) return 'it has not learned yet';
+    const n = String(m.why || '').match(/needs at least (\d+) finished signals \(has (\d+)\)/);
+    if (n) return `it needs ${n[1]} finished signals to learn from and has ${n[2]}`;
+    const k = m.metrics;
+    if (k && k.picked_avg_r != null) return `on recent signals it never saw, its picks made ${rUsd(k.picked_avg_r)} a trade against ${rUsd(k.all_avg_r)} for all of them, which isn't convincing yet`;
+    if (k) return 'on recent signals it never saw, it found too few it would take';
+    return plain(m.why || 'still learning');
+  }
+  function rulebookWhy(b) {
+    if (!b) return 'it has not been built yet';
+    const n = String(b.why || '').match(/among its last (\d+) guesses \(has (\d+)\)/);
+    if (n) return `it needs to like at least 15 of its last ${n[1]} signals and has liked ${n[2]}`;
+    if (b.picked && b.picked.avg != null && b.all) return `the signals it liked made ${rUsd(b.picked.avg)} each (all signals: ${rUsd(b.all.avg)}); they must make money and beat all signals`;
+    return plain(b.why || 'still learning');
+  }
   const tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
   const pct = (v, d = 0) => (typeof v === 'number' ? (v * 100).toFixed(d) + '%' : '–');
   const ago = (iso) => { const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -542,7 +594,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const since = a.balance - a.start_balance;
     $('sinceStart').innerHTML = `<span class="${tone(since)}">${signed(since)}</span> since start (${usd(a.start_balance)})`;
     $('equity').textContent = usd(a.equity);
-    $('openRisk').innerHTML = a.equity > 0 ? `${(a.open_risk / a.equity * 100).toFixed(1)}% <span class="muted" style="font-weight:400">of ${st.maxOpenRisk}%</span>` : '–';
+    $('openRisk').innerHTML = a.equity > 0 ? `${usd(a.open_risk)} <span class="muted" style="font-weight:400">${(a.open_risk / a.equity * 100).toFixed(1)}% of ${st.maxOpenRisk}% max</span>` : '–';
     const wins = s.closed.filter((c) => c.pnl > 0).length;
     $('winRate').textContent = s.closed.length ? `${s.closed.length} · ${Math.round(wins / s.closed.length * 100)}% won` : 'none yet';
     $('profileName').textContent = s.profile ? `${s.profile.name}` : '–';
@@ -589,51 +641,53 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     } else $('goalPace').textContent = 'Pace shown after 5 closed trades';
   }
 
-  function rr(entry, sl, tp) {
+  // How many times the risk the target would win (2 = it wins twice what it can lose).
+  function rrNum(entry, sl, tp) {
     if (entry == null || sl == null || tp == null) return null;
-    const risk = Math.abs(entry - sl); return risk ? (Math.abs(tp - entry) / risk).toFixed(1) : null;
+    const risk = Math.abs(entry - sl); return risk ? Math.abs(tp - entry) / risk : null;
   }
+  const rr = (entry, sl, tp) => { const v = rrNum(entry, sl, tp); return v == null ? null : v.toFixed(1); };
   const isArmed = (k) => armed[k] && armed[k] > Date.now();
 
   function mlHTML(ml, compact) {
     if (!ml) return '';
-    if (!ml.ready || ml.p == null) return `<div class="ml"><span class="muted">Model still learning${ml.rr ? ` · reward:risk ${ml.rr}` : ''}</span></div>`;
-    const evTxt = ml.ev == null ? '' : ` · expected <b class="${tone(ml.ev)}">${rStr(ml.ev)}</b>`;
-    const why = !compact && ml.contrib && ml.contrib.length ? `<div class="muted" style="font-size:13px;margin-top:2px">${ml.contrib.map((c) => (c.up ? '▲ ' : '▼ ') + esc(c.label)).join(' · ')}</div>` : '';
+    if (!ml.ready || ml.p == null) return `<div class="ml"><span class="muted">Model still learning${ml.rr ? ` · could win ${ml.rr}× what it risks` : ''}</span></div>`;
+    const evTxt = ml.ev == null ? '' : ` · about <b class="${tone(ml.ev)}">${rUsd(ml.ev)}</b> a trade on average`;
+    const why = !compact && ml.contrib && ml.contrib.length ? `<div class="muted" style="font-size:13px;margin-top:2px">${ml.contrib.map((c) => (c.up ? '▲ ' : '▼ ') + esc(plainFactor(c.label))).join(' · ')}</div>` : '';
     return `<div class="ml"><div class="meter" aria-hidden="true"><i style="width:${Math.round(ml.p * 100)}%"></i></div>
-      <div><b>${Math.round(ml.p * 100)}%</b> chance of target${evTxt}${why}</div></div>`;
+      <div><b>${Math.round(ml.p * 100)}%</b> chance to win${evTxt}${why}</div></div>`;
   }
 
-  // The rulebook's view of a signal: expected R and the rules that moved it most.
+  // The rulebook's view of a signal: the dollars it expects and the rules that moved it most.
   function rbHTML(rb) {
     if (!rb || rb.ev == null) return '';
-    const why = (rb.reasons || []).map((x) => `${x.w > 0 ? '▲' : '▼'} ${esc(x.label)} <span class="num">${rStr(x.w)}</span>`).join(' · ');
-    return `<div class="rbline"><span class="rb-k">Rulebook</span> expects <b class="${tone(rb.ev)}">${rStr(rb.ev)}</b>${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
+    const why = (rb.reasons || []).map((x) => `${x.w > 0 ? '▲' : '▼'} ${esc(x.label)} <span class="num">${rUsd(x.w)}</span>`).join(' · ');
+    return `<div class="rbline"><span class="rb-k">Rulebook</span> expects about <b class="${tone(rb.ev)}">${rUsd(rb.ev)}</b> a trade${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
       ${why ? `<div class="muted" style="font-size:13px;margin-top:2px">${why}</div>` : ''}</div>`;
   }
   const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '');
 
   function cardHTML(i) {
-    const sig = i.signal || {}, r = rr(sig.entry ?? i.entry_used, sig.sl, sig.tp);
+    const sig = i.signal || {}, rn = rrNum(sig.entry ?? i.entry_used, sig.sl, sig.tp);
     const name = i.broker_symbol || sig.symbol;
-    const reasons = (i.reviews || []).filter((x) => !/switched off/.test(x)).map((x) => `<li>${esc(x)}</li>`).join('');
+    const reasons = plainList((i.reviews || []).filter((x) => !/switched off/.test(x))).map((x) => `<li>${esc(x)}</li>`).join('');
     const go = isArmed('a' + i.id);
     const tf = (i.tp && i.tp.timeframe) || (sig.tradepedia && sig.tradepedia.timeframe);
     const act = i.tp && i.tp.dates && i.tp.dates.activation;
     return `<article class="card sig" data-open="${esc(i.id)}" tabindex="0" aria-label="${esc(sig.direction)} ${esc(name)}, open chart">
       <div class="sig-top"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span>
         <span class="sym">${esc(name)}</span>${tf ? `<span class="tag">${esc(tf)}</span>` : ''}
-        ${sig.target && sig.target !== 't1' ? `<span class="tag">${esc(sig.target.toUpperCase())}</span>` : ''}
+        ${sig.target && sig.target !== 't1' ? `<span class="tag">target ${esc(sig.target.slice(1))}</span>` : ''}
         <span class="timer" data-exp="${esc(i.expires_at || '')}"></span></div>
-      <p class="sig-note">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}${act ? ` · activated ${esc(hm(act))}, fills at its entry` : ''}</p>
+      <p class="sig-note">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}${act ? ` · activated ${esc(hm(act))}; opens at Tradepedia's entry price` : ''}</p>
       ${mlHTML(i.ml)}${rbHTML(i.rb)}
       <dl class="facts">
         <div><dt>Entry</dt><dd>${sig.entry == null ? 'Market' : esc(fmtP(sig.entry))}</dd></div>
         <div><dt>Stop-loss</dt><dd>${esc(fmtP(sig.sl))}</dd></div>
         <div><dt>Take-profit</dt><dd>${esc(fmtP(sig.tp))}</dd></div>
-        <div><dt>Volume</dt><dd>${esc(show(i.volume))} lot</dd></div>
-        <div><dt>Risk</dt><dd>${typeof i.risk_pct === 'number' ? i.risk_pct.toFixed(2) + '%' : '–'} <span class="muted">${usd(i.risk_amount)}</span></dd></div>
-        <div><dt>Reward : risk</dt><dd>${r ? r + ' : 1' : '–'}</dd></div>
+        <div><dt>Size</dt><dd>${esc(show(i.volume))} lot</dd></div>
+        <div><dt>Could lose</dt><dd>${usd(i.risk_amount)} <span class="muted">${typeof i.risk_pct === 'number' ? i.risk_pct.toFixed(2) + '%' : ''}</span></dd></div>
+        <div><dt>Could win</dt><dd>${rn != null && typeof i.risk_amount === 'number' ? `${usd(i.risk_amount * rn)} <span class="muted">${rn.toFixed(1)}×</span>` : '–'}</dd></div>
       </dl>
       ${reasons ? `<div class="why">Check before approving<ul>${reasons}</ul></div>` : ''}
       <div class="actions">
@@ -648,7 +702,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="Chart for ${esc(p.symbol)}">
       <div class="main"><div class="l1"><span class="side-tag ${esc(p.direction)}">${esc(p.direction)}</span><span class="sym">${esc(p.symbol)}</span>
         <span class="muted num" style="font-size:14px">${esc(p.volume)} lot</span></div>
-        <div class="detail num">${esc(fmtP(p.entry))} → ${esc(fmtP(p.mark))} · SL ${esc(fmtP(p.sl))} · TP ${esc(fmtP(p.tp))}</div></div>
+        <div class="detail num">${esc(fmtP(p.entry))} → ${esc(fmtP(p.mark))} · stop ${esc(fmtP(p.sl))} · target ${esc(fmtP(p.tp))}</div></div>
       <div class="right"><span class="pl ${tone(p.pnl)}">${signed(p.pnl)}</span>
         <button class="btn small${armedClose ? ' armed' : ''}" type="button" data-close="${esc(p.id)}">${armedClose ? 'Confirm' : 'Close'}</button></div></div>`;
   }
@@ -657,20 +711,20 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     return `<button class="row" type="button" data-open="${esc(c.id)}">
       <div class="main"><div class="l1"><span class="side-tag ${esc(c.direction)}">${esc(c.direction)}</span><span class="sym">${esc(c.symbol)}</span>
         <span class="chip ${c.reason === 'take-profit' ? 'ok' : c.reason === 'stop-loss' ? 'bad' : ''}">${esc(c.reason)}</span></div>
-        <div class="detail num">${esc(c.volume)} lot · ${esc(fmtP(c.entry))} → ${esc(fmtP(c.exit))}${c.r != null ? ' · ' + rStr(c.r) : ''}</div></div>
+        <div class="detail num">${esc(c.volume)} lot · ${esc(fmtP(c.entry))} → ${esc(fmtP(c.exit))}</div></div>
       <div class="right"><span class="pl ${tone(c.pnl)}">${signed(c.pnl)}</span><time>${esc(ago(c.closed_at))}</time></div>
       <span class="chev" aria-hidden="true">›</span></button>`;
   }
 
   const LABEL = {received:'Checking', approved:'Approved', executed:'Taken', rejected:'Blocked', denied:'Denied',
-    expired:'Expired', failed:'Failed', blocked:'Blocked on recheck', suspended:'Paused', skipped:'Skipped', pending:'Waiting',
+    expired:'Expired', failed:'Failed', blocked:'Blocked at approval', suspended:'Held back', skipped:'Skipped', pending:'Waiting',
     finished:'Already over'};
   const CHIP = {executed:'ok', rejected:'bad', blocked:'bad', failed:'bad', suspended:'bad', pending:'wait', skipped:'', denied:'', expired:'', finished:''};
   function shadowTxt(i) {
     const o = i.shadow; if (!o || !o.r) return i.source === 'tradepedia' ? '<span class="muted">signal running</span>' : '';
     const t = (i.signal && i.signal.target) || 't1', v = o.r[t];
     if (v == null) return '<span class="muted">signal running</span>';
-    return `<span class="${tone(v)}">signal ${v > 0 ? 'hit ' + t.toUpperCase() : v < 0 ? 'stopped' : 'closed'} ${rStr(v)}</span>`;
+    return `<span class="${tone(v)}">signal ${v > 0 ? 'hit target ' + t.slice(1) : v < 0 ? 'hit its stop' : 'closed'} ${rUsd(v)}</span>`;
   }
   function renderHistory() {
     const groups = { blocked: ['rejected', 'blocked', 'suspended', 'failed'], expired: ['expired', 'finished'] };
@@ -680,10 +734,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       const sig = i.signal || {}, res = i.result || {};
       let detail;
       if (i.status === 'executed') detail = `${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}${i.auto ? ' · autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook)' : '') : ''}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
-      else if (i.status === 'skipped') detail = esc(i.skip_reason || 'skipped');
+      else if (i.status === 'skipped') detail = esc(plain(i.skip_reason || 'skipped'));
       else if (i.status === 'finished') detail = esc(i.finish_note || 'Tradepedia had already finished this signal');
-      else if (['rejected', 'blocked', 'suspended'].includes(i.status)) detail = esc([...(i.suspends || []), ...(i.rejects || [])].join(' · ') || res.message || '');
-      else detail = `SL ${esc(fmtP(sig.sl))} · TP ${esc(fmtP(sig.tp))}`;
+      else if (['rejected', 'blocked', 'suspended'].includes(i.status)) detail = esc(plainList([...(i.suspends || []), ...(i.rejects || [])]).join(' · ') || plain(res.message || ''));
+      else detail = `stop ${esc(fmtP(sig.sl))} · target ${esc(fmtP(sig.tp))}`;
       return `<button class="row" type="button" data-open="${esc(i.id)}"><div class="main">
           <div class="l1"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span><span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>
             <span class="chip ${CHIP[i.status] || ''}">${esc(LABEL[i.status] || i.status)}</span></div>
@@ -711,7 +765,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (Date.now() - settingsDirty > 4000) {
       $('sAuto').checked = st.autopilot;
       $('sProb').value = Math.round(st.minProb * 100); $('sProbV').textContent = Math.round(st.minProb * 100) + '%';
-      $('sEV').value = Math.round(st.minEV * 100); $('sEVV').textContent = rStr(st.minEV);
+      $('sEV').value = Math.round(st.minEV * 100); $('sEVV').textContent = rUsd(st.minEV); evNote(st.minEV);
       document.querySelectorAll('#sRisk button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === st.riskPct)));
       document.querySelectorAll('#sTarget button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.target)));
       document.querySelectorAll('#sAutoBy button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.autoBy)));
@@ -723,15 +777,16 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const book = S.rulebook;
     if (st.autoBy === 'rulebook') {
       $('autoNote').textContent = book && book.ready
-        ? `The rulebook passed its check: the signals it rated well made ${rStr(book.picked.avg)} each vs ${rStr(book.all.avg)} for all. Skipped signals are kept in History.`
-        : `Waits for the rulebook: ${book ? book.why : 'not built yet'}. Until then every signal asks you.`;
+        ? `The rulebook has proven itself: of its last guesses, the signals it liked made ${rUsd(book.picked.avg)} each, against ${rUsd(book.all.avg)} for all signals. Signals it skips are listed in History.`
+        : `Waiting for the rulebook to prove itself: ${rulebookWhy(book)}. Until then every signal waits for you.`;
     } else {
       $('autoNote').textContent = m && m.ready
-        ? `Model passed its check on ${m.metrics.test} unseen signals (AUC ${m.metrics.auc}). Skipped signals are kept in History.`
-        : `Waits for the model: ${m ? m.why : 'not trained yet'}. Until then every signal asks you.`;
+        ? `The model has proven itself on ${m.metrics.test} recent signals it never saw: the ones it would have taken made ${rUsd(m.metrics.picked_avg_r)} each, against ${rUsd(m.metrics.all_avg_r)} for all of them. Signals it skips are listed in History.`
+        : `Waiting for the model to prove itself: ${modelWhy(m)}. Until then every signal waits for you.`;
     }
     const per = Math.floor(st.maxOpenRisk / st.riskPct);
-    $('maxRiskNote').textContent = `All open trades together, if every stop were hit: up to ${per} trades at ${st.riskPct}% each.`;
+    $('riskNote').textContent = `The most one trade can lose if its stop-loss is hit: ${st.riskPct}% of your ${usd(S.account.balance)} balance is ${usd(riskAmt())}.`;
+    $('maxRiskNote').textContent = `The most you could lose if every open trade hit its stop-loss together: ${usd(S.account.balance * st.maxOpenRisk / 100)}, room for ${per} trades at ${st.riskPct}% each.`;
     const ea = S.mt5 && S.mt5.status, online = ea && Date.now() - Date.parse(ea.seen_at) < 5 * 60000;
     $('eaPill').textContent = online ? 'Connected' : ea ? 'Offline' : 'Not connected';
     $('eaPill').className = 'pill' + (online ? ' blue' : '');
@@ -758,7 +813,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   $('sMt5').addEventListener('change', (e) => saveSettings({mt5: e.target.checked}));
   $('sProb').addEventListener('input', (e) => { settingsDirty = Date.now(); $('sProbV').textContent = e.target.value + '%'; });
   $('sProb').addEventListener('change', (e) => saveSettings({minProb: Number(e.target.value) / 100}));
-  $('sEV').addEventListener('input', (e) => { settingsDirty = Date.now(); $('sEVV').textContent = rStr(Number(e.target.value) / 100); });
+  function evNote(v) {
+    $('evNote').textContent = `Skip a signal unless trades like it make at least this much on average, after wins and losses. At ${usd(riskAmt())} risked a trade, that is ${cents(v)}. $0 means break even.`;
+  }
+  $('sEV').addEventListener('input', (e) => { settingsDirty = Date.now(); const v = Number(e.target.value) / 100; $('sEVV').textContent = rUsd(v); evNote(v); });
   $('sEV').addEventListener('change', (e) => saveSettings({minEV: Number(e.target.value) / 100}));
   $('sRisk').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({riskPct: Number(b.dataset.v)}); });
   $('sTarget').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({target: b.dataset.v}); });
@@ -773,7 +831,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   });
 
   // ---- rulebook panel ----
-  const w3 = (v) => (typeof v === 'number' ? (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(3) : '–');
+  // A day's change in dollars, or nothing when it rounds to zero cents.
+  const today = (v) => (v && Math.abs(v * riskAmt()) >= 0.005 ? `${v > 0 ? '▲' : '▼'} ${usd(Math.abs(v * riskAmt()))} today` : '');
   // A rule's weight over the learning steps; the dashed line is zero.
   function spark(series, color) {
     if (!series || series.length < 2) return '<span></span>';
@@ -789,35 +848,35 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const max = Math.max(0.01, ...shown.map((x) => Math.abs(x.w)));
     const row = (x) => {
       const c = x.w >= 0 ? 'var(--up)' : 'var(--down)', wpct = Math.abs(x.w) / max * 50;
-      return `<div class="rbrow" title="${esc(x.label)}: ${w3(x.w)}R per signal · matched ${x.n} results · ${w3(x.d24)} in 24 h">
+      return `<div class="rbrow" title="${esc(x.label)}: worth ${rUsd(x.w)} a signal · seen in ${x.n} finished signals · ${today(x.d24) || 'no change today'}">
         <div><div class="rb-name">${esc(x.label)} <span class="muted">(${x.n})</span></div>
           <span class="track" aria-hidden="true"><i style="left:${x.w < 0 ? 50 - wpct : 50}%;width:${wpct}%;background:${c}"></i></span></div>
         ${spark(x.series, c)}
-        <div class="val ${tone(x.w)}">${w3(x.w)}R<small>${x.d24 ? `${x.d24 > 0 ? '▲' : '▼'} ${Math.abs(x.d24).toFixed(3)} today` : 'no change today'}</small></div></div>`;
+        <div class="val ${tone(x.w)}">${rUsd(x.w)}<small>${today(x.d24) || 'no change today'}</small></div></div>`;
     };
     return `<section class="card" id="rulebookCard"><div class="ins-head"><div><h3 class="section-title">Rulebook</h3>
-      <p class="section-sub">Learns from every finished signal at a learning rate of 0.01: it compares what it expected with what happened and moves each rule the signal matched by 1% of the difference.</p></div>
-      <span class="pill${tr.ready ? ' blue' : ''}">${tr.ready ? 'Ready' : 'Learning'}</span></div>
-      <dl class="kv"><dt>Learning steps</dt><dd>${(B.steps || 0).toLocaleString()} <span class="muted" style="font-weight:400">· ${B.steps24 || 0} in 24 h</span></dd>
-        <dt>Baseline (any ${esc(String(B.target || 't1').toUpperCase())} signal)</dt><dd class="${tone(B.bias)}">${w3(B.bias)}R <span class="muted" style="font-weight:400">${B.bias24 ? (B.bias24 > 0 ? '▲' : '▼') + Math.abs(B.bias24).toFixed(3) + ' today' : ''}</span></dd>
-        <dt>Signals it rated ${rStr(B.minEV)} or better</dt><dd class="${tone(pk.avg)}">${pk.n ? rStr(pk.avg) + ' each (' + pk.n + ')' : '–'}</dd>
-        <dt>All signals, same period</dt><dd class="${tone(all.avg)}">${all.n ? rStr(all.avg) + ' each (' + all.n + ')' : '–'}</dd></dl>
-      ${tr.ready ? '' : `<div class="callout">${esc(tr.why || 'Still learning.')}</div>`}
-      ${(B.curve || []).length > 2 ? `<div class="rblegend"><span><i style="background:var(--entry)"></i>Signals it rated well</span><span><i style="background:var(--text-2)"></i>Every signal</span></div>
-        <div class="rbchart" id="rbChart" role="img" aria-label="Running total in R: signals the rulebook rated well, ${rStr((B.curve.at(-1) || {}).picked)}; every signal, ${rStr((B.curve.at(-1) || {}).all)}"></div>
-        <p class="section-sub" style="margin-top:4px">Running total in R. Each guess was made when the signal activated, before its result was known.</p>` : ''}
+      <p class="section-sub">A list of simple rules, each worth a little plus or minus. It adds up the rules that fit a signal to guess what the signal will make. After every finished signal it compares its guess with the real result and moves each rule that fitted 1% of the way towards it, so one lucky or unlucky trade barely changes it.</p></div>
+      <span class="pill${tr.ready ? ' blue' : ''}">${tr.ready ? 'Ready' : 'Still learning'}</span></div>
+      <dl class="kv"><dt>Finished signals it learned from</dt><dd>${(B.steps || 0).toLocaleString()} <span class="muted" style="font-weight:400">· ${B.steps24 || 0} in the last 24 h</span></dd>
+        <dt>Its starting guess for any signal</dt><dd class="${tone(B.bias)}">${rUsd(B.bias)} <span class="muted" style="font-weight:400">${today(B.bias24)}</span></dd>
+        <dt>Signals it liked (guessed ${rUsd(B.minEV)} or more)</dt><dd class="${tone(pk.avg)}">${pk.n ? rUsd(pk.avg) + ' each (' + pk.n + ')' : '–'}</dd>
+        <dt>Every signal, same period</dt><dd class="${tone(all.avg)}">${all.n ? rUsd(all.avg) + ' each (' + all.n + ')' : '–'}</dd></dl>
+      ${tr.ready ? '' : `<div class="callout">Not ready yet: ${esc(rulebookWhy({why: tr.why, picked: pk, all}))}.</div>`}
+      ${(B.curve || []).length > 2 ? `<div class="rblegend"><span><i style="background:var(--entry)"></i>Signals it liked</span><span><i style="background:var(--text-2)"></i>Every signal</span></div>
+        <div class="rbchart" id="rbChart" role="img" aria-label="Running total in dollars: signals the rulebook liked, ${rUsd((B.curve.at(-1) || {}).picked)}; every signal, ${rUsd((B.curve.at(-1) || {}).all)}"></div>
+        <p class="section-sub" style="margin-top:4px">Running total in dollars, at ${usd(riskAmt())} risked a trade. Each guess was made when the signal started, before its result was known.</p>` : ''}
       ${(B.boosts || []).length ? `<div class="rb-group">Rules that add to a signal</div>${B.boosts.map(row).join('')}` : ''}
       ${(B.penalties || []).length ? `<div class="rb-group">Rules that take away</div>${B.penalties.map(row).join('')}` : ''}
       ${!shown.length ? '<p class="muted" style="font-size:14px">No rule has matched 5 finished signals yet.</p>' : ''}
       ${(B.all_rules || []).length ? `<details class="more"><summary>All ${B.all_rules.length} rules as a table</summary><div class="rbscroll"><table class="rbtable">
-        <thead><tr><th>Rule</th><th class="n">Results</th><th class="n">Weight</th><th class="n">24 h</th></tr></thead><tbody>
-        ${B.all_rules.map((x) => `<tr><td>${esc(x.label)}</td><td class="n">${x.n}</td><td class="n ${tone(x.w)}">${w3(x.w)}</td><td class="n">${w3(x.d24)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+        <thead><tr><th>Rule</th><th class="n">Signals</th><th class="n">Worth</th><th class="n">Change today</th></tr></thead><tbody>
+        ${B.all_rules.map((x) => `<tr><td>${esc(x.label)}</td><td class="n">${x.n}</td><td class="n ${tone(x.w)}">${rUsd(x.w)}</td><td class="n">${x.d24 ? rUsd(x.d24) : '–'}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     </section>`;
   }
   // Two running totals with a crosshair and tooltip.
   function wireRulebookChart(B) {
     const box = $('rbChart'); if (!box || !(B.curve || []).length) return;
-    const C = B.curve, W = 320, H = 140, P = {l: 4, r: 4, t: 10, b: 18};
+    const amt = riskAmt(), C = B.curve.map((p) => ({t: p.t, all: p.all * amt, picked: p.picked * amt})), W = 320, H = 140, P = {l: 4, r: 4, t: 10, b: 18};
     const vals = C.flatMap((p) => [p.all, p.picked]), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
     const x = (i) => P.l + i / Math.max(1, C.length - 1) * (W - P.l - P.r);
     const y = (v) => P.t + (hi - v) / span * (H - P.t - P.b);
@@ -839,7 +898,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('opacity', '.6');
       tip.hidden = false; tip.style.left = Math.max(70, Math.min(r.width - 70, px)) + 'px';
       tip.innerHTML = `<b>${new Date(p.t).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</b><br>
-        Rated well: <b>${rStr(p.picked)}</b><br>Every signal: <b>${rStr(p.all)}</b>`;
+        Signals it liked: <b>${signed(p.picked)}</b><br>Every signal: <b>${signed(p.all)}</b>`;
     };
     svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move);
     svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('opacity', '0'); });
@@ -850,35 +909,34 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function renderInsights() {
     const I = INS; if (!I) return;
     const st = (S && S.settings) || {riskPct: 1};
-    const money = (r) => (S ? usd(S.account.balance * st.riskPct / 100 * r) : '');
-    const parts = [];
+    const parts = [];   // dollar figures below use riskAmt(): today's balance x risk per trade
     // Rulebook
     if (I.rulebook) parts.push(rulebookHTML(I.rulebook));
     // Best combinations
     const rules = I.rules || {};
     const base = (rules.baseline || []).find((b) => b.target === 't1');
     parts.push(`<section class="card"><div class="ins-head"><div><h3 class="section-title">Best combinations</h3>
-      <p class="section-sub">From ${I.finished.toLocaleString()} finished Tradepedia signals${I.first ? ' since ' + new Date(I.first).toLocaleDateString([], {day:'numeric', month:'short'}) : ''}.</p></div>
+      <p class="section-sub">From ${I.finished.toLocaleString()} finished Tradepedia signals${I.first ? ' since ' + new Date(I.first).toLocaleDateString([], {day:'numeric', month:'short'}) : ''}. Dollar figures are at ${usd(riskAmt())} risked a trade.</p></div>
       <button class="btn small" type="button" id="insRefresh">Update</button></div>
-      ${base ? `<div class="callout">Taking <b>every</b> signal with target 1: <b class="${tone(base.avg)}">${rStr(base.avg)}</b> per trade, ${pct(base.win)} won (${base.n}).</div>` : ''}
-      ${(rules.best || []).length ? (rules.best || []).map((g) => `<div class="rule"><div><div class="what">${esc(dimLabel(g.conds))} · ${g.target.toUpperCase()}</div>
-        <div class="how">${g.n} signals · ${pct(g.win)} won · profit factor ${g.pf ?? '–'}</div></div>
-        <div class="res"><div class="${tone(g.avg)}">${rStr(g.avg)}<span class="muted" style="font-weight:400"> /trade</span></div><div class="how">${rStr(g.sum)} ≈ ${money(g.sum)}</div></div></div>`).join('')
+      ${base ? `<div class="callout">Taking <b>every</b> signal, closing at the 1st target: <b class="${tone(base.avg)}">${rUsd(base.avg)}</b> a trade, ${pct(base.win)} won (${base.n} signals).</div>` : ''}
+      ${(rules.best || []).length ? (rules.best || []).map((g) => `<div class="rule"><div><div class="what">${esc(dimLabel(g.conds))} · target ${g.target.slice(1)}</div>
+        <div class="how">${g.n} signals · ${pct(g.win)} won · ${g.pf != null ? `made $${g.pf} for every $1 lost` : 'no losses'}</div></div>
+        <div class="res"><div class="${tone(g.avg)}">${rUsd(g.avg)}<span class="muted" style="font-weight:400"> a trade</span></div><div class="how">${rUsd(g.sum)} in total</div></div></div>`).join('')
         : '<p class="muted" style="font-size:14px">Not enough finished signals yet. The history download fills this in.</p>'}
-      ${(rules.worst || []).length ? `<details class="more"><summary>What lost the most</summary>${rules.worst.map((g) => `<div class="rule"><div><div class="what">${esc(dimLabel(g.conds))} · T1</div><div class="how">${g.n} signals · ${pct(g.win)} won</div></div><div class="res neg">${rStr(g.sum)}</div></div>`).join('')}</details>` : ''}
+      ${(rules.worst || []).length ? `<details class="more"><summary>What lost the most</summary>${rules.worst.map((g) => `<div class="rule"><div><div class="what">${esc(dimLabel(g.conds))} · target 1</div><div class="how">${g.n} signals · ${pct(g.win)} won</div></div><div class="res neg">${rUsd(g.sum)}</div></div>`).join('')}</details>` : ''}
     </section>`);
     // Perfect hindsight
     const H = I.hindsight;
     if (H) {
       const tr = (arr) => (arr || []).map((x) => `${esc(x.k)} ${Math.round(x.pct * 100)}%`).join(', ');
-      parts.push(`<section class="card"><h3 class="section-title">Perfect hindsight</h3>
+      parts.push(`<section class="card"><h3 class="section-title">Best possible, with hindsight</h3>
         <p class="section-sub">The best set of the last ${H.days} days' signals, never more than ${H.maxOpen} open at once, ${H.riskPct}% risk each.</p>
         <div class="big num" style="font-size:31px;margin-top:12px">${usd(H.start)} → <span class="pos">${usd(H.balance)}</span></div>
-        <p class="section-sub">${H.n} of ${H.signals} signals · ${rStr(H.sumR)} in total. Nobody can pick these in advance; look at what they share.</p>
-        <dl class="kv"><dt>Side</dt><dd>${tr(H.traits.side) || '–'}</dd><dt>Timeframe</dt><dd>${tr(H.traits.timeframe) || '–'}</dd>
-          <dt>Target that paid</dt><dd>${tr(H.traits.target) || '–'}</dd><dt>Most common symbol</dt><dd>${tr(H.traits.symbol) || '–'}</dd>
-          <dt>Average score</dt><dd>${H.traits.avg_score ?? '–'} <span class="muted">vs ${H.traits.avg_score_all ?? '–'} for all</span></dd></dl>
-        ${H.trades.length ? `<details class="more"><summary>Top ${H.trades.length} trades</summary>${H.trades.map((t) => `<div class="factor"><span>${esc(t.side === 'BUY' ? '▲' : '▼')} ${esc(t.symbol)} · ${esc(t.tf)} · ${esc(t.target)} · ${t.hours} h</span><b class="pos">${rStr(t.r)}</b></div>`).join('')}</details>` : ''}
+        <p class="section-sub">${H.n} of ${H.signals} signals. Nobody can pick these in advance; look at what they have in common.</p>
+        <dl class="kv"><dt>Buy or sell</dt><dd>${tr(H.traits.side) || '–'}</dd><dt>Timeframe</dt><dd>${tr(H.traits.timeframe) || '–'}</dd>
+          <dt>Target that paid</dt><dd>${tr(H.traits.target) || '–'}</dd><dt>Most common market</dt><dd>${tr(H.traits.symbol) || '–'}</dd>
+          <dt>Average Tradepedia score</dt><dd>${H.traits.avg_score ?? '–'} <span class="muted">vs ${H.traits.avg_score_all ?? '–'} for all</span></dd></dl>
+        ${H.trades.length ? `<details class="more"><summary>Top ${H.trades.length} trades</summary>${H.trades.map((t) => `<div class="factor"><span>${esc(t.side === 'BUY' ? '▲' : '▼')} ${esc(t.symbol)} · ${esc(t.tf)} · ${esc(t.target)} · ${t.hours} h</span><b class="pos">${rUsd(t.r)}</b></div>`).join('')}</details>` : ''}
         ${I.hindsight7 ? `<div class="callout">Last 7 days: ${usd(I.hindsight7.start)} → <b>${usd(I.hindsight7.balance)}</b> (${I.hindsight7.n} trades).</div>` : ''}
       </section>`);
     }
@@ -886,26 +944,28 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if ((I.decisions || []).length) {
       const max = Math.max(...I.decisions.map((d) => Math.abs(d.sum)), 1);
       parts.push(`<section class="card"><h3 class="section-title">Your decisions vs the signals</h3>
-        <p class="section-sub">What each group of cards went on to do (target 1, in R).</p>
+        <p class="section-sub">What each group of signals went on to make, closing at the 1st target, at ${usd(riskAmt())} risked a trade.</p>
         <div class="bars">${I.decisions.map((d) => `<div class="hbar"><span>${esc(d.group)} <span class="muted">(${d.n})</span></span>
           <span class="track"><i style="left:${d.sum < 0 ? 50 - Math.abs(d.sum) / max * 50 : 50}%;width:${Math.abs(d.sum) / max * 50}%;background:${d.sum < 0 ? 'var(--down)' : 'var(--up)'}"></i></span>
-          <span class="val ${tone(d.sum)}">${rStr(d.sum)}</span></div>`).join('')}</div></section>`);
+          <span class="val ${tone(d.sum)}">${rUsd(d.sum)}</span></div>`).join('')}</div></section>`);
     }
     // Model
     const M = I.model;
     const hv = S && S.harvest;
+    const dm = (iso) => new Date(iso).toLocaleDateString([], {day:'numeric', month:'short'});
     parts.push(`<section class="card"><div class="ins-head"><div><h3 class="section-title">Model</h3>
-      <p class="section-sub">${M ? (M.ready ? 'Passed its check. Autopilot may use it.' : esc(M.why || 'Learning')) : 'Not trained yet.'}</p></div>
-      <span class="pill${M && M.ready ? ' blue' : ''}">${M && M.ready ? 'Ready' : 'Learning'}</span></div>
-      ${M && M.metrics ? `<dl class="kv"><dt>Signals learned from</dt><dd>${M.n.toLocaleString()}</dd>
-        <dt>Check on unseen signals</dt><dd>${M.metrics.test} (${new Date(M.metrics.test_from).toLocaleDateString([], {day:'numeric', month:'short'})}–${new Date(M.metrics.test_to).toLocaleDateString([], {day:'numeric', month:'short'})})</dd>
-        <dt>Ranking skill (AUC, 0.5 = coin flip)</dt><dd>${M.metrics.auc ?? '–'}</dd>
-        <dt>All unseen signals</dt><dd class="${tone(M.metrics.all_avg_r)}">${rStr(M.metrics.all_avg_r)} /trade</dd>
-        <dt>Only the ones it would take</dt><dd class="${tone(M.metrics.picked_avg_r)}">${rStr(M.metrics.picked_avg_r)} /trade (${M.metrics.picked_n})</dd></dl>` : ''}
-      ${M && M.factors ? `<details class="more"><summary>What it pays attention to</summary>${M.factors.map((f) => `<div class="factor"><span>${esc(f.label)}</span><b class="${tone(f.w)}">${f.w > 0 ? 'helps' : 'hurts'}</b></div>`).join('')}</details>` : ''}
-      <div class="callout">History: <b>${I.rows.toLocaleString()}</b> signals stored${hv ? ` · ${hv.done ? 'download complete' : 'downloading'}${hv.oldest ? ', back to ' + new Date(hv.oldest + 'Z').toLocaleDateString([], {day:'numeric', month:'short'}) : ''}${hv.queued ? `, ${hv.queued} queued` : ''}` : ''}.</div>
-      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn small" type="button" id="harvestBtn">Download more history</button>
-        <button class="btn small" type="button" id="retrainBtn">Retrain now</button></div>
+      <p class="section-sub">A calculator that learned from past Tradepedia signals which kinds tend to win. To be trusted, it is tested on the most recent signals, which it never saw while learning. ${M ? (M.ready ? 'It passed, so Autopilot may use it.' : `Not ready yet: ${esc(modelWhy(M))}.`) : 'It has not learned yet.'}</p></div>
+      <span class="pill${M && M.ready ? ' blue' : ''}">${M && M.ready ? 'Ready' : 'Still learning'}</span></div>
+      ${M && M.metrics ? `<dl class="kv"><dt>Past signals it learned from</dt><dd>${M.n.toLocaleString()}</dd>
+        <dt>Tested on (signals it never saw)</dt><dd>${M.metrics.test} <span class="muted" style="font-weight:400">${dm(M.metrics.test_from)}–${dm(M.metrics.test_to)}</span></dd>
+        <dt>Given one winner and one loser, picks the winner</dt><dd>${M.metrics.auc != null ? `${Math.round(M.metrics.auc * 100)}% of the time <span class="muted" style="font-weight:400">(50% = guessing)</span>` : '–'}</dd>
+        <dt>Taking every test signal</dt><dd class="${tone(M.metrics.all_avg_r)}">${rUsd(M.metrics.all_avg_r)} a trade</dd>
+        <dt>Taking only the ones it would pick</dt><dd class="${tone(M.metrics.picked_avg_r)}">${rUsd(M.metrics.picked_avg_r)} a trade <span class="muted" style="font-weight:400">(${M.metrics.picked_n} trades)</span></dd></dl>
+      <p class="section-sub" style="margin-top:4px">Dollar figures are at ${usd(riskAmt())} risked a trade.</p>` : ''}
+      ${M && M.factors ? `<details class="more"><summary>What makes it more or less hopeful</summary>${M.factors.map((f) => `<div class="factor"><span>${esc(plainFactor(f.label))}</span><b class="${tone(f.w)}">${f.w > 0 ? 'more likely to win' : 'less likely to win'}</b></div>`).join('')}</details>` : ''}
+      <div class="callout">It has <b>${I.rows.toLocaleString()}</b> past signals saved to learn from${hv ? `${hv.oldest ? ', going back to ' + new Date(hv.oldest + 'Z').toLocaleDateString([], {day:'numeric', month:'short'}) : ''}${hv.done ? ' (everything Tradepedia keeps)' : ' (still fetching)'}${hv.queued ? `, ${hv.queued} waiting` : ''}` : ''}. It re-learns by itself about once a day.</div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn small" type="button" id="harvestBtn">Fetch older signals</button>
+        <button class="btn small" type="button" id="retrainBtn">Re-learn now</button></div>
       <p class="msg" id="mlMsg" role="status"></p></section>`);
     // Paper vs goal
     // Lessons
@@ -925,15 +985,15 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     renderGoal();
     const rb = $('insRefresh'); if (rb) rb.onclick = async () => { rb.disabled = true; rb.textContent = 'Updating…'; await loadInsights(true); };
     const hb = $('harvestBtn'); if (hb) hb.onclick = async () => {
-      hb.disabled = true; $('mlMsg').className = 'msg'; $('mlMsg').textContent = 'Downloading signal history from Tradepedia (up to 4 minutes)…';
+      hb.disabled = true; $('mlMsg').className = 'msg'; $('mlMsg').textContent = 'Fetching older signals from Tradepedia (up to 4 minutes)…';
       try { const out = await call('harvest', {budget_ms: 220000}); const h = out.harvest;
-        $('mlMsg').className = 'msg ok'; $('mlMsg').textContent = `Added ${h.added} signals. ${h.done ? 'History complete.' : 'Press again for more.'}`; refresh(); loadInsights(true); }
+        $('mlMsg').className = 'msg ok'; $('mlMsg').textContent = `Added ${h.added} signals. ${h.done ? 'That is everything Tradepedia keeps.' : 'Press again for more.'}`; refresh(); loadInsights(true); }
       catch (e) { if (e.message !== 'locked') { $('mlMsg').className = 'msg err'; $('mlMsg').textContent = e.message; } }
       hb.disabled = false;
     };
     const tb = $('retrainBtn'); if (tb) tb.onclick = async () => {
-      tb.disabled = true; $('mlMsg').className = 'msg'; $('mlMsg').textContent = 'Training…';
-      try { const out = await call('retrain', {}); $('mlMsg').className = 'msg ok'; $('mlMsg').textContent = out.model.ready ? 'Model ready.' : out.model.why; refresh(); loadInsights(true); }
+      tb.disabled = true; $('mlMsg').className = 'msg'; $('mlMsg').textContent = 'Learning from the latest results…';
+      try { const out = await call('retrain', {}); $('mlMsg').className = 'msg ok'; $('mlMsg').textContent = out.model && out.model.ready ? 'Done. The model is ready.' : `Done. Still learning: ${modelWhy(out.model)}.`; refresh(); loadInsights(true); }
       catch (e) { if (e.message !== 'locked') { $('mlMsg').className = 'msg err'; $('mlMsg').textContent = e.message; } }
       tb.disabled = false;
     };
@@ -1035,17 +1095,17 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     try { [data] = await Promise.all([call('chart', null, '&id=' + encodeURIComponent(id)), loadLib()]); }
     catch (e) { if (e.message === 'locked') return; $('chartMsg').textContent = 'Chart unavailable: ' + e.message; return; }
     if (sheetId !== id) return;
-    $('shTf').textContent = `${data.tf || ''} · ${data.feed === 'tp' ? 'XM prices via Tradepedia' : 'Yahoo prices'}`;
+    $('shTf').textContent = `${data.tf || ''} · ${data.feed === 'tp' ? 'XM prices via Tradepedia' : data.feed === 'tp-live' ? 'XM live price via Tradepedia' : 'Yahoo prices'}`;
     drawChart(data);
     const L = data.levels, x = data.exit, f = data.fill;
     const facts = [['Entry', fmtP(L.entry ?? (f && f.price))], ['Stop-loss', fmtP(L.sl)], ['Take-profit', fmtP(L.tp)],
-      x ? ['Result', `<span class="${tone(x.pnl)}">${signed(x.pnl)}${x.r != null ? ' · ' + rStr(x.r) : ''}</span>`]
-        : pos ? ['Open P/L', `<span class="${tone(pos.pnl)}">${signed(pos.pnl)}</span>`]
+      x ? ['Result', `<span class="${tone(x.pnl)}">${signed(x.pnl)}</span>`]
+        : pos ? ['Profit or loss now', `<span class="${tone(pos.pnl)}">${signed(pos.pnl)}</span>`]
         : data.shadow && data.shadow.r ? ['Signal then', shadowTxt({shadow: data.shadow, signal: sig, source: 'tradepedia'})] : ['Status', esc(LABEL[item && item.status] || '–'), 1]];
     // The trade opens at Tradepedia's activation date and closes at its close date.
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '–');
     const D = data.dates;
-    if (D) facts.push(['Activated (trade opens)', esc(when(D.activation)), 1], ['Inception', esc(when(D.inception)), 1]);
+    if (D) facts.push(['Activated (trade opens)', esc(when(D.activation)), 1], ['First posted', esc(when(D.inception)), 1]);
     if (f) facts.push(['Opened', esc(when(f.t)), 1]);
     if (x) facts.push(['Closed', `${esc(when(x.t))} <span class="muted">· ${esc(x.reason)}</span>`, 1]);
     else if (D && (D.exit || D.stop)) facts.push([D.exit ? 'Tradepedia closed it' : 'Stop reached', esc(when(D.exit || D.stop)), 1]);
@@ -1092,7 +1152,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (L.tp != null) line(L.tp, up, 'Target');
     const lo = Math.min(...d.candles.map((c) => c[3]), ...[L.sl, L.tp, L.entry].filter((v) => v != null).map(Number));
     const hi = Math.max(...d.candles.map((c) => c[2]), ...[L.sl, L.tp, L.entry].filter((v) => v != null).map(Number));
-    for (const [k, t] of [['t1', 'T1'], ['t2', 'T2'], ['t3', 'T3']]) {
+    for (const [k, t] of [['t1', 'Target 1'], ['t2', 'Target 2'], ['t3', 'Target 3']]) {
       const v = Number(L[k]);
       if (L[k] != null && v !== Number(L.tp) && v >= lo && v <= hi) line(v, css('--text-2'), t, LC.LineStyle.Dotted);
     }

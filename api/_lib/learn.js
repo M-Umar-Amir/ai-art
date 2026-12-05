@@ -160,8 +160,8 @@ function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS } =
   return out.sort((a, b) => a.act - b.act);
 }
 
-const LABELS = { score: 'Tradepedia score', trendQuality: 'trend quality', rr1: 'reward:risk to target', stopPct: 'stop distance',
-  buy: 'buy side', aligned: 'indicators agree with the trade', weekend: 'weekend', al_iMACDDir: 'MACD agrees', al_iEMA55Dir: 'EMA55 trend agrees',
+const LABELS = { score: 'Tradepedia score', trendQuality: "Tradepedia's trend quality", rr1: 'target size compared with stop size',
+  stopPct: 'how far away the stop-loss is', buy: 'buy signal (not sell)', aligned: 'indicators agree with the trade', weekend: 'weekend', al_iMACDDir: 'MACD agrees', al_iEMA55Dir: 'EMA55 trend agrees',
   al_iEMA20Dir: 'EMA20 trend agrees', al_iLNRRDir: 'regression line agrees', al_iMACDSmaDir: 'MACD slope agrees',
   al_iRSISmaDir: 'RSI slope agrees', al_iIMISmaDir: 'IMI slope agrees', al_iROCSmaDir: 'momentum agrees' };
 const label = (k) => LABELS[k] || k.replace(/^tf=/, 'timeframe ').replace(/^cls=/, 'class ').replace(/^sess=/, 'session ')
