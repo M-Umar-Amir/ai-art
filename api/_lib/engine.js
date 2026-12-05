@@ -390,6 +390,7 @@ async function manageThrottled() {
 // 8 Redis commands plus one per open position: 120 s keeps the free Upstash plan comfortable;
 // 60 s halves the lag and doubles that cost.
 const QUICK_S = 120;
+const RETRAIN_MS = 6 * 3600000;
 let lastQuick = 0, lastScanWrite = 0;
 async function quickPoll() {
   if (!tradepedia.configured() || Date.now() - lastQuick < (QUICK_S - 10) * 1000) return null;
@@ -445,21 +446,25 @@ async function upkeep({ budgetMs = 90000 } = {}) {
     } catch (e) { out.harvest_error = e.message; }
   }
   const st = await settings.get();
+  // The learning data (~1 KB a signal, up to 2,500) is loaded at most once per run and shared. Since
+  // 6 Dec results arrive all day (about 1,000 signals a day), so the model re-learns every 6 hours
+  // and the rulebook at most hourly: every 25 minutes would read ~4 GB a month from Redis.
+  let rows = null;
+  const load = async () => rows || (rows = await learn.allRows());
   try {
     const m = await learn.loadModel();
     // (no l2 in its metrics = trained before the calibrated model of 6 Dec: re-learn once)
-    const stale = !m || Date.now() - Date.parse(m.trained_at) > 20 * 3600000 || m.target !== st.target || !(m.metrics && m.metrics.l2);
-    if (stale) out.retrain = await learn.retrain(st.target, { minProb: st.minProb, minEV: st.minEV });
+    const stale = !m || Date.now() - Date.parse(m.trained_at) > RETRAIN_MS || m.target !== st.target || !(m.metrics && m.metrics.l2);
+    if (stale) out.retrain = await learn.retrain(st.target, { minProb: st.minProb, minEV: st.minEV, rows: await load() });
   } catch (e) { out.retrain_error = e.message; }
   // The rulebook takes its 0.01 steps from the signals that finished since it was last built.
   try {
     const book = await rulebook.load();
     const age = book ? Date.now() - Date.parse(book.built_at) : Infinity;
     const fresh = out.open && out.open.finished > 0;
-    if (!book || !book.track || book.target !== st.target || age > 3 * 3600000 || (fresh && age > 25 * 60000)) {
-      const rows = await learn.allRows();
-      out.pruned = await learn.pruneRows(rows);
-      const b = await rulebook.rebuild({ target: st.target, minEV: st.minEV, rows });
+    if (!book || !book.track || book.target !== st.target || age > 3 * 3600000 || (fresh && age > 60 * 60000)) {
+      out.pruned = await learn.pruneRows(await load());
+      const b = await rulebook.rebuild({ target: st.target, minEV: st.minEV, rows: await load() });
       out.rulebook = { steps: b.steps, ready: b.track.ready };
     }
   } catch (e) { out.rulebook_error = e.message; }

@@ -490,7 +490,7 @@ async function loadModel() {
 
 // opts: { minProb, minEV } from Settings, so the test judges the picks autopilot would make.
 async function retrain(target = 't1', opts = {}) {
-  const rows = await allRows();
+  const rows = opts.rows || (await allRows());
   const spreadOf = await costs(rows);
   const { meta, model } = trainModel(rows, target, { ...opts, spreadOf });
   const value = { ...meta, rows: rows.length, model };
