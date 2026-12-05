@@ -184,7 +184,7 @@ async function chart(res, q) {
     signal_at: (raw.activationDate && utc(raw.activationDate)) || (item ? item.created_at : null),
     dates: raw.uid ? tpDates(raw) : null,
     fill: trade ? { t: trade.opened_at, price: trade.entry, volume: trade.volume } : null,
-    exit: done ? { t: done.closed_at, price: done.exit, reason: done.reason, pnl: done.pnl, r: done.r } : null,
+    exit: done ? { t: done.closed_at, price: done.exit, reason: done.reason, pnl: done.pnl, r: done.r, target: done.target || null } : null,
     mark: pos ? { price: null } : null,
     info: { name: raw.name, score: raw.score, trend_quality: raw.trendQuality, strategy: raw.fullStrategy, type: raw.fullType,
       pattern: raw.fullPattern, status: raw.currentStatus, description: data.description || (sig.tradepedia && sig.tradepedia.description) || sig.note || null,

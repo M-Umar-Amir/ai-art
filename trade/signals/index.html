@@ -478,7 +478,7 @@ button{text-transform:none}
   // This desk's own record for the signal (not part of Tradepedia's page).
   function deskNote(x) {
     if (!x) return `<div class="desk-note">Trade Desk: this signal did not reach the desk (the desk reads activations every 15 minutes).</div>`;
-    const words = {executed: 'taken on the practice account', pending: 'waiting for your decision', denied: 'denied by you', expired: 'missed (not approved in time)',
+    const words = {executed: 'taken on the practice account', pending: 'on the desk, needs your OK', denied: 'denied by you', expired: 'missed (not approved in time)',
       skipped: 'skipped by autopilot', rejected: 'blocked by your limits', blocked: 'blocked when you approved it', suspended: 'held back', finished: 'already over when the desk saw it'};
     // Dollars from this trade's own risk when the desk sized it; otherwise a multiple of the risk.
     const money = typeof x.risk_amount === 'number'

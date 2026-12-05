@@ -59,7 +59,7 @@ a{color:var(--blue-text)}
 .dot.off{background:var(--red)}
 
 /* ---------- layout ---------- */
-.layout{max-width:1240px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom));display:grid;gap:24px}
+.layout{max-width:1240px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom));display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
 @media (min-width:1100px){
   .layout{grid-template-columns:minmax(0,1fr) 400px;align-items:start;padding:32px 24px 64px}
   .side{position:sticky;top:88px;max-height:calc(100vh - 104px);overflow:auto;padding-bottom:8px;scrollbar-width:thin}
@@ -79,6 +79,8 @@ h2.group:first-child{margin-top:8px}
 /* ---------- hero ---------- */
 .hero{display:grid;gap:16px}
 .hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.hero-top>div{min-width:0}
+.card.hero{grid-template-columns:minmax(0,1fr)}
 .label{font-size:14px;color:var(--text-2);font-weight:500}
 .big{font-size:40px;line-height:1.05;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-top:4px}
 .big-sub{font-size:14px;color:var(--text-2);margin-top:4px;font-variant-numeric:tabular-nums}
@@ -89,10 +91,10 @@ h2.group:first-child{margin-top:8px}
 .goal-row b{color:var(--text);font-weight:600}
 .meter{height:8px;border-radius:999px;background:var(--fill);overflow:hidden}
 .meter i{display:block;height:100%;border-radius:999px;background:var(--green-ui);min-width:4px;transition:width .6s ease}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-top:1px solid var(--sep);padding-top:16px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border-top:1px solid var(--sep);padding-top:16px}
 .stat .k{display:block;font-size:12px;color:var(--text-2);font-weight:500}
 .stat .v{display:block;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:520px){.stats{grid-template-columns:repeat(2,1fr);row-gap:16px}.big{font-size:34px}}
+@media (max-width:520px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}.big{font-size:34px}}
 
 /* ---------- segmented control ---------- */
 .seg{display:flex;background:var(--fill);border-radius:12px;padding:3px;gap:2px;margin-top:24px}
@@ -155,6 +157,13 @@ button.row:hover{background:var(--fill-2)}
 .chip.ok{background:var(--green-soft);color:var(--green)}
 .chip.bad{background:var(--red-soft);color:var(--red)}
 .chip.wait{background:var(--amber-soft);color:var(--amber)}
+.tpw{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--sep);color:var(--text-2);white-space:nowrap}
+.tpw.ok{color:var(--green);border-color:currentColor}
+.tpw.bad{color:var(--red);border-color:currentColor}
+.tpw.wait{color:var(--amber);border-color:currentColor}
+.tpst{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;justify-content:flex-end}
+.flabel{align-self:center;font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap;padding-right:2px}
+.filters button .n{font-weight:500;opacity:.7;margin-left:4px}
 .filters{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:none}
 .filters button{min-height:36px;border-radius:999px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 14px;font-size:14px;font-weight:600;color:var(--text-2);white-space:nowrap}
 .filters button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
@@ -367,7 +376,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <h2 class="group">Closed trades <span class="num" id="closedSum"></span></h2>
         <div id="closed"></div>
         <h2 class="group">Every signal</h2>
-        <div class="filters" role="group" aria-label="Filter signals" id="filters">
+        <div class="filters" role="group" aria-label="Filter by Tradepedia status" id="tpFilters"></div>
+        <div class="filters" role="group" aria-label="Filter by what the desk did" id="filters">
+          <span class="flabel">Desk</span>
           <button type="button" aria-pressed="true" data-f="all">All</button>
           <button type="button" aria-pressed="false" data-f="executed">Taken</button>
           <button type="button" aria-pressed="false" data-f="skipped">Skipped</button>
@@ -511,7 +522,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   let key = localStorage.getItem('tradeKey');
   window.addEventListener('hashchange', () => { if (keyFromHash()) { key = localStorage.getItem('tradeKey'); start(); } });
 
-  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'desk', filter = 'all';
+  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'desk', filter = 'all', tpFilter = 'all';
   const armed = {};
 
   async function call(op, payload, query = '') {
@@ -589,7 +600,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);
     seen = new Set(pending.map((i) => i.id));
     $('pending').innerHTML = pending.length ? pending.map(cardHTML).join('')
-      : `<p class="empty">${st.autopilot ? 'Autopilot is deciding. Signals it takes or skips are in History.' : 'Nothing waiting. New Tradepedia signals appear here when they activate.'}</p>`;
+      : `<p class="empty">${st.autopilot ? 'Autopilot is deciding. Signals it takes or skips are in History.' : 'Nothing needs your OK. New Tradepedia signals appear here when they activate.'}</p>`;
     $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
     $('positions').innerHTML = a.positions.length ? `<div class="list">${a.positions.map(positionHTML).join('')}</div>` : '<p class="empty">No open positions.</p>';
     const net = s.closed.reduce((x, c) => x + c.pnl, 0);
@@ -688,26 +699,52 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function closedHTML(c) {
     return `<button class="row" type="button" data-open="${esc(c.id)}">
       <div class="main"><div class="l1"><span class="side-tag ${esc(c.direction)}">${esc(c.direction)}</span><span class="sym">${esc(c.symbol)}</span>
-        <span class="chip ${c.reason === 'take-profit' ? 'ok' : c.reason === 'stop-loss' ? 'bad' : ''}">${esc(c.reason)}</span></div>
+        <span class="chip ${c.reason === 'take-profit' ? 'ok' : c.reason === 'stop-loss' ? 'bad' : ''}">${esc(exitWord(c.reason, c.target))}</span></div>
         <div class="detail num">${esc(c.volume)} lot · ${esc(fmtP(c.entry))} → ${esc(fmtP(c.exit))}</div></div>
       <div class="right"><span class="pl ${tone(c.pnl)}">${signed(c.pnl)}</span><time>${esc(ago(c.closed_at))}</time></div>
       <span class="chev" aria-hidden="true">›</span></button>`;
   }
 
   const LABEL = {received:'Checking', approved:'Approved', executed:'Taken', rejected:'Blocked', denied:'Denied',
-    expired:'Expired', failed:'Failed', blocked:'Blocked at approval', suspended:'Held back', skipped:'Skipped', pending:'Waiting',
+    expired:'Expired', failed:'Failed', blocked:'Blocked at approval', suspended:'Held back', skipped:'Skipped', pending:'Needs your OK',
     finished:'Already over'};
   const CHIP = {executed:'ok', rejected:'bad', blocked:'bad', failed:'bad', suspended:'bad', pending:'wait', skipped:'', denied:'', expired:'', finished:''};
-  function shadowTxt(i) {
-    const o = i.shadow; if (!o || !o.r) return i.source === 'tradepedia' ? '<span class="muted">signal running</span>' : '';
-    const t = (i.signal && i.signal.target) || 't1', v = o.r[t];
-    if (v == null) return '<span class="muted">signal running</span>';
-    return `<span class="${tone(v)}">signal ${v > 0 ? 'hit target ' + t.slice(1) : v < 0 ? 'hit its stop' : 'closed'} ${rUsd(v)}</span>`;
+  // Tradepedia's own words for where a signal stands: Waiting (posted, not active yet), Activated,
+  // Target 1/2/3, Stop, Closed (Tradepedia's early exit) and Cancelled.
+  const TP_WORDS = ['Waiting', 'Activated', 'Target 1', 'Target 2', 'Target 3', 'Stop', 'Closed', 'Cancelled'];
+  function tpWord(i) {
+    const t = i && i.tp; if (!t) return '';
+    const s = String(t.status || '').trim(), d = t.dates || {};
+    if (s && s !== t.name) {
+      const w = TP_WORDS.find((x) => x.toLowerCase() === s.toLowerCase());
+      return w || (/cancel|expir|invalid/i.test(s) ? 'Cancelled' : /exit|clos/i.test(s) ? 'Closed' : /stop/i.test(s) ? 'Stop' : s);
+    }
+    // Tradepedia shows no status while a signal waits (its status is just the signal's name).
+    return d.exit ? 'Closed' : d.stop ? 'Stop' : d.t3 ? 'Target 3' : d.t2 ? 'Target 2' : d.t1 ? 'Target 1' : d.activation ? 'Activated' : 'Waiting';
+  }
+  const tpTone = (w) => (/^Target/.test(w) ? 'ok' : w === 'Stop' ? 'bad' : w === 'Waiting' ? 'wait' : '');
+  // How a desk trade ended, in Tradepedia's words (the target is the one the desk aimed for).
+  const exitWord = (reason, target) => (reason === 'take-profit' ? `Target ${String(target || 't1').slice(1)}` : reason === 'stop-loss' ? 'Stop'
+    : reason === 'closed by Tradepedia' ? 'Closed' : reason === 'closed manually' ? 'Closed by you' : reason || '');
+  // Tradepedia's status for the signal, and what following it to the desk's target came to.
+  function tpTxt(i) {
+    const w = tpWord(i); if (!w) return '';
+    const o = i.shadow, t = (i.signal && i.signal.target) || 't1', v = o && o.r ? o.r[t] : null;
+    return `<span class="tpw ${tpTone(w)}">${esc(w)}</span>${v != null ? `<span class="${tone(v)}">${rUsd(v)}</span>` : ''}`;
+  }
+  function renderTpFilters(base) {
+    const n = {}; for (const i of base) { const w = tpWord(i); if (w) n[w] = (n[w] || 0) + 1; }
+    const words = [...TP_WORDS, ...Object.keys(n).filter((w) => !TP_WORDS.includes(w))];
+    if (tpFilter !== 'all' && !words.includes(tpFilter)) tpFilter = 'all';
+    $('tpFilters').innerHTML = `<span class="flabel">Tradepedia</span><button type="button" aria-pressed="${tpFilter === 'all'}" data-tf="all">All</button>`
+      + words.map((w) => `<button type="button" aria-pressed="${tpFilter === w}" data-tf="${esc(w)}">${esc(w)}<span class="n">${n[w] || 0}</span></button>`).join('');
   }
   function renderHistory() {
     const groups = { blocked: ['rejected', 'blocked', 'suspended', 'failed'], expired: ['expired', 'finished'] };
-    const list = S.items.filter((i) => i.status !== 'pending')
-      .filter((i) => filter === 'all' || (groups[filter] || [filter]).includes(i.status));
+    const base = S.items.filter((i) => i.status !== 'pending');
+    renderTpFilters(base);
+    const list = base.filter((i) => filter === 'all' || (groups[filter] || [filter]).includes(i.status))
+      .filter((i) => tpFilter === 'all' || tpWord(i) === tpFilter);
     $('recent').innerHTML = list.length ? `<div class="list">${list.slice(0, 60).map((i) => {
       const sig = i.signal || {}, res = i.result || {};
       let detail;
@@ -720,12 +757,13 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <div class="l1"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span><span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>
             <span class="chip ${CHIP[i.status] || ''}">${esc(LABEL[i.status] || i.status)}</span></div>
           <div class="detail">${detail}</div></div>
-        <div class="right"><span style="font-size:13px;font-weight:600">${shadowTxt(i)}</span><time>${esc(ago(i.created_at))}</time></div>
+        <div class="right"><span class="tpst">${tpTxt(i)}</span><time>${esc(ago(i.created_at))}</time></div>
         <span class="chev" aria-hidden="true">›</span></button>`;
     }).join('')}</div>` : '<p class="empty">No signals in this view.</p>';
   }
   $('filters').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f;
     document.querySelectorAll('#filters [data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); renderHistory(); });
+  $('tpFilters').addEventListener('click', (e) => { const b = e.target.closest('[data-tf]'); if (!b) return; tpFilter = b.dataset.tf; renderHistory(); });
 
   function tick() {
     document.querySelectorAll('.timer').forEach((el) => {
@@ -1084,14 +1122,20 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const facts = [['Entry', fmtP(L.entry ?? (f && f.price))], ['Stop-loss', fmtP(L.sl)], ['Take-profit', fmtP(L.tp)],
       x ? ['Result', `<span class="${tone(x.pnl)}">${signed(x.pnl)}</span>`]
         : pos ? ['Profit or loss now', `<span class="${tone(pos.pnl)}">${signed(pos.pnl)}</span>`]
-        : data.shadow && data.shadow.r ? ['Signal then', shadowTxt({shadow: data.shadow, signal: sig, source: 'tradepedia'})] : ['Status', esc(LABEL[item && item.status] || '–'), 1]];
+        : null].filter(Boolean);
+    const tpItem = data.dates ? { tp: { status: data.info && data.info.status, name: data.info && data.info.name, dates: data.dates }, shadow: data.shadow, signal: sig } : null;
+    facts.push(tpItem ? ['Tradepedia status', `<span class="tpst" style="justify-content:flex-start">${tpTxt(tpItem)}</span>`, 1] : ['Status', esc(LABEL[item && item.status] || '–'), 1]);
     // The trade opens at Tradepedia's activation date and closes at its close date.
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '–');
     const D = data.dates;
-    if (D) facts.push(['Activated (trade opens)', esc(when(D.activation)), 1], ['First posted', esc(when(D.inception)), 1]);
+    // Tradepedia's own date labels; the desk's trade opens at the Activation Date.
+    if (D) {
+      facts.push(['Inception Date', esc(when(D.inception)), 1], ['Activation Date', esc(when(D.activation)), 1]);
+      for (const [k, label] of [['t1', 'Target 1 Date'], ['t2', 'Target 2 Date'], ['t3', 'Target 3 Date'], ['stop', 'Stop Date'], ['exit', 'Exit Date']])
+        if (D[k]) facts.push([label, esc(when(D[k])), 1]);
+    }
     if (f) facts.push(['Opened', esc(when(f.t)), 1]);
-    if (x) facts.push(['Closed', `${esc(when(x.t))} <span class="muted">· ${esc(x.reason)}</span>`, 1]);
-    else if (D && (D.exit || D.stop)) facts.push([D.exit ? 'Tradepedia closed it' : 'Stop reached', esc(when(D.exit || D.stop)), 1]);
+    if (x) facts.push(['Desk trade closed', `${esc(when(x.t))} <span class="muted">· ${esc(exitWord(x.reason, x.target || (sig && sig.target)))}</span>`, 1]);
     if (data.info && data.info.score != null) facts.push(['Tradepedia score', `${data.info.score}/10`], ['Trend quality', `${data.info.trend_quality ?? '–'}/10`],
       ['Strategy', esc(data.info.strategy || '–'), 1], ['Pattern', esc(data.info.pattern || data.info.type || '–'), 1]);
     $('shFacts').innerHTML = facts.map(([k, v, text]) => `<div><dt>${k}</dt><dd${text ? ' class="text"' : ''}>${v}</dd></div>`).join('');
@@ -1148,8 +1192,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (d.signal_at && !near) marks.push({ time: snap(d.signal_at), position: buy ? 'belowBar' : 'aboveBar', color: css('--text-2'), shape: 'circle', text: 'Activated' });
     if (d.fill) marks.push({ time: snap(d.fill.t), position: buy ? 'belowBar' : 'aboveBar', color: css('--entry'), shape: buy ? 'arrowUp' : 'arrowDown', text: `${buy ? 'Buy' : 'Sell'} ${d.fill.volume}` });
     if (d.exit) marks.push({ time: snap(d.exit.t), position: buy ? 'aboveBar' : 'belowBar', color: d.exit.pnl >= 0 ? up : down, shape: 'square',
-      text: d.exit.reason === 'take-profit' ? 'Target hit' : d.exit.reason === 'stop-loss' ? 'Stopped' : d.exit.reason === 'closed by Tradepedia' ? 'Closed by Tradepedia' : 'Closed' });
-    else if (!d.fill && d.dates && (d.dates.exit || d.dates.stop)) marks.push({ time: snap(d.dates.exit || d.dates.stop), position: buy ? 'aboveBar' : 'belowBar', color: css('--text-2'), shape: 'square', text: d.dates.exit ? 'Tradepedia closed' : 'Stop reached' });
+      text: exitWord(d.exit.reason, d.exit.target) });
+    else if (!d.fill && d.dates && (d.dates.exit || d.dates.stop)) marks.push({ time: snap(d.dates.exit || d.dates.stop), position: buy ? 'aboveBar' : 'belowBar', color: css('--text-2'), shape: 'square', text: d.dates.exit ? 'Closed' : 'Stop' });
     marks.sort((a, b) => a.time - b.time);
     if (marks.length && LC.createSeriesMarkers) LC.createSeriesMarkers(series, marks);
     chart.timeScale().fitContent();
