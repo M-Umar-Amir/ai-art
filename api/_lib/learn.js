@@ -63,6 +63,43 @@ function outcome(raw) {
   return res;
 }
 
+// ---- XM's cost ------------------------------------------------------------------------------
+// The spread is paid once per trade, win or lose. Counted against the real risk (stop distance +
+// spread), a result of r becomes (r x stop - spread) / (stop + spread): a stop stays -1, a target
+// shrinks, and on M5 crypto (spread ~1.7% of the price, stop ~2.5%) target 1 can be worth nothing.
+// The same formula turns an expected result into the one after the spread (engine.afterSpread).
+const netR = (r, risk, spread) => (r == null || !(risk > 0) || !(spread > 0) ? r : (r * risk - spread) / (risk + spread));
+
+const CLASS_SPREAD = { crypto: 0.015, fx: 0.00015, metal: 0.0004, energy: 0.0008, index: 0.0003, equity: 0.0006, other: 0.001 };
+// XM's spread, in price, for a stored signal: the desk's own figure for the symbol (kept in step with
+// XM's live bid/ask), else the middle share of the price among known symbols of its class.
+// specOf(symbol) -> instrument spec or undefined.
+function spreadFn(rows, specOf = () => null) {
+  const pcts = {};
+  for (const row of rows) {
+    const s = specOf(row.s), en = Number(row.raw && row.raw.en);
+    if (s && s.spread > 0 && en > 0) (pcts[row.cls] = pcts[row.cls] || []).push(s.spread / en);
+  }
+  const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const pct = Object.fromEntries(Object.entries(pcts).map(([k, a]) => [k, median(a)]));
+  return (row) => {
+    const s = specOf(row.s);
+    if (s && s.spread > 0) return s.spread;
+    const en = Number(row.raw && row.raw.en);
+    return en > 0 ? en * (pct[row.cls] ?? CLASS_SPREAD[row.cls] ?? CLASS_SPREAD.other) : 0;
+  };
+}
+async function costs(rows) {
+  const I = require('./instruments');
+  try { await require('./registry').hydrate(); } catch (e) { /* the hand-checked specs only */ }
+  const seen = new Map();
+  const specOf = (s) => {
+    if (!seen.has(s)) seen.set(s, I.INSTRUMENTS[s] || I.INSTRUMENTS[(I.resolve(s) || {}).symbol] || null);
+    return seen.get(s);
+  };
+  return spreadFn(rows, specOf);
+}
+
 // ---- features ----------------------------------------------------------------------------
 function features(row) {
   const raw = row.raw, dir = row.d || dirOf(raw), sign = dir === 'BUY' ? 1 : -1;
@@ -125,10 +162,47 @@ function fit(samples, { l2 = 0.02, epochs = 400, lr = 0.05, minCount = 12 } = {}
   return { names, mean: Array.from(mean), std: Array.from(std), w: Array.from(w), b };
 }
 
+// The model's chance for a signal. A model with a calibration (cal) rescales its raw score so that
+// its chances match how often such signals really won lately (Platt scaling).
 function predict(model, f) {
   let z = model.b;
   for (let j = 0; j < model.names.length; j++) z += model.w[j] * (((f[model.names[j]] || 0) - model.mean[j]) / model.std[j]);
+  if (model.cal) z = model.cal.a * z + model.cal.c;
   return sigmoid(z);
+}
+
+const logloss = (p, y) => -y.reduce((a, v, i) => a + (v ? Math.log(Math.max(1e-9, p[i])) : Math.log(Math.max(1e-9, 1 - p[i]))), 0) / y.length;
+
+// Platt scaling: chance = sigmoid(a x score + c), a and c fitted on signals the model did not learn from.
+// a < 1 tames an over-confident model; c follows the recent win rate.
+function platt(z, y, { iters = 500, lr = 0.05, l2 = 0.01 } = {}) {
+  let a = 1, c = 0;
+  const n = z.length;
+  for (let t = 0; t < iters; t++) {
+    let ga = 0, gc = 0;
+    for (let i = 0; i < n; i++) { const e = sigmoid(a * z[i] + c) - y[i]; ga += e * z[i]; gc += e; }
+    a -= lr * (ga / n + l2 * (a - 1)); c -= lr * (gc / n);
+  }
+  return { a: round(Math.max(0, a), 4), c: round(c, 4) };
+}
+
+// The model actually used: the strength of the pull towards "no effect" (L2) is chosen on the newest
+// quarter of the given signals, which also sets the calibration; then it learns from all of them.
+// 5 Dec: one fixed, weak L2 and no calibration gave chances of 90%+ to signals that won 34% of the
+// time, and the model failed its own test on exactly that.
+function fitModel(samples, { l2Grid = [0.02, 0.1, 0.3, 1], calibrate = true } = {}) {
+  if (samples.length < 80) return { ...fit(samples, { l2: 0.1 }), l2: 0.1, cal: null };
+  const cut = Math.floor(samples.length * 0.75);
+  const learnOn = samples.slice(0, cut), check = samples.slice(cut), y = check.map((s) => s.y);
+  let best = null;
+  for (const l2 of l2Grid) {
+    const m = fit(learnOn, { l2 });
+    const z = check.map((s) => { const p = predict(m, s.f); return Math.log(Math.max(1e-9, p) / Math.max(1e-9, 1 - p)); });
+    const cal = calibrate ? platt(z, y) : null;
+    const ll = logloss(z.map((v) => sigmoid(cal ? cal.a * v + cal.c : v)), y);
+    if (!best || ll < best.ll) best = { l2, cal, ll };
+  }
+  return { ...fit(samples, { l2: best.l2 }), l2: best.l2, cal: best.cal };
 }
 
 function auc(scores, labels) {
@@ -149,13 +223,18 @@ function auc(scores, labels) {
 // the quick target hits are known and the slow losers are not, so the newest (test) slice would
 // look like all winners.
 const SETTLE_MS = 6 * 3600e3;
-function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS } = {}) {
+// Each sample also carries its stop distance and XM's spread (spreadOf(row), in price), so the test
+// can judge results the way the account gets them: after the spread.
+function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS, spreadOf = null } = {}) {
   const out = [];
   for (const row of rows) {
     const o = outcome(row.raw);
     if (!o || o.r[t] == null || o.r[t] === 0) continue;
     if (!o.final && (o.act || row.act || 0) > now - settleMs) continue;
-    out.push({ f: features(row), y: o.r[t] > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], act: o.act || row.act || 0, row });
+    const risk = Math.abs(Number(row.raw.en) - Number(row.raw.s2));
+    const sp = spreadOf ? spreadOf(row) || 0 : 0;
+    out.push({ f: features(row), y: o.r[t] > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], rNet: netR(o.r[t], risk, sp), risk, sp,
+      act: o.act || row.act || 0, row });
   }
   return out.sort((a, b) => a.act - b.act);
 }
@@ -169,34 +248,40 @@ const label = (k) => LABELS[k] || k.replace(/^tf=/, 'timeframe ').replace(/^cls=
   .replace(/^area=/, 'target area ').replace(/^stT=|^stW=/, 'state ');
 
 // Train with a walk-forward check, then refit on everything.
+// opts.spreadOf(row) -> XM's spread in price; opts.minProb / opts.minEV: the autopilot's own bar, so
+// the test picks exactly what autopilot would have taken, judged after the spread.
 function trainModel(rows, t = 't1', opts = {}) {
+  const { minProb = 0.55, minEV = 0.15 } = opts;
   const all = samplesFor(rows, t, opts);
   const res = { trained_at: new Date().toISOString(), target: t, n: all.length, ready: false, metrics: null, why: null };
   if (all.length < 120) { res.why = `needs at least 120 finished signals (has ${all.length})`; return { meta: res, model: null }; }
   const cut = Math.floor(all.length * 0.75);
   const train = all.slice(0, cut), test = all.slice(cut);
-  const m1 = fit(train);
+  const m1 = fitModel(train, opts);
   const p = test.map((s) => predict(m1, s.f));
   const y = test.map((s) => s.y);
   const base = train.reduce((a, s) => a + s.y, 0) / train.length;
-  const ll = -test.reduce((a, s, i) => a + (s.y ? Math.log(Math.max(1e-9, p[i])) : Math.log(Math.max(1e-9, 1 - p[i]))), 0) / test.length;
-  const llBase = -test.reduce((a, s) => a + (s.y ? Math.log(base) : Math.log(1 - base)), 0) / test.length;
-  const ev = test.map((s, i) => p[i] * s.rr - (1 - p[i]));
-  const takeAll = test.reduce((a, s) => a + s.r, 0);
-  const picked = test.filter((s, i) => ev[i] > 0.15);
+  const ll = logloss(p, y);
+  const llBase = logloss(y.map(() => base), y);
+  const evNet = test.map((s, i) => netR(p[i] * s.rr - (1 - p[i]), s.risk, s.sp));
+  const avg = (list, k) => (list.length ? round(list.reduce((a, s) => a + s[k], 0) / list.length, 3) : null);
+  const picked = test.filter((s, i) => p[i] >= minProb && evNet[i] >= minEV);
   const top = test.map((s, i) => [p[i], s]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(1, Math.floor(test.length / 3))).map((x) => x[1]);
   const A = auc(p, y);
   res.metrics = {
     train: train.length, test: test.length, auc: A == null ? null : round(A, 3), base_rate: round(base, 3),
-    logloss: round(ll, 3), logloss_base: round(llBase, 3),
+    logloss: round(ll, 3), logloss_base: round(llBase, 3), l2: m1.l2, calibrated: !!m1.cal,
     test_win_rate: round(y.reduce((a, v) => a + v, 0) / y.length, 3),
-    all_avg_r: round(takeAll / test.length, 3), picked_n: picked.length,
-    picked_avg_r: picked.length ? round(picked.reduce((a, s) => a + s.r, 0) / picked.length, 3) : null,
+    avg_chance: round(p.reduce((a, v) => a + v, 0) / p.length, 3),
+    // after XM's spread (what the account gets); *_gross: Tradepedia's own record
+    all_avg_r: avg(test, 'rNet'), picked_n: picked.length, picked_avg_r: avg(picked, 'rNet'),
+    all_avg_r_gross: avg(test, 'r'), picked_avg_r_gross: avg(picked, 'r'),
     top_third_win: round(top.reduce((a, s) => a + s.y, 0) / top.length, 3),
     test_from: new Date(test[0].act).toISOString(), test_to: new Date(test[test.length - 1].act).toISOString(),
   };
   const mm = res.metrics;
-  res.ready = mm.test >= 40 && A != null && A >= 0.55 && ll < llBase && mm.picked_n >= 10 && mm.picked_avg_r > mm.all_avg_r;
+  res.ready = mm.test >= 40 && A != null && A >= 0.55 && ll < llBase && mm.picked_n >= 10
+    && mm.picked_avg_r > mm.all_avg_r && mm.picked_avg_r > 0;
   if (!res.ready) {
     // Name every check it failed (5 Dec: the old text listed only numbers that looked like a pass).
     const fails = [];
@@ -204,10 +289,11 @@ function trainModel(rows, t = 't1', opts = {}) {
     if (A == null || A < 0.55) fails.push(`AUC ${mm.auc} under 0.55`);
     if (!(ll < llBase)) fails.push(`win chances worse than the base rate (log loss ${mm.logloss} vs ${mm.logloss_base})`);
     if (mm.picked_n < 10) fails.push(`picked only ${mm.picked_n}`);
-    else if (!(mm.picked_avg_r > mm.all_avg_r)) fails.push(`picks ${mm.picked_avg_r}R not above ${mm.all_avg_r}R for all`);
+    else if (!(mm.picked_avg_r > mm.all_avg_r)) fails.push(`picks ${mm.picked_avg_r}R not above ${mm.all_avg_r}R for all, after the spread`);
+    else if (!(mm.picked_avg_r > 0)) fails.push(`picks lose ${mm.picked_avg_r}R after the spread`);
     res.why = `walk-forward check not passed yet: ${fails.join('; ')}`;
   }
-  const model = fit(all);
+  const model = fitModel(all, opts);
   res.factors = model.names.map((k, j) => ({ k, label: label(k), w: round(model.w[j], 3) }))
     .sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).slice(0, 10);
   return { meta: res, model };
@@ -224,12 +310,97 @@ function rowFromDetail(d, cls) {
   return { u: d.uid, s: d.symbol, cls, d: dirOf(raw), act: (o && o.act) || null, raw, fin: !!(o && o.final) };
 }
 
+// Signals still running after this long are no longer re-read.
+const MAX_OPEN_MS = 21 * 86400000;
+
+// Rows to Redis in a few commands whatever their number: one HSET for all of them, one ZREM for the
+// finished ones, one ZADD for those still running. The ZADD score is the time each was last read, so
+// the re-check (refreshOpen) goes round every running signal in turn. Before 6 Dec the score was the
+// activation time: the 30 oldest unfinished signals came first on every run, forever, and a busy
+// day's signals were never read again (5 Dec: 870 of 1,077 still looked "Activated").
+async function saveRows(rows, now = Date.now()) {
+  if (!rows.length) return;
+  await db().hset(K.mlRows, Object.fromEntries(rows.map((r) => [r.u, r])));
+  const done = new Set(rows.filter((r) => r.fin || (r.act && r.act < now - MAX_OPEN_MS)).map((r) => r.u));
+  const open = rows.filter((r) => !done.has(r.u));
+  if (done.size) await db().zrem(K.mlOpen, ...done);
+  if (open.length) await db().zadd(K.mlOpen, ...open.map((r) => ({ score: now, member: r.u })));
+}
+
 async function recordDetail(d) {
   const row = rowFromDetail(d, await catalogClass(d.symbol));
-  await db().hset(K.mlRows, { [row.u]: row });
-  if (row.fin) await db().zrem(K.mlOpen, row.u);
-  else await db().zadd(K.mlOpen, { score: row.act || Date.now(), member: row.u });
+  await saveRows([row]);
   return row;
+}
+
+// A notice says what happened and when, even when the full signal cannot be read again: written
+// onto the stored record the way Tradepedia writes it. An early close carries no price this way, so
+// it counts as "ended" (left out of learning) until the full record is read.
+function applyEvent(raw, ev) {
+  const r = { ...raw };
+  const at = tradepedia.utcToServer(ev.at);
+  if (!at) return r;
+  if (/^t[123]$/.test(ev.kind)) {
+    const k = `reached${ev.kind.toUpperCase()}Date`;
+    if (!r[k]) r[k] = at;
+    if (!/stop|clos|cancel/i.test(String(r.currentStatus || ''))) r.currentStatus = `Target ${ev.kind[1]}`;
+  } else if (ev.kind === 'stop') { if (!r.reachedStopDate) r.reachedStopDate = at; r.currentStatus = 'Stop'; }
+  else if (ev.kind === 'closed') { if (!r.reachedEarlyExitDate) r.reachedEarlyExitDate = at; r.currentStatus = 'Closed'; }
+  else if (ev.kind === 'cancelled') r.currentStatus = 'Cancelled';
+  return r;
+}
+
+// Read these signals again from Tradepedia (five at a time, within the time budget) and store what
+// they did. events: uid -> the notices seen for it, used when a signal cannot be read in full.
+// Reads skip the 1-hour detail cache: the learner needs only the record, and a cached copy of the
+// candles would cost Redis traffic for nothing.
+async function refreshUids(uids, { budgetMs = 25000, events = new Map(), fetch = tradepedia.fetchDetail } = {}) {
+  const started = Date.now();
+  const list = [...new Set(uids)];
+  const rows = [], failed = [];
+  let i = 0;
+  for (; i < list.length && Date.now() - started < budgetMs; i += 5) {
+    const got = await Promise.all(list.slice(i, i + 5).map(async (u) => {
+      try { const d = await fetch(u); return rowFromDetail(d, await catalogClass(d.symbol)); }
+      catch (e) { failed.push({ u, missing: /missing|404/.test(String(e.message)) }); return null; }
+    }));
+    rows.push(...got.filter(Boolean));
+  }
+  let patched = 0;
+  const patchable = failed.filter((f) => events.has(f.u));
+  if (patchable.length) {
+    const stored = (await db().hmget(K.mlRows, ...patchable.map((f) => f.u))) || {};
+    for (const f of patchable) {
+      const s = stored[f.u];
+      const row = typeof s === 'string' ? JSON.parse(s) : s;
+      if (!row || !row.raw) continue;
+      let raw = row.raw;
+      for (const ev of [...events.get(f.u)].sort((a, b) => (a.at || 0) - (b.at || 0))) raw = applyEvent(raw, ev);
+      const o = outcome(raw);
+      rows.push({ ...row, raw, fin: !!(o && o.final) });
+      patched++;
+    }
+  }
+  await saveRows(rows);
+  // Gone from Tradepedia and nothing else to go on: stop asking for it.
+  const gone = failed.filter((f) => f.missing && !events.has(f.u)).map((f) => f.u);
+  if (gone.length) await db().zrem(K.mlOpen, ...gone);
+  return { read: rows.length - patched, patched, finished: rows.filter((r) => r.fin).length, failed: failed.length - patched,
+    left: Math.max(0, list.length - i) };
+}
+
+// Tradepedia's result notices (target, stop, closed, cancelled) from the poll: each signal named is
+// read again at once, while Tradepedia still has it. Only signals the learner follows (activated and
+// still running): a signal cancelled before it ever activated is not a trade to learn from.
+async function recordEvents(events, { budgetMs = 25000, fetch } = {}) {
+  const byUid = new Map();
+  for (const ev of events || []) if (ev && ev.uid) byUid.set(ev.uid, [...(byUid.get(ev.uid) || []), ev]);
+  const uids = [...byUid.keys()];
+  const scores = uids.length ? (await db().zmscore(K.mlOpen, uids)) || [] : [];
+  const followed = uids.filter((u, i) => scores[i] != null);
+  if (!followed.length) return { read: 0, patched: 0, finished: 0, failed: 0, left: 0, ignored: uids.length };
+  const r = await refreshUids(followed, { budgetMs, events: byUid, ...(fetch ? { fetch } : {}) });
+  return { ...r, ignored: uids.length - followed.length };
 }
 
 // Rows stored before 5 Dec read the side from the trend letters ("UD" = buy), which was wrong for sells
@@ -240,22 +411,34 @@ async function allRows() {
     .map((r) => ({ ...r, d: dirOf(r.raw) }));
 }
 
-// Re-read signals whose result is not known yet (oldest first).
-async function refreshOpen({ limit = 30, budgetMs = 40000 } = {}) {
-  const started = Date.now();
+// Re-read the running signals that were read longest ago: the safety net for a result notice the
+// poll missed. Each one read moves to the back of the queue.
+async function refreshOpen({ limit = 60, budgetMs = 30000, fetch } = {}) {
   const uids = await db().zrange(K.mlOpen, 0, limit - 1);
-  let done = 0, finished = 0;
-  for (let i = 0; i < uids.length && Date.now() - started < budgetMs; i += 5) {
-    const chunk = uids.slice(i, i + 5);
-    const rows = await Promise.all(chunk.map(async (u) => {
-      try { return await recordDetail(await tradepedia.detail(u, { maxAgeMs: 10 * 60000 })); }
-      catch (e) { if (/missing|404/.test(e.message)) await db().zrem(K.mlOpen, u); return null; }
-    }));
-    done += rows.filter(Boolean).length; finished += rows.filter((r) => r && r.fin).length;
+  const r = await refreshUids(uids, { budgetMs, ...(fetch ? { fetch } : {}) });
+  return { refreshed: r.read + r.patched, finished: r.finished, failed: r.failed };
+}
+
+// Catch up: read every running signal once (those not read since this call began), within the
+// budget. Run again until open_left is 0.
+async function relabel({ budgetMs = 230000, fetch } = {}) {
+  const started = Date.now();
+  const out = { read: 0, finished: 0, failed: 0, rounds: 0 };
+  const tried = new Set();
+  while (Date.now() - started < budgetMs - 15000) {
+    const head = await db().zrange(K.mlOpen, 0, 99, { withScores: true });
+    const uids = [];
+    for (let i = 0; i + 1 < head.length; i += 2) if (Number(head[i + 1]) < started && !tried.has(head[i])) uids.push(head[i]);
+    if (!uids.length) break;
+    uids.forEach((u) => tried.add(u));
+    const r = await refreshUids(uids, { budgetMs: Math.min(60000, budgetMs - (Date.now() - started) - 10000), ...(fetch ? { fetch } : {}) });
+    out.read += r.read + r.patched; out.finished += r.finished; out.failed += r.failed; out.rounds++;
+    if (r.left) break;                                        // out of time inside the round
   }
-  // Signals that stay open for 21 days are dropped from the refresh list.
-  await db().zremrangebyscore(K.mlOpen, 0, Date.now() - 21 * 86400000);
-  return { refreshed: done, finished };
+  out.open = await db().zcard(K.mlOpen);
+  out.open_left = await db().zcount(K.mlOpen, 0, started - 1);
+  out.seconds = Math.round((Date.now() - started) / 1000);
+  return out;
 }
 
 // Walk back through the notification history and record every activation not seen yet.
@@ -305,9 +488,11 @@ async function loadModel() {
   return value;
 }
 
-async function retrain(target = 't1') {
+// opts: { minProb, minEV } from Settings, so the test judges the picks autopilot would make.
+async function retrain(target = 't1', opts = {}) {
   const rows = await allRows();
-  const { meta, model } = trainModel(rows, target);
+  const spreadOf = await costs(rows);
+  const { meta, model } = trainModel(rows, target, { ...opts, spreadOf });
   const value = { ...meta, rows: rows.length, model };
   await db().set(K.mlModel, value);
   modelMem = { loaded: Date.now(), value };
@@ -427,5 +612,6 @@ function decisions(items) {
   return Object.entries(g).map(([k, rs]) => ({ group: k, ...stats(rs) }));
 }
 
-module.exports = { outcome, features, fit, predict, auc, trainModel, samplesFor, recordDetail, allRows, refreshOpen, harvest,
-  retrain, loadModel, score, bestRules, hindsight, decisions, stats, classOf, catalogClass, session, dirOf, rowFromDetail, pruneRows, IND };
+module.exports = { outcome, features, fit, fitModel, platt, logloss, predict, auc, trainModel, samplesFor, recordDetail, saveRows,
+  applyEvent, refreshUids, recordEvents, allRows, refreshOpen, relabel, harvest, retrain, loadModel, score, bestRules, hindsight,
+  decisions, stats, classOf, catalogClass, session, dirOf, rowFromDetail, pruneRows, netR, spreadFn, costs, IND };

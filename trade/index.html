@@ -555,7 +555,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (k.auc == null || k.auc < 0.55) fails.push("it can't yet tell winners from losers well enough");
     if (k.logloss != null && k.logloss_base != null && k.logloss >= k.logloss_base) fails.push(`its win chances were further off than simply assuming the usual ${Math.round(k.base_rate * 100)}% win rate`);
     if (k.picked_n < 10) fails.push(`it would have taken only ${k.picked_n} of the test signals (needs 10)`);
-    else if (k.picked_avg_r == null || k.picked_avg_r <= k.all_avg_r) fails.push(`its picks made ${rUsd(k.picked_avg_r)} a trade, no better than ${rUsd(k.all_avg_r)} for all signals`);
+    else if (k.picked_avg_r == null || k.picked_avg_r <= k.all_avg_r) fails.push(`its picks made ${rUsd(k.picked_avg_r)} a trade after XM's spread, no better than ${rUsd(k.all_avg_r)} for all signals`);
+    else if (k.picked_avg_r <= 0) fails.push(`its picks lost ${rUsd(k.picked_avg_r)} a trade after XM's spread`);
     return fails.length ? fails.join('; ') : 'still learning';
   }
   function rulebookWhy(b) {
@@ -989,12 +990,12 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <span class="pill${tr.ready ? ' blue' : ''}">${tr.ready ? 'Ready' : 'Still learning'}</span></div>
       <dl class="kv"><dt>Finished signals it learned from</dt><dd>${(B.steps || 0).toLocaleString()} <span class="muted" style="font-weight:400">· ${B.steps24 || 0} in the last 24 h</span></dd>
         <dt>Its starting guess for any signal</dt><dd class="${tone(B.bias)}">${rUsd(B.bias)} <span class="muted" style="font-weight:400">${today(B.bias24)}</span></dd>
-        <dt>Signals it liked (guessed ${rUsd(B.minEV)} or more)</dt><dd class="${tone(pk.avg)}">${pk.n ? rUsd(pk.avg) + ' each (' + pk.n + ')' : '–'}</dd>
+        <dt>Signals it liked (guessed ${rUsd(B.minEV)} or more${tr.after_spread ? " after XM's spread" : ''})</dt><dd class="${tone(pk.avg)}">${pk.n ? rUsd(pk.avg) + ' each (' + pk.n + ')' : '–'}</dd>
         <dt>Every signal, same period</dt><dd class="${tone(all.avg)}">${all.n ? rUsd(all.avg) + ' each (' + all.n + ')' : '–'}</dd></dl>
       ${tr.ready ? '' : `<div class="callout">Not ready yet: ${esc(rulebookWhy({why: tr.why, picked: pk, all}))}.</div>`}
       ${(B.curve || []).length > 2 ? `<div class="rblegend"><span><i style="background:var(--entry)"></i>Signals it liked</span><span><i style="background:var(--text-2)"></i>Every signal</span></div>
         <div class="rbchart" id="rbChart" role="img" aria-label="Running total in dollars: signals the rulebook liked, ${rUsd((B.curve.at(-1) || {}).picked)}; every signal, ${rUsd((B.curve.at(-1) || {}).all)}"></div>
-        <p class="section-sub" style="margin-top:4px">Running total in dollars, at ${usd(riskAmt())} risked a trade. Each guess was made when the signal started, before its result was known.</p>` : ''}
+        <p class="section-sub" style="margin-top:4px">Running total in dollars, at ${usd(riskAmt())} risked a trade${tr.after_spread ? ", after XM's spread" : ''}. Each guess was made when the signal started, before its result was known.</p>` : ''}
       ${(B.boosts || []).length ? `<div class="rb-group">Rules that add to a signal</div>${B.boosts.map(row).join('')}` : ''}
       ${(B.penalties || []).length ? `<div class="rb-group">Rules that take away</div>${B.penalties.map(row).join('')}` : ''}
       ${!shown.length ? '<p class="muted" style="font-size:14px">No rule has matched 5 finished signals yet.</p>' : ''}
@@ -1089,9 +1090,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       ${M && M.metrics ? `<dl class="kv"><dt>Past signals it learned from</dt><dd>${M.n.toLocaleString()}</dd>
         <dt>Tested on (signals it never saw)</dt><dd>${M.metrics.test} <span class="muted" style="font-weight:400">${dm(M.metrics.test_from)}–${dm(M.metrics.test_to)}</span></dd>
         <dt>Given one winner and one loser, picks the winner</dt><dd>${M.metrics.auc != null ? `${Math.round(M.metrics.auc * 100)}% of the time <span class="muted" style="font-weight:400">(50% = guessing)</span>` : '–'}</dd>
+        ${M.metrics.avg_chance != null ? `<dt>Its average win chance vs how often they won</dt><dd>${pct(M.metrics.avg_chance)} vs ${pct(M.metrics.test_win_rate)}</dd>` : ''}
         <dt>Taking every test signal</dt><dd class="${tone(M.metrics.all_avg_r)}">${rUsd(M.metrics.all_avg_r)} a trade</dd>
         <dt>Taking only the ones it would pick</dt><dd class="${tone(M.metrics.picked_avg_r)}">${rUsd(M.metrics.picked_avg_r)} a trade <span class="muted" style="font-weight:400">(${M.metrics.picked_n} trades)</span></dd></dl>
-      <p class="section-sub" style="margin-top:4px">Dollar figures are at ${usd(riskAmt())} risked a trade.</p>` : ''}
+      <p class="section-sub" style="margin-top:4px">Dollar figures are at ${usd(riskAmt())} risked a trade${M.metrics.all_avg_r_gross != null ? ", after XM's spread (what the account really gets)" : ''}.</p>` : ''}
       ${M && M.factors ? `<details class="more"><summary>What makes it more or less hopeful</summary>${M.factors.map((f) => `<div class="factor"><span>${esc(plainFactor(f.label))}</span><b class="${tone(f.w)}">${f.w > 0 ? 'more likely to win' : 'less likely to win'}</b></div>`).join('')}</details>` : ''}
       <div class="callout">It has <b>${I.rows.toLocaleString()}</b> past signals saved to learn from${hv ? `${hv.oldest ? ', going back to ' + new Date(hv.oldest + 'Z').toLocaleDateString([], {day:'numeric', month:'short'}) : ''}${hv.done ? ' (everything Tradepedia keeps)' : ' (still fetching)'}${hv.queued ? `, ${hv.queued} waiting` : ''}` : ''}. It re-learns by itself about once a day.</div>
       <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn small" type="button" id="harvestBtn">Fetch older signals</button>

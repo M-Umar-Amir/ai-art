@@ -82,6 +82,13 @@ function serverToUtc(s) {
   const asUtc = Date.UTC(y, mo - 1, d, h, mi, se || 0);
   return asUtc - serverOffsetHours(asUtc - 2 * 3600000) * 3600000;
 }
+// The other way: a UTC moment written as Tradepedia writes its dates ("2026.12.05 09:49:00").
+function utcToServer(ms) {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms + serverOffsetHours(ms) * 3600000);
+  const p = (v) => String(v).padStart(2, '0');
+  return `${d.getUTCFullYear()}.${p(d.getUTCMonth() + 1)}.${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
 
 // BUY or SELL exactly as Tradepedia's app decides it: a stop above the entry is a sell.
 // (dir "UD"/"DU" is the trend change, not the side: a "Bull Trap" is UD and a sell.)
@@ -257,10 +264,26 @@ async function pageNotes({ from = '', untilId = 0, cutoffMs = 0, maxPages = 30 }
 }
 const isActivation = (n) => /^Activated\b/i.test(n.notelog_message || '');
 
+// Tradepedia's later notices about a signal ("Target 1 …", "Stop …", "Closed …", "Cancelled …"):
+// what happened and when. The learner records each signal's result from them. Before 6 Dec it only
+// re-read the 30 oldest unfinished signals every 15 minutes, so most of a busy day's results, and
+// most of all its stops, never reached the model or the rulebook.
+function eventOf(n) {
+  const m = String((n && n.notelog_message) || '').trim();
+  const t = /^Target\s*([123])\b/i.exec(m);
+  const kind = t ? `t${t[1]}` : /^Stop/i.test(m) ? 'stop' : /^(Closed|Early\s*exit|Exit)\b/i.test(m) ? 'closed'
+    : /^Cancel/i.test(m) ? 'cancelled' : null;
+  if (!kind || !n.notelog_uid) return null;
+  const at = Date.parse(String(n.notelog_on || '') + 'Z');            // notelog_on is UTC
+  return { uid: n.notelog_uid, kind, at: Number.isFinite(at) ? at : null, id: Number(n.notelog_id) || 0 };
+}
+const firstWord = (n) => String((n && n.notelog_message) || '').trim().split(/\s+/)[0] || '?';
+
 // Called by the 15-minute schedule and the page's "Check now" button.
-// engine.assess(item) decides; hooks.onDetail(detail) lets the learner record the signal.
+// engine.assess(item) decides; hooks.onDetail(detail) lets the learner record the signal, and
+// hooks.onEvents(events) its later results (target, stop, closed), from the same notices.
 // quiet: skip the summary write when nothing arrived (the between-runs check, to spare Redis).
-async function poll(engine, { target = 't1', onDetail, quiet = false } = {}) {
+async function poll(engine, { target = 't1', onDetail, onEvents, quiet = false } = {}) {
   const summary = { at: new Date().toISOString(), notes: 0, activated: 0, created: [], skipped: [], error: null };
   if (!configured()) { summary.error = 'Tradepedia login is not configured'; await db().set(POLL_KEY, summary); return summary; }
   try {
@@ -268,6 +291,10 @@ async function poll(engine, { target = 't1', onDetail, quiet = false } = {}) {
     const cutoff = Date.now() - 60 * 60000;
     const notes = await pageNotes({ untilId: highWater, cutoffMs: cutoff });
     summary.notes = notes.length;
+    // The first word of each new notice, so a kind of notice the desk does not read yet shows up here.
+    const kinds = {};
+    for (const n of notes) if (Number(n.notelog_id) > highWater) kinds[firstWord(n)] = (kinds[firstWord(n)] || 0) + 1;
+    if (Object.keys(kinds).length) summary.kinds = kinds;
     const fresh = notes.filter(isActivation).filter((n) => Date.parse(n.notelog_on + 'Z') >= cutoff);
     summary.activated = fresh.length;
     for (const n of fresh.reverse()) {                       // oldest first
@@ -289,6 +316,12 @@ async function poll(engine, { target = 't1', onDetail, quiet = false } = {}) {
         await db().del(SEEN(n.notelog_uid));                 // retry next time
         summary.skipped.push(`${n.notelog_title}: ${err.message}`.slice(0, 120));
       }
+    }
+    // Results of signals already recorded: reading one again is harmless, so a notice the bookmark
+    // did not pass yet may be handled twice.
+    const events = onEvents ? notes.filter((n) => Number(n.notelog_id) > highWater).map(eventOf).filter(Boolean) : [];
+    if (events.length) {
+      try { summary.results = await onEvents(events); } catch (e) { summary.results_error = String(e.message || e).slice(0, 120); }
     }
     // Only move the bookmark when every activation was handled, so failures are retried.
     if (notes.length && !summary.skipped.some((x) => !/same trade/.test(x))) {
@@ -424,5 +457,5 @@ async function currentPrice(symbol) {
 }
 
 module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile, activeProfiles,
-  pageNotes, isActivation, serverToUtc, serverOffsetHours, dirOf, priceAt, compactRaw, listSignals, searchSignals, mySignalsProfile, fullDetail, currentPrice,
+  pageNotes, isActivation, eventOf, serverToUtc, utcToServer, serverOffsetHours, dirOf, priceAt, compactRaw, listSignals, searchSignals, mySignalsProfile, fullDetail, currentPrice,
   POLL_KEY, PROFILE_KEY };

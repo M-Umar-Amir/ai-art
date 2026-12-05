@@ -398,7 +398,8 @@ async function quickPoll() {
   const closed = await manageThrottled();
   if (await db().get(K.kill)) return { closed: closed.length };
   const st = await settings.get();
-  const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d), quiet: true });
+  const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d),
+    onEvents: (ev) => learn.recordEvents(ev, { budgetMs: 20000 }), quiet: true });
   const out = { at: new Date().toISOString(), quick: true, source: 'tradepedia', closed: closed.length, created: tp.created,
     notes: tp.notes, error: tp.error, symbol: tp.created.length ? tp.created.join(', ') : null,
     note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' };
@@ -435,7 +436,7 @@ async function upkeep({ budgetMs = 90000 } = {}) {
   const started = Date.now();
   const out = {};
   try { out.shadows = await refreshShadows(); } catch (e) { out.shadows_error = e.message; }
-  try { out.open = await learn.refreshOpen({ limit: 30, budgetMs: 30000 }); } catch (e) { out.open_error = e.message; }
+  try { out.open = await learn.refreshOpen({ limit: 60, budgetMs: 30000 }); } catch (e) { out.open_error = e.message; }
   const left = budgetMs - (Date.now() - started);
   if (left > 20000) {
     try {
@@ -446,7 +447,9 @@ async function upkeep({ budgetMs = 90000 } = {}) {
   const st = await settings.get();
   try {
     const m = await learn.loadModel();
-    if (!m || Date.now() - Date.parse(m.trained_at) > 20 * 3600000 || m.target !== st.target) out.retrain = await learn.retrain(st.target);
+    // (no l2 in its metrics = trained before the calibrated model of 6 Dec: re-learn once)
+    const stale = !m || Date.now() - Date.parse(m.trained_at) > 20 * 3600000 || m.target !== st.target || !(m.metrics && m.metrics.l2);
+    if (stale) out.retrain = await learn.retrain(st.target, { minProb: st.minProb, minEV: st.minEV });
   } catch (e) { out.retrain_error = e.message; }
   // The rulebook takes its 0.01 steps from the signals that finished since it was last built.
   try {
@@ -482,7 +485,8 @@ async function hourly({ manual = false, now = new Date() } = {}) {
   }
   if (tradepedia.configured()) {                 // real signals replace the stand-in trend rule
     const st = await settings.get();
-    const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d) });
+    const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d),
+      onEvents: (ev) => learn.recordEvents(ev, { budgetMs: 40000 }) });
     Object.assign(summary, { source: 'tradepedia', created: tp.created, notes: tp.notes, error: tp.error,
       symbol: tp.created.length ? tp.created.join(', ') : null,
       note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' });

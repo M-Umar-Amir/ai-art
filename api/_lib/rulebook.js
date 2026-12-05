@@ -67,15 +67,18 @@ function summary(rs) {
 }
 
 // Replays every signal with a known activation in time order. Returns the rulebook as it stands now.
-function build(rows, { target = 't1', lr = LR, minEV = 0.15, now = Date.now(), recent = 100 } = {}) {
+// The weights learn Tradepedia's own results; the track record (ready or not, the chart) judges them
+// after XM's spread, as the account gets them: spreadOf(row) -> spread in price (learn.costs).
+function build(rows, { target = 't1', lr = LR, minEV = 0.15, now = Date.now(), recent = 100, spreadOf = null } = {}) {
   const ev = [];
   for (const row of rows) {
     const o = learn.outcome(row.raw);
     if (!o || !o.act) continue;
     const keys = rulesOf(row, o.act);
+    const risk = Math.abs(Number(row.raw.en) - Number(row.raw.s2)), sp = spreadOf ? spreadOf(row) || 0 : 0;
     ev.push({ t: o.act, kind: 0, u: row.u, keys });
     const r = o.r[target];
-    if (r != null) ev.push({ t: Math.max(o.act, o.at[target] || o.act), kind: 1, u: row.u, keys, r });
+    if (r != null) ev.push({ t: Math.max(o.act, o.at[target] || o.act), kind: 1, u: row.u, keys, r, risk, sp });
   }
   ev.sort((x, y) => x.t - y.t || x.kind - y.kind);
 
@@ -96,19 +99,24 @@ function build(rows, { target = 't1', lr = LR, minEV = 0.15, now = Date.now(), r
     b += lr * err;
     for (const k of e.keys) { w.set(k, (w.get(k) || 0) + lr * err); n.set(k, (n.get(k) || 0) + 1); }
     steps++;
-    if (atActivation.has(e.u)) { track.push({ t: e.t, p: atActivation.get(e.u), r: e.r }); atActivation.delete(e.u); }
+    if (atActivation.has(e.u)) {
+      const p = atActivation.get(e.u);
+      track.push({ t: e.t, p, r: e.r, pn: learn.netR(p, e.risk, e.sp), rn: learn.netR(e.r, e.risk, e.sp) });
+      atActivation.delete(e.u);
+    }
     if (steps % every === 0 || steps === total) snaps.push({ t: e.t, w: new Map(w), b });
   }
   if (!day) day = { w: new Map(w), b, steps };
 
   // Honest record: the guess was made when the signal activated, the result came later.
+  // After the spread: a guess counts as "liked" when it clears minEV after the spread, as autopilot judges it.
   const last = track.slice(-recent);
-  const all = summary(last.map((x) => x.r));
-  const pickedRs = last.filter((x) => x.p >= minEV).map((x) => x.r);
+  const all = summary(last.map((x) => x.rn));
+  const pickedRs = last.filter((x) => x.pn >= minEV).map((x) => x.rn);
   const picked = summary(pickedRs);
   const ready = picked.n >= 15 && picked.avg > all.avg && picked.avg > 0;
   const why = ready ? null : picked.n < 15 ? `needs 15 signals it rated ${minEV}R or better among its last ${last.length} guesses (has ${picked.n})`
-    : `the signals it rated well made ${picked.avg}R each vs ${all.avg}R for all`;
+    : `the signals it rated well made ${picked.avg}R each vs ${all.avg}R for all, after the spread`;
 
   const rules = [...w.entries()].map(([k, v]) => ({ k, label: label(k), w: round(v), n: n.get(k) || 0, d24: round(v - (day.w.get(k) || 0)) }));
   const shown = rules.filter((x) => x.n >= MIN_SHOWN);
@@ -121,7 +129,7 @@ function build(rows, { target = 't1', lr = LR, minEV = 0.15, now = Date.now(), r
   let ca = 0, cp = 0;
   const stride = Math.max(1, Math.ceil(track.length / 80));
   track.forEach((x, i) => {
-    ca += x.r; if (x.p >= minEV) cp += x.r;
+    ca += x.rn; if (x.pn >= minEV) cp += x.rn;
     if (i % stride === 0 || i === track.length - 1) curve.push({ t: x.t, all: round(ca, 2), picked: round(cp, 2) });
   });
 
@@ -129,7 +137,7 @@ function build(rows, { target = 't1', lr = LR, minEV = 0.15, now = Date.now(), r
     built_at: new Date(now).toISOString(), lr, target, minEV, steps, steps24: steps - day.steps,
     bias: round(b), bias24: round(b - day.b), rules_total: rules.length, shown_total: shown.length,
     boosts, penalties, snaps_t: snaps.map((s) => s.t),
-    track: { recent: last.length, all, picked, ready, why, total: track.length },
+    track: { recent: last.length, all, picked, ready, why, total: track.length, after_spread: !!spreadOf },
     curve,
     weights: Object.fromEntries(rules.filter((x) => Math.abs(x.w) >= 0.001).map((x) => [x.k, x.w])),
     all_rules: shown.sort((p, q) => q.w - p.w).map(({ k, label: l, w: v, n: c, d24 }) => ({ k, label: l, w: v, n: c, d24 })),
@@ -159,7 +167,8 @@ async function save(book) {
   return book;
 }
 async function rebuild({ target = 't1', minEV = 0.15, rows } = {}) {
-  return save(build(rows || (await learn.allRows()), { target, minEV }));
+  const list = rows || (await learn.allRows());
+  return save(build(list, { target, minEV, spreadOf: await learn.costs(list) }));
 }
 // What the page needs on every poll (the full rulebook comes with the insights).
 const brief = (b) => (b ? { built_at: b.built_at, lr: b.lr, steps: b.steps, steps24: b.steps24, target: b.target,

@@ -3,7 +3,7 @@
 // approvals fill on the internal $1,000 paper account. The 15-minute job lives
 // in api/trade-poll.mjs.
 //   TRADE_APPROVER_KEY  phone/browser: state, decide, signal, close, scan, kill, chart,
-//                       insights, settings, retrain, harvest, profile
+//                       insights, settings, retrain, harvest, relabel, profile
 //   TRADE_AGENT_TOKEN   MT5 Expert Advisor: ea-sync, ea-report  (older PC agent: sync, report)
 const crypto = require('crypto');
 const { metric, waitUntil } = require('@vercel/functions');
@@ -218,7 +218,7 @@ async function insights(res, q) {
   const pr = closed.filter((c) => c.r != null);
   // Hindsight may hold as many trades at once as the combined-risk limit allows at the chosen risk.
   const maxOpen = Math.max(1, Math.min(20, Math.floor(st.maxOpenRisk / st.riskPct)));
-  const book = await rulebook.save(rulebook.build(rows, { target: st.target, minEV: st.minEV }));
+  const book = await rulebook.save(rulebook.build(rows, { target: st.target, minEV: st.minEV, spreadOf: await learn.costs(rows) }));
   const { weights, ...bookOut } = book;
   const out = {
     at: new Date().toISOString(), rows: rows.length, finished: finished.length,
@@ -246,7 +246,7 @@ async function retrain(res) {
   const lock = await db().set('ml:trainlock', 1, { nx: true, ex: 60 });
   if (!lock) return res.status(429).json({ error: 'training ran less than a minute ago' });
   const st = await settings.get();
-  const model = await learn.retrain(st.target);
+  const model = await learn.retrain(st.target, { minProb: st.minProb, minEV: st.minEV });
   const book = await rulebook.rebuild({ target: st.target, minEV: st.minEV });
   res.status(200).json({ ok: true, model, rulebook: rulebook.brief(book) });
 }
@@ -292,6 +292,17 @@ async function harvestNow(res, b) {
     if (b.restart) await db().del(K.mlHarvest);
     res.status(200).json({ ok: true, harvest: await learn.harvest({ budgetMs: budget, maxDays: Number(b.max_days) || 120 }) });
   } finally { await db().del('ml:harvestlock'); }
+}
+
+// Catch up on results: read every signal the learner still thinks is running, once (budgeted; call
+// again until open_left is 0). Normally the poll records results from Tradepedia's notices.
+async function relabelNow(res, b) {
+  const lock = await db().set('ml:relabellock', 1, { nx: true, ex: 280 });
+  if (!lock) return res.status(429).json({ error: 'a results catch-up is already running' });
+  try {
+    const budget = Math.min(250000, Math.max(20000, Number(b.budget_ms) || 230000));
+    res.status(200).json({ ok: true, relabel: await learn.relabel({ budgetMs: budget }) });
+  } finally { await db().del('ml:relabellock'); }
 }
 
 async function profileNow(res) {
@@ -425,6 +436,7 @@ module.exports = async (req, res) => {
         if (op === 'settings') return await saveSettings(res, b);
         if (op === 'retrain') return await retrain(res);
         if (op === 'harvest') return await harvestNow(res, b);
+        if (op === 'relabel') return await relabelNow(res, b);
         if (op === 'profile') return await profileNow(res);
       }
     } else if (req.method === 'POST') {
