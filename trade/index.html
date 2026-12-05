@@ -49,9 +49,13 @@ a{color:var(--blue-text)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ---------- top bar ---------- */
-.bar{position:sticky;top:0;z-index:20;background:var(--bar);backdrop-filter:saturate(180%) blur(20px);
-  -webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--sep);padding-top:env(safe-area-inset-top)}
-.bar-in{max-width:1240px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+/* The blur sits on a layer behind the bar: blur on the bar itself would trap the phone tab bar
+   (position:fixed) inside the bar. */
+.bar{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--sep);padding-top:env(safe-area-inset-top)}
+.bar::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bar);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px)}
+.bar-in{max-width:1240px;margin:0 auto;padding:12px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:16px}
+.bar-in>.btn{justify-self:end}
+.brand{min-width:0}
 .bar h1{font-size:20px;line-height:1.2;margin:0;font-weight:700;letter-spacing:-.02em}
 .status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text-2);margin-top:2px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--text-2);flex:none}
@@ -60,12 +64,26 @@ a{color:var(--blue-text)}
 
 /* ---------- layout ---------- */
 .layout{max-width:1240px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom));display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:1100px){
-  .layout{grid-template-columns:minmax(0,1fr) 400px;align-items:start;padding:32px 24px 64px}
-  .side{position:sticky;top:88px;max-height:calc(100vh - 104px);overflow:auto;padding-bottom:8px;scrollbar-width:thin}
-  .tab-insights-btn{display:none}
-}
-@media (max-width:1099px){ body:not(.show-insights) .side{display:none} body.show-insights .tabpanel{display:none} }
+@media (min-width:1100px){ .layout{padding:32px 24px 64px} }
+/* Trades: what needs you and what is open on the left, closed trades on the right */
+.trades-grid{display:grid;grid-template-columns:minmax(0,1fr);column-gap:24px;align-items:start}
+@media (min-width:1000px){ .trades-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
+.trades-grid .col>h2.group:first-child{margin-top:32px}
+.group-sub{font-size:13px;color:var(--text-2);margin:-4px 0 8px 4px}
+.more-btn{display:block;margin:8px auto 0}
+.wait-note{margin:0 0 16px;background:var(--amber-soft);color:var(--text)}
+.wait-note a{font-weight:600}
+/* Rulebook & model: two columns on wide screens */
+.ins-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+@media (min-width:1000px){ .ins-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
+.ins-col{display:grid;gap:16px;align-content:start;min-width:0}
+.ins-col>.card{margin:0}
+/* Settings: two columns on wide screens */
+.set-cols{display:grid;grid-template-columns:minmax(0,1fr);column-gap:24px;align-items:start}
+@media (min-width:1000px){ .set-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
+/* Signals: Tradepedia's own page, edge to edge under the bar (its height is set from the window) */
+body.on-signals .layout{max-width:none;padding:0}
+#sigFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:#111417}
 
 /* ---------- surfaces ---------- */
 .card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:24px}
@@ -96,11 +114,25 @@ h2.group:first-child{margin-top:8px}
 .stat .v{display:block;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:520px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}.big{font-size:34px}}
 
-/* ---------- segmented control ---------- */
-.seg{display:flex;background:var(--fill);border-radius:12px;padding:3px;gap:2px;margin-top:24px}
-.seg button{flex:1;min-height:40px;border:0;background:transparent;border-radius:9px;font-size:14px;font-weight:600;color:var(--text-2);padding:0 8px}
-.seg button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.seg .badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px}
+/* ---------- tabs: a segmented control in the bar; a tab bar along the bottom on phones ---------- */
+.tabs{display:flex;background:var(--fill);border-radius:12px;padding:3px;gap:2px}
+.tabs button{position:relative;display:flex;align-items:center;gap:6px;min-height:36px;border:0;background:transparent;border-radius:9px;font-size:14px;font-weight:600;color:var(--text-2);padding:0 14px;white-space:nowrap}
+.tabs button:hover{color:var(--text)}
+.tabs button svg{display:none;width:24px;height:24px}
+.tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tabs .short{display:none}
+@media (max-width:1099px){ .tabs .long{display:none} .tabs .short{display:inline} }
+.tabs .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;text-align:center}
+@media (max-width:767px){
+  .bar-in{display:flex;justify-content:space-between}
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;border-radius:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:0;
+    background:var(--bar);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--sep)}
+  .tabs button{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:4px 2px;font-size:11px;border-radius:10px}
+  .tabs button svg{display:block}
+  .tabs button[aria-selected="true"]{background:transparent;box-shadow:none;color:var(--blue-text)}
+  .tabs .badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;line-height:18px;font-size:11px;padding:0 5px}
+  .layout{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+}
 
 /* ---------- buttons ---------- */
 .btn{min-height:44px;border-radius:980px;border:0;background:var(--fill);font-weight:600;padding:0 20px;font-size:16px;white-space:nowrap}
@@ -157,19 +189,16 @@ button.row:hover{background:var(--fill-2)}
 .chip.ok{background:var(--green-soft);color:var(--green)}
 .chip.bad{background:var(--red-soft);color:var(--red)}
 .chip.wait{background:var(--amber-soft);color:var(--amber)}
-.tpw{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--sep);color:var(--text-2);white-space:nowrap}
-.tpw.ok{color:var(--green);border-color:currentColor}
-.tpw.bad{color:var(--red);border-color:currentColor}
-.tpw.wait{color:var(--amber);border-color:currentColor}
-.tpst{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;justify-content:flex-end}
-.flabel{align-self:center;font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap;padding-right:2px}
-.filters button .n{font-weight:500;opacity:.7;margin-left:4px}
-.filters{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:none}
+.chip.live{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue-text)}
+.tpst{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center}
+.filters button .n{font-weight:500;opacity:.7;margin-left:6px}
+/* phones: one scrolling row that fades at the edge; wider screens: the pills wrap, nothing is cut off */
+.filters{display:flex;gap:8px;overflow-x:auto;padding:4px 24px 8px 2px;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+@media (min-width:768px){ .filters{flex-wrap:wrap;overflow:visible;padding-right:2px;-webkit-mask-image:none;mask-image:none} }
 .filters button{min-height:36px;border-radius:999px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 14px;font-size:14px;font-weight:600;color:var(--text-2);white-space:nowrap}
 .filters button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
 
 /* ---------- insights ---------- */
-.side .card{padding:20px}
 .ins-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .rule{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0;border-top:1px solid var(--sep)}
 .rule:first-of-type{border-top:0}
@@ -301,17 +330,22 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 <div id="app" hidden>
   <header class="bar">
     <div class="bar-in">
-      <div>
+      <div class="brand">
         <h1>Trade Desk</h1>
         <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
       </div>
-      <div style="display:flex;gap:8px"><a class="btn small" href="/trade/signals" id="sigLink">Signals</a>
-        <button class="btn small" id="scanBtn" type="button">Check now</button></div>
+      <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
+        <button role="tab" type="button" aria-selected="true" aria-controls="p-trades" tabindex="0" data-tab="trades" id="t-trades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span class="tl">Trades</span><span class="badge" id="pendingBadge" hidden></span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-rulebook" tabindex="-1" data-tab="rulebook" id="t-rulebook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2.5z"/><path d="M8 7h8M8 11h6"/></svg><span class="tl"><span class="long">Rulebook &amp; model</span><span class="short">Rulebook</span></span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
+      </nav>
+      <button class="btn small" id="scanBtn" type="button">Check now</button>
     </div>
   </header>
 
   <main class="layout">
-    <div class="main-col">
+    <section class="tabpanel" id="p-trades" role="tabpanel" aria-labelledby="t-trades">
       <section class="card hero" aria-label="Paper account">
         <div class="hero-top">
           <div>
@@ -341,114 +375,111 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         </div>
       </div>
 
-      <nav class="seg" role="tablist" aria-label="Sections">
-        <button role="tab" aria-selected="true" data-tab="desk" id="t-desk">Desk<span class="badge" id="pendingBadge" hidden></span></button>
-        <button role="tab" aria-selected="false" data-tab="history" id="t-history">History</button>
-        <button role="tab" aria-selected="false" data-tab="insights" class="tab-insights-btn" id="t-insights">Insights</button>
-        <button role="tab" aria-selected="false" data-tab="settings" id="t-settings">Settings</button>
-      </nav>
-
-      <section class="tabpanel" id="p-desk" role="tabpanel" aria-labelledby="t-desk">
-        <h2 class="group">Needs your decision <span class="num" id="pendingCount"></span></h2>
-        <div id="pending"></div>
-        <h2 class="group">Open positions <span class="num" id="openPL"></span></h2>
-        <div id="positions"></div>
-        <details class="box" id="newBox">
-          <summary>Enter a signal yourself</summary>
-          <form class="signal" id="signalForm" novalidate>
-            <label>Market <span class="hint">as Tradepedia writes it, e.g. GOLD or SOLUSD</span>
-              <input type="text" name="symbol" autocapitalize="characters" autocomplete="off" spellcheck="false" required maxlength="20"></label>
-            <div class="mini-seg" role="radiogroup" aria-label="Direction" id="dirSeg">
-              <button type="button" aria-pressed="true" data-dir="BUY">Buy</button><button type="button" aria-pressed="false" data-dir="SELL">Sell</button>
-            </div>
-            <label>Entry <span class="hint">leave empty for the market price</span><input name="entry" inputmode="decimal" autocomplete="off"></label>
-            <div class="two">
-              <label>Stop-loss<input name="sl" inputmode="decimal" autocomplete="off" required></label>
-              <label>Take-profit<input name="tp" inputmode="decimal" autocomplete="off"></label>
-            </div>
-            <p class="msg" id="signalMsg" role="status"></p>
-            <button class="btn primary" type="submit">Check it against my limits</button>
-          </form>
-        </details>
-      </section>
-
-      <section class="tabpanel" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>
-        <h2 class="group">Closed trades <span class="num" id="closedSum"></span></h2>
-        <div id="closed"></div>
-        <h2 class="group">Every signal</h2>
-        <div class="filters" role="group" aria-label="Filter by Tradepedia status" id="tpFilters"></div>
-        <div class="filters" role="group" aria-label="Filter by what the desk did" id="filters">
-          <span class="flabel">Desk</span>
-          <button type="button" aria-pressed="true" data-f="all">All</button>
-          <button type="button" aria-pressed="false" data-f="executed">Taken</button>
-          <button type="button" aria-pressed="false" data-f="skipped">Skipped</button>
-          <button type="button" aria-pressed="false" data-f="denied">Denied</button>
-          <button type="button" aria-pressed="false" data-f="expired">Missed</button>
-          <button type="button" aria-pressed="false" data-f="blocked">Blocked</button>
+      <div class="trades-grid">
+        <div class="col">
+          <h2 class="group">Needs your OK <span class="num" id="pendingCount"></span></h2>
+          <div id="pending"></div>
+          <h2 class="group">Open positions <span class="num" id="openPL"></span></h2>
+          <div id="positions"></div>
         </div>
-        <div id="recent"></div>
-      </section>
-
-      <section class="tabpanel" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
-        <h2 class="group">Autopilot</h2>
-        <div class="set-group">
-          <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only once its helper (next setting) has proven it can pick winners.</div></div>
-            <input type="checkbox" class="switch" role="switch" id="sAuto" aria-describedby="autoNote"></div>
-          <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Model</b>: a calculator that learned from past signals which kinds tend to win. <b>Rulebook</b>: a simple points list, shown under Insights. Either one is used only after it has proven itself.</div></div>
-            <div class="mini-seg" id="sAutoBy"><button type="button" data-v="model">Model</button><button type="button" data-v="rulebook">Rulebook</button></div></div>
-          <div class="set-row"><div><div class="t"><label for="sProb">Lowest chance to win</label></div><div class="d">Skip a signal if the model gives it less than this chance of reaching the take-profit before the stop-loss.</div></div>
-            <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sProb" min="40" max="90" step="1"><span class="range-val" id="sProbV"></span></div></div>
-          <div class="set-row"><div><div class="t"><label for="sEV">Lowest expected profit</label></div><div class="d" id="evNote">Skip a signal unless trades like it make at least this much on average, after wins and losses.</div></div>
-            <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sEV" min="-20" max="100" step="5"><span class="range-val" id="sEVV"></span></div></div>
+        <div class="col">
+          <h2 class="group">Closed trades <span class="num" id="closedSum"></span></h2>
+          <div id="closed"></div>
         </div>
-        <h2 class="group">Every trade</h2>
-        <div class="set-group">
-          <div class="set-row"><div><div class="t">Risk per trade</div><div class="d" id="riskNote">The most one trade can lose if its stop-loss is hit, as a share of the balance.</div></div>
-            <div class="mini-seg" id="sRisk"><button type="button" data-v="1">1%</button><button type="button" data-v="1.5">1.5%</button><button type="button" data-v="2">2%</button></div></div>
-          <div class="set-row"><div><div class="t">Most at risk at once</div><div class="d" id="maxRiskNote">The most you could lose if every open trade hit its stop-loss together.</div></div>
-            <div class="mini-seg" id="sMaxRisk"><button type="button" data-v="5">5%</button><button type="button" data-v="10">10%</button><button type="button" data-v="20">20%</button></div></div>
-          <div class="set-row"><div><div class="t">Where to take profit</div><div class="d">Tradepedia gives three targets. The 1st is closest and reached most often; the 3rd is furthest and pays the most, but is reached less often.</div></div>
-            <div class="mini-seg" id="sTarget"><button type="button" data-v="t1">1st</button><button type="button" data-v="t2">2nd</button><button type="button" data-v="t3">3rd</button></div></div>
-          <div class="set-row"><div><div class="t"><label for="sGoal">Goal</label></div><div class="d">The balance you're aiming for, and by when.</div></div>
-            <div style="display:flex;gap:8px"><input id="sGoal" inputmode="decimal" style="width:96px;min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 10px;font-family:var(--mono)">
-              <input id="sGoalBy" type="date" style="min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 8px"></div></div>
+      </div>
+
+      <h2 class="group" id="everyTitle">Every signal <span class="num" id="recentCount"></span></h2>
+      <p class="group-sub">Tradepedia's status for each signal the desk saw, and what the desk did with it.</p>
+      <div class="filters" role="group" aria-label="Filter by Tradepedia status" id="tpFilters"></div>
+      <div id="recent"></div>
+
+      <details class="box" id="newBox">
+        <summary>Enter a signal yourself</summary>
+        <form class="signal" id="signalForm" novalidate>
+          <label>Market <span class="hint">as Tradepedia writes it, e.g. GOLD or SOLUSD</span>
+            <input type="text" name="symbol" autocapitalize="characters" autocomplete="off" spellcheck="false" required maxlength="20"></label>
+          <div class="mini-seg" role="radiogroup" aria-label="Direction" id="dirSeg">
+            <button type="button" aria-pressed="true" data-dir="BUY">Buy</button><button type="button" aria-pressed="false" data-dir="SELL">Sell</button>
+          </div>
+          <label>Entry <span class="hint">leave empty for the market price</span><input name="entry" inputmode="decimal" autocomplete="off"></label>
+          <div class="two">
+            <label>Stop-loss<input name="sl" inputmode="decimal" autocomplete="off" required></label>
+            <label>Take-profit<input name="tp" inputmode="decimal" autocomplete="off"></label>
+          </div>
+          <p class="msg" id="signalMsg" role="status"></p>
+          <button class="btn primary" type="submit">Check it against my limits</button>
+        </form>
+      </details>
+      <footer>Practice account (no real money) on live XM prices from Tradepedia. Before any trade opens, the desk checks it again against your limits: 1–2% at risk per trade, and the most at risk at once. There is no daily loss limit, because this is a test account.</footer>
+    </section>
+
+    <section class="tabpanel" id="p-rulebook" role="tabpanel" aria-labelledby="t-rulebook" hidden>
+      <div id="insights" class="ins-grid"><div class="card"><p class="muted" style="margin:0">Loading the rulebook and model…</p></div></div>
+    </section>
+
+    <section class="tabpanel" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
+      <div class="set-cols">
+        <div class="set-col">
+          <h2 class="group">Autopilot</h2>
+          <div class="set-group">
+            <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only once its helper (next setting) has proven it can pick winners.</div></div>
+              <input type="checkbox" class="switch" role="switch" id="sAuto" aria-describedby="autoNote"></div>
+            <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Model</b>: a calculator that learned from past signals which kinds tend to win. <b>Rulebook</b>: a simple points list, shown in the Rulebook &amp; model tab. Either one is used only after it has proven itself.</div></div>
+              <div class="mini-seg" id="sAutoBy"><button type="button" data-v="model">Model</button><button type="button" data-v="rulebook">Rulebook</button></div></div>
+            <div class="set-row"><div><div class="t"><label for="sProb">Lowest chance to win</label></div><div class="d">Skip a signal if the model gives it less than this chance of reaching the take-profit before the stop-loss.</div></div>
+              <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sProb" min="40" max="90" step="1"><span class="range-val" id="sProbV"></span></div></div>
+            <div class="set-row"><div><div class="t"><label for="sEV">Lowest expected profit</label></div><div class="d" id="evNote">Skip a signal unless trades like it make at least this much on average, after wins and losses.</div></div>
+              <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sEV" min="-20" max="100" step="5"><span class="range-val" id="sEVV"></span></div></div>
+          </div>
+          <h2 class="group">Every trade</h2>
+          <div class="set-group">
+            <div class="set-row"><div><div class="t">Risk per trade</div><div class="d" id="riskNote">The most one trade can lose if its stop-loss is hit, as a share of the balance.</div></div>
+              <div class="mini-seg" id="sRisk"><button type="button" data-v="1">1%</button><button type="button" data-v="1.5">1.5%</button><button type="button" data-v="2">2%</button></div></div>
+            <div class="set-row"><div><div class="t">Most at risk at once</div><div class="d" id="maxRiskNote">The most you could lose if every open trade hit its stop-loss together.</div></div>
+              <div class="mini-seg" id="sMaxRisk"><button type="button" data-v="5">5%</button><button type="button" data-v="10">10%</button><button type="button" data-v="20">20%</button></div></div>
+            <div class="set-row"><div><div class="t">Where to take profit</div><div class="d">Tradepedia gives three targets. The 1st is closest and reached most often; the 3rd is furthest and pays the most, but is reached less often.</div></div>
+              <div class="mini-seg" id="sTarget"><button type="button" data-v="t1">1st</button><button type="button" data-v="t2">2nd</button><button type="button" data-v="t3">3rd</button></div></div>
+            <div class="set-row"><div><div class="t"><label for="sGoal">Goal</label></div><div class="d">The balance you're aiming for, and by when.</div></div>
+              <div style="display:flex;gap:8px"><input id="sGoal" inputmode="decimal" style="width:96px;min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 10px;font-family:var(--mono)">
+                <input id="sGoalBy" type="date" style="min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 8px"></div></div>
+          </div>
+          <p class="set-note" id="setMsg" role="status"></p>
         </div>
-        <p class="set-note" id="setMsg" role="status"></p>
+        <div class="set-col">
+          <h2 class="group">MetaTrader 5 <span class="pill" id="eaPill">Not connected</span></h2>
+          <div class="set-group">
+            <div class="set-row"><div><div class="t">Copy trades to MT5</div><div class="d">Every trade the desk opens is also placed on your MT5 demo account, by the TradeDesk add-on running inside MT5 (MT5 calls these "Expert Advisors").</div></div>
+              <input type="checkbox" class="switch" role="switch" id="sMt5"></div>
+            <div class="set-row" id="eaRow" hidden><div><div class="t" id="eaAcct"></div><div class="d" id="eaDetail"></div></div></div>
+            <details class="more" style="padding:0 16px 8px"><summary>How to connect (10 minutes)</summary>
+              <ol class="steps">
+                <li>Open a free XM <b>demo</b> account and install MetaTrader 5 (Windows now, Mac later — the account works on both).</li>
+                <li>Download <a href="/trade/TradeDesk.mq5" download>TradeDesk.mq5</a>. In MT5: <b>File → Open Data Folder → MQL5 → Experts</b>, paste the file, then in MetaEditor press <b>Compile</b>.</li>
+                <li><b>Tools → Options → Expert Advisors</b>: tick <i>Allow algorithmic trading</i> and <i>Allow WebRequest for listed URL</i>, add <code>https://www.epical.art</code>.</li>
+                <li>Drag <b>TradeDesk</b> onto <b>one</b> chart only, paste the agent token in its inputs, and press <b>Algo Trading</b> in the toolbar. This page shows "Connected" within a minute. (Version 1.1 keeps extra copies on other charts idle, but one chart is cleaner. Don't save it into a chart template.)</li>
+                <li>To run with the computer off: right-click the account in <b>Navigator → Register a Virtual Server</b> (MetaQuotes VPS, about $15/month), then <b>Migrate</b>. The EA and its allowed URL move with it.</li>
+              </ol>
+            </details>
+          </div>
 
-        <h2 class="group">MetaTrader 5 <span class="pill" id="eaPill">Not connected</span></h2>
-        <div class="set-group">
-          <div class="set-row"><div><div class="t">Copy trades to MT5</div><div class="d">Every trade the desk opens is also placed on your MT5 demo account, by the TradeDesk add-on running inside MT5 (MT5 calls these "Expert Advisors").</div></div>
-            <input type="checkbox" class="switch" role="switch" id="sMt5"></div>
-          <div class="set-row" id="eaRow" hidden><div><div class="t" id="eaAcct"></div><div class="d" id="eaDetail"></div></div></div>
-          <details class="more" style="padding:0 16px 8px"><summary>How to connect (10 minutes)</summary>
-            <ol class="steps">
-              <li>Open a free XM <b>demo</b> account and install MetaTrader 5 (Windows now, Mac later — the account works on both).</li>
-              <li>Download <a href="/trade/TradeDesk.mq5" download>TradeDesk.mq5</a>. In MT5: <b>File → Open Data Folder → MQL5 → Experts</b>, paste the file, then in MetaEditor press <b>Compile</b>.</li>
-              <li><b>Tools → Options → Expert Advisors</b>: tick <i>Allow algorithmic trading</i> and <i>Allow WebRequest for listed URL</i>, add <code>https://www.epical.art</code>.</li>
-              <li>Drag <b>TradeDesk</b> onto <b>one</b> chart only, paste the agent token in its inputs, and press <b>Algo Trading</b> in the toolbar. This page shows "Connected" within a minute. (Version 1.1 keeps extra copies on other charts idle, but one chart is cleaner. Don't save it into a chart template.)</li>
-              <li>To run with the computer off: right-click the account in <b>Navigator → Register a Virtual Server</b> (MetaQuotes VPS, about $15/month), then <b>Migrate</b>. The EA and its allowed URL move with it.</li>
-            </ol>
-          </details>
+          <h2 class="group">Tradepedia signal profile</h2>
+          <div class="set-group">
+            <div class="set-row"><div><div class="t" id="profTitle">–</div><div class="d" id="profNote">Which markets and signal types Tradepedia sends you. Change it in Tradepedia; the desk follows within 15 minutes.</div></div>
+              <button class="btn small" type="button" id="profBtn">Refresh</button></div>
+            <div class="chips" id="profChips"></div>
+          </div>
+
+          <h2 class="group">Safety</h2>
+          <div class="set-group"><div class="set-row"><div><div class="t">Stop all trading</div><div class="d">No new fills until you resume. Open stops and targets still apply.</div></div>
+            <button class="btn danger small" id="killBtn" type="button">Stop</button></div></div>
         </div>
+      </div>
+    </section>
 
-        <h2 class="group">Tradepedia signal profile</h2>
-        <div class="set-group">
-          <div class="set-row"><div><div class="t" id="profTitle">–</div><div class="d" id="profNote">Which markets and signal types Tradepedia sends you. Change it in Tradepedia; the desk follows within 15 minutes.</div></div>
-            <button class="btn small" type="button" id="profBtn">Refresh</button></div>
-          <div class="chips" id="profChips"></div>
-        </div>
-
-        <h2 class="group">Safety</h2>
-        <div class="set-group"><div class="set-row"><div><div class="t">Stop all trading</div><div class="d">No new fills until you resume. Open stops and targets still apply.</div></div>
-          <button class="btn danger small" id="killBtn" type="button">Stop</button></div></div>
-      </section>
-    </div>
-
-    <aside class="side" id="insights" aria-label="Insights">
-      <div class="card"><p class="muted" style="margin:0">Loading insights…</p></div>
-    </aside>
+    <section class="tabpanel" id="p-signals" role="tabpanel" aria-labelledby="t-signals" hidden>
+      <iframe id="sigFrame" title="Tradepedia signals"></iframe>
+    </section>
   </main>
-  <footer>Practice account (no real money) on live XM prices from Tradepedia. Before any trade opens, the desk checks it again against your limits: 1–2% at risk per trade, and the most at risk at once. There is no daily loss limit, because this is a test account.</footer>
 </div>
 
 <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
@@ -494,10 +525,16 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (!m) return 'it has not learned yet';
     const n = String(m.why || '').match(/needs at least (\d+) finished signals \(has (\d+)\)/);
     if (n) return `it needs ${n[1]} finished signals to learn from and has ${n[2]}`;
+    // Name the checks it failed, on recent signals it never saw while learning.
     const k = m.metrics;
-    if (k && k.picked_avg_r != null) return `on recent signals it never saw, its picks made ${rUsd(k.picked_avg_r)} a trade against ${rUsd(k.all_avg_r)} for all of them, which isn't convincing yet`;
-    if (k) return 'on recent signals it never saw, it found too few it would take';
-    return plain(m.why || 'still learning');
+    if (!k) return plain(m.why || 'still learning');
+    const fails = [];
+    if (k.test < 40) fails.push(`it was tested on only ${k.test} recent signals (needs 40)`);
+    if (k.auc == null || k.auc < 0.55) fails.push("it can't yet tell winners from losers well enough");
+    if (k.logloss != null && k.logloss_base != null && k.logloss >= k.logloss_base) fails.push(`its win chances were further off than simply assuming the usual ${Math.round(k.base_rate * 100)}% win rate`);
+    if (k.picked_n < 10) fails.push(`it would have taken only ${k.picked_n} of the test signals (needs 10)`);
+    else if (k.picked_avg_r == null || k.picked_avg_r <= k.all_avg_r) fails.push(`its picks made ${rUsd(k.picked_avg_r)} a trade, no better than ${rUsd(k.all_avg_r)} for all signals`);
+    return fails.length ? fails.join('; ') : 'still learning';
   }
   function rulebookWhy(b) {
     if (!b) return 'it has not been built yet';
@@ -522,7 +559,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   let key = localStorage.getItem('tradeKey');
   window.addEventListener('hashchange', () => { if (keyFromHash()) { key = localStorage.getItem('tradeKey'); start(); } });
 
-  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'desk', filter = 'all', tpFilter = 'all';
+  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'trades', tpFilter = 'all', recentN = 30, allClosed = false;
   const armed = {};
 
   async function call(op, payload, query = '') {
@@ -543,8 +580,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
   $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
   function start() { $('login').hidden = true; $('app').hidden = false; refresh(); loadInsights();
-    const want = new URLSearchParams(location.search).get('tab'), btn = want && $('t-' + want);
-    if (btn && getComputedStyle(btn).display !== 'none') btn.click(); else if (want === 'insights') $('insights').scrollIntoView(); }
+    setTab(new URLSearchParams(location.search).get('tab') || 'trades', { quiet: true }); }
 
   async function refresh() {
     clearTimeout(timer);
@@ -560,15 +596,38 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
   setInterval(() => key && !document.hidden && loadInsights(), 10 * 60000);
 
-  // ---- tabs ----
-  document.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
-  function setTab(t) {
-    tab = t;
-    document.querySelectorAll('.seg [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-    for (const p of ['desk', 'history', 'settings']) $('p-' + p).hidden = p !== t;
-    document.body.classList.toggle('show-insights', t === 'insights');
-    if (t === 'insights' && !INS) loadInsights();
+  // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
+  const TABS = ['trades', 'rulebook', 'settings', 'signals'];
+  const tabName = (t) => ({ desk: 'trades', history: 'trades', insights: 'rulebook' }[t] || (TABS.includes(t) ? t : 'trades'));
+  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
+  $('tabs').addEventListener('keydown', (e) => {
+    const k = { ArrowRight: 1, ArrowLeft: -1, Home: -9, End: 9 }[e.key]; if (!k) return;
+    e.preventDefault();
+    const i = TABS.indexOf(tab), n = Math.abs(k) === 9 ? (k > 0 ? TABS.length - 1 : 0) : (i + k + TABS.length) % TABS.length;
+    setTab(TABS[n]); $('t-' + TABS[n]).focus();
+  });
+  function setTab(t, { quiet } = {}) {
+    t = tabName(t); const changed = t !== tab; tab = t;
+    for (const x of TABS) {
+      const b = $('t-' + x); b.setAttribute('aria-selected', String(x === t)); b.tabIndex = x === t ? 0 : -1;
+      $('p-' + x).hidden = x !== t;
+    }
+    document.body.classList.toggle('on-signals', t === 'signals');
+    if (t === 'rulebook' && !INS) loadInsights();
+    if (t === 'signals') { const fr = $('sigFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/signals?embed=1'; sizeFrame(); }
+    history.replaceState(null, '', t === 'trades' ? location.pathname : `${location.pathname}?tab=${t}`);
+    if (changed && !quiet) window.scrollTo(0, 0);
   }
+  // The Signals page fills the window under the bar (and above the tab bar on phones).
+  function sizeFrame() {
+    if (tab !== 'signals') return;
+    const nav = $('tabs'), fixed = getComputedStyle(nav).position === 'fixed';
+    $('sigFrame').style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
+  }
+  window.addEventListener('resize', sizeFrame);
+  // Desk links inside the Signals page switch tabs here instead of loading the desk inside the frame.
+  window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.deskTab) setTab(e.data.deskTab); });
+  document.addEventListener('click', (e) => { const l = e.target.closest('[data-tab-link]'); if (l) { e.preventDefault(); setTab(l.dataset.tabLink); } });
 
   // ---- render: header + hero ----
   function render() {
@@ -576,7 +635,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('dot').className = 'dot ' + (s.kill ? 'off' : 'on');
     const sc = s.lastscan;
     const last = sc ? ` · checked ${ago(sc.at)}` : '';
-    $('statusText').textContent = (s.kill ? 'Stopped' : st.autopilot ? 'Autopilot on' : 'Running') + ' · cloud' + last;
+    $('statusText').textContent = (s.kill ? 'Stopped' : st.autopilot ? 'Autopilot on' : 'Running') + last;
     $('modePill').textContent = st.mt5 ? 'Paper + MT5' : 'Paper';
     $('modePill').className = 'pill' + (st.mt5 ? ' blue' : '');
     $('balance').textContent = usd(a.balance);
@@ -599,13 +658,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     document.title = pending.length ? `(${pending.length}) Trade Desk` : 'Trade Desk';
     if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);
     seen = new Set(pending.map((i) => i.id));
-    $('pending').innerHTML = pending.length ? pending.map(cardHTML).join('')
-      : `<p class="empty">${st.autopilot ? 'Autopilot is deciding. Signals it takes or skips are in History.' : 'Nothing needs your OK. New Tradepedia signals appear here when they activate.'}</p>`;
+    // Autopilot only decides once its helper has passed its check; until then signals wait here.
+    const helperName = st.autoBy === 'rulebook' ? 'rulebook' : 'model', helper = st.autoBy === 'rulebook' ? s.rulebook : s.model;
+    const waitNote = st.autopilot && !(helper && helper.ready)
+      ? `<div class="callout wait-note">Autopilot is on, but it only decides once its helper, the ${helperName}, has passed its test. It hasn't yet: ${esc(helperName === 'rulebook' ? rulebookWhy(helper) : modelWhy(helper))}. Until then, new signals wait here for your OK. <a href="?tab=rulebook" data-tab-link="rulebook">See the ${helperName}</a></div>` : '';
+    $('pending').innerHTML = waitNote + (pending.length ? pending.map(cardHTML).join('')
+      : `<p class="empty">${st.autopilot && !waitNote ? 'Autopilot decides as signals arrive. What it takes or skips is listed under Every signal.' : 'Nothing needs your OK. New Tradepedia signals appear here when they activate.'}</p>`);
     $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
     $('positions').innerHTML = a.positions.length ? `<div class="list">${a.positions.map(positionHTML).join('')}</div>` : '<p class="empty">No open positions.</p>';
     const net = s.closed.reduce((x, c) => x + c.pnl, 0);
     $('closedSum').innerHTML = s.closed.length ? `<span class="${tone(net)}">${signed(net)}</span>` : '';
-    $('closed').innerHTML = s.closed.length ? `<div class="list">${s.closed.slice(0, 20).map(closedHTML).join('')}</div>` : '<p class="empty">No closed trades yet.</p>';
+    $('closed').innerHTML = s.closed.length ? `<div class="list">${s.closed.slice(0, allClosed ? 200 : 6).map(closedHTML).join('')}</div>`
+      + (s.closed.length > 6 ? `<button class="btn link small more-btn" type="button" id="closedMore">${allClosed ? 'Show fewer' : `Show all ${s.closed.length}`}</button>` : '')
+      : '<p class="empty">No closed trades yet.</p>';
     renderHistory();
     renderSettings();
     tick();
@@ -708,7 +773,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const LABEL = {received:'Checking', approved:'Approved', executed:'Taken', rejected:'Blocked', denied:'Denied',
     expired:'Expired', failed:'Failed', blocked:'Blocked at approval', suspended:'Held back', skipped:'Skipped', pending:'Needs your OK',
     finished:'Already over'};
-  const CHIP = {executed:'ok', rejected:'bad', blocked:'bad', failed:'bad', suspended:'bad', pending:'wait', skipped:'', denied:'', expired:'', finished:''};
+
   // Tradepedia's own words for where a signal stands: Waiting (posted, not active yet), Activated,
   // Target 1/2/3, Stop, Closed (Tradepedia's early exit) and Cancelled.
   const TP_WORDS = ['Waiting', 'Activated', 'Target 1', 'Target 2', 'Target 3', 'Stop', 'Closed', 'Cancelled'];
@@ -722,7 +787,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     // Tradepedia shows no status while a signal waits (its status is just the signal's name).
     return d.exit ? 'Closed' : d.stop ? 'Stop' : d.t3 ? 'Target 3' : d.t2 ? 'Target 2' : d.t1 ? 'Target 1' : d.activation ? 'Activated' : 'Waiting';
   }
-  const tpTone = (w) => (/^Target/.test(w) ? 'ok' : w === 'Stop' ? 'bad' : w === 'Waiting' ? 'wait' : '');
+  const tpTone = (w) => (/^Target/.test(w) ? 'ok' : w === 'Stop' ? 'bad' : w === 'Waiting' ? 'wait' : w === 'Activated' ? 'live' : '');
   // How a desk trade ended, in Tradepedia's words (the target is the one the desk aimed for).
   const exitWord = (reason, target) => (reason === 'take-profit' ? `Target ${String(target || 't1').slice(1)}` : reason === 'stop-loss' ? 'Stop'
     : reason === 'closed by Tradepedia' ? 'Closed' : reason === 'closed manually' ? 'Closed by you' : reason || '');
@@ -730,40 +795,48 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function tpTxt(i) {
     const w = tpWord(i); if (!w) return '';
     const o = i.shadow, t = (i.signal && i.signal.target) || 't1', v = o && o.r ? o.r[t] : null;
-    return `<span class="tpw ${tpTone(w)}">${esc(w)}</span>${v != null ? `<span class="${tone(v)}">${rUsd(v)}</span>` : ''}`;
+    return `<span class="chip ${tpTone(w)}">${esc(w)}</span>${v != null ? `<span class="${tone(v)}">${rUsd(v)}</span>` : ''}`;
   }
   function renderTpFilters(base) {
     const n = {}; for (const i of base) { const w = tpWord(i); if (w) n[w] = (n[w] || 0) + 1; }
     const words = [...TP_WORDS, ...Object.keys(n).filter((w) => !TP_WORDS.includes(w))];
     if (tpFilter !== 'all' && !words.includes(tpFilter)) tpFilter = 'all';
-    $('tpFilters').innerHTML = `<span class="flabel">Tradepedia</span><button type="button" aria-pressed="${tpFilter === 'all'}" data-tf="all">All</button>`
+    $('tpFilters').innerHTML = `<button type="button" aria-pressed="${tpFilter === 'all'}" data-tf="all">All<span class="n">${base.length}</span></button>`
       + words.map((w) => `<button type="button" aria-pressed="${tpFilter === w}" data-tf="${esc(w)}">${esc(w)}<span class="n">${n[w] || 0}</span></button>`).join('');
   }
+  // What the desk did with a signal, in plain words, under Tradepedia's status (the chip).
+  function deskDid(i) {
+    const res = i.result || {}, sig = i.signal || {};
+    switch (i.status) {
+      case 'executed': return `<b>Taken</b> · ${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}`
+        + `${i.auto ? ' · by autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook)' : '') : ' · approved by you'}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
+      case 'skipped': return `<b>Skipped by autopilot</b> · ${esc(plain(i.skip_reason || ''))}`;
+      case 'denied': return `<b>Denied by you</b> · stop ${esc(fmtP(sig.sl))} · target ${esc(fmtP(sig.tp))}`;
+      case 'expired': return '<b>Not taken</b> · not approved in time';
+      case 'finished': return `<b>Not taken</b> · ${esc(i.finish_note || 'Tradepedia had already finished this signal')}`;
+      case 'failed': return `<b>Failed</b> · ${esc(plain(res.message || 'the order could not be placed'))}`;
+      default: return `<b>Not taken</b> · ${esc(plainList([...(i.suspends || []), ...(i.rejects || [])]).join(' · ') || plain(res.message || 'outside your limits'))}`;
+    }
+  }
   function renderHistory() {
-    const groups = { blocked: ['rejected', 'blocked', 'suspended', 'failed'], expired: ['expired', 'finished'] };
     const base = S.items.filter((i) => i.status !== 'pending');
     renderTpFilters(base);
-    const list = base.filter((i) => filter === 'all' || (groups[filter] || [filter]).includes(i.status))
-      .filter((i) => tpFilter === 'all' || tpWord(i) === tpFilter);
-    $('recent').innerHTML = list.length ? `<div class="list">${list.slice(0, 60).map((i) => {
-      const sig = i.signal || {}, res = i.result || {};
-      let detail;
-      if (i.status === 'executed') detail = `${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}${i.auto ? ' · autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook)' : '') : ''}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
-      else if (i.status === 'skipped') detail = esc(plain(i.skip_reason || 'skipped'));
-      else if (i.status === 'finished') detail = esc(i.finish_note || 'Tradepedia had already finished this signal');
-      else if (['rejected', 'blocked', 'suspended'].includes(i.status)) detail = esc(plainList([...(i.suspends || []), ...(i.rejects || [])]).join(' · ') || plain(res.message || ''));
-      else detail = `stop ${esc(fmtP(sig.sl))} · target ${esc(fmtP(sig.tp))}`;
+    const list = base.filter((i) => tpFilter === 'all' || tpWord(i) === tpFilter);
+    $('recentCount').textContent = list.length ? `${list.length} signal${list.length === 1 ? '' : 's'}` : '';
+    $('recent').innerHTML = list.length ? `<div class="list">${list.slice(0, recentN).map((i) => {
+      const sig = i.signal || {}, w = tpWord(i), t = sig.target || 't1', v = i.shadow && i.shadow.r ? i.shadow.r[t] : null;
       return `<button class="row" type="button" data-open="${esc(i.id)}"><div class="main">
           <div class="l1"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span><span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>
-            <span class="chip ${CHIP[i.status] || ''}">${esc(LABEL[i.status] || i.status)}</span></div>
-          <div class="detail">${detail}</div></div>
-        <div class="right"><span class="tpst">${tpTxt(i)}</span><time>${esc(ago(i.created_at))}</time></div>
+            <span class="chip ${w ? tpTone(w) : ''}">${esc(w || 'Your own signal')}</span></div>
+          <div class="detail">${deskDid(i)}</div></div>
+        <div class="right">${v != null ? `<span class="pl ${tone(v)}" title="What following this signal to target ${esc(t.slice(1))} came to, at your risk per trade">${rUsd(v)}</span>` : ''}<time>${esc(ago(i.created_at))}</time></div>
         <span class="chev" aria-hidden="true">›</span></button>`;
-    }).join('')}</div>` : '<p class="empty">No signals in this view.</p>';
+    }).join('')}</div>${list.length > recentN ? `<button class="btn link small more-btn" type="button" id="recentMore">Show ${Math.min(30, list.length - recentN)} more</button>` : ''}`
+      : '<p class="empty">No signals with this Tradepedia status.</p>';
   }
-  $('filters').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f;
-    document.querySelectorAll('#filters [data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); renderHistory(); });
-  $('tpFilters').addEventListener('click', (e) => { const b = e.target.closest('[data-tf]'); if (!b) return; tpFilter = b.dataset.tf; renderHistory(); });
+  $('tpFilters').addEventListener('click', (e) => { const b = e.target.closest('[data-tf]'); if (!b) return; tpFilter = b.dataset.tf; recentN = 30; renderHistory(); });
+  $('recent').addEventListener('click', (e) => { if (e.target.id === 'recentMore') { recentN += 30; renderHistory(); } });
+  $('closed').addEventListener('click', (e) => { if (e.target.id === 'closedMore') { allClosed = !allClosed; render(); } });
 
   function tick() {
     document.querySelectorAll('.timer').forEach((el) => {
@@ -793,11 +866,11 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const book = S.rulebook;
     if (st.autoBy === 'rulebook') {
       $('autoNote').textContent = book && book.ready
-        ? `The rulebook has proven itself: of its last guesses, the signals it liked made ${rUsd(book.picked.avg)} each, against ${rUsd(book.all.avg)} for all signals. Signals it skips are listed in History.`
+        ? `The rulebook has proven itself: of its last guesses, the signals it liked made ${rUsd(book.picked.avg)} each, against ${rUsd(book.all.avg)} for all signals. Signals it skips are listed under Trades, in Every signal.`
         : `Waiting for the rulebook to prove itself: ${rulebookWhy(book)}. Until then every signal waits for you.`;
     } else {
       $('autoNote').textContent = m && m.ready
-        ? `The model has proven itself on ${m.metrics.test} recent signals it never saw: the ones it would have taken made ${rUsd(m.metrics.picked_avg_r)} each, against ${rUsd(m.metrics.all_avg_r)} for all of them. Signals it skips are listed in History.`
+        ? `The model has proven itself on ${m.metrics.test} recent signals it never saw: the ones it would have taken made ${rUsd(m.metrics.picked_avg_r)} each, against ${rUsd(m.metrics.all_avg_r)} for all of them. Signals it skips are listed under Trades, in Every signal.`
         : `Waiting for the model to prove itself: ${modelWhy(m)}. Until then every signal waits for you.`;
     }
     const per = Math.floor(st.maxOpenRisk / st.riskPct);
@@ -1001,7 +1074,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div style="margin-top:12px">${L.lessons.map((x) => `<div class="lesson"><h4><span aria-hidden="true">${x.tone === 'good' ? '✓' : '!'}</span>${esc(x.title)}</h4>
           <p>${esc(x.text)}</p><p class="fix">${esc(x.rule)}</p></div>`).join('')}</div></section>`);
     }
-    $('insights').innerHTML = parts.join('');
+    // Two columns on wide screens: the rulebook and its best combinations on the left; the model first on the right.
+    const left = parts.filter((p) => p.includes('id="rulebookCard"') || p.includes('>Best combinations<'));
+    const right = parts.filter((p) => !left.includes(p)).sort((a, b) => b.includes('>Model</h3>') - a.includes('>Model</h3>'));
+    $('insights').innerHTML = `<div class="ins-col">${left.join('')}</div><div class="ins-col">${right.join('')}</div>`;
     if (I.rulebook) wireRulebookChart(I.rulebook);
     renderGoal();
     const rb = $('insRefresh'); if (rb) rb.onclick = async () => { rb.disabled = true; rb.textContent = 'Updating…'; await loadInsights(true); };

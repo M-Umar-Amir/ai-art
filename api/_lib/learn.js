@@ -197,7 +197,16 @@ function trainModel(rows, t = 't1', opts = {}) {
   };
   const mm = res.metrics;
   res.ready = mm.test >= 40 && A != null && A >= 0.55 && ll < llBase && mm.picked_n >= 10 && mm.picked_avg_r > mm.all_avg_r;
-  if (!res.ready) res.why = `walk-forward check not passed yet (AUC ${mm.auc}, picked ${mm.picked_n} signals at ${mm.picked_avg_r ?? '–'}R vs ${mm.all_avg_r}R for all)`;
+  if (!res.ready) {
+    // Name every check it failed (5 Dec: the old text listed only numbers that looked like a pass).
+    const fails = [];
+    if (mm.test < 40) fails.push(`only ${mm.test} test signals`);
+    if (A == null || A < 0.55) fails.push(`AUC ${mm.auc} under 0.55`);
+    if (!(ll < llBase)) fails.push(`win chances worse than the base rate (log loss ${mm.logloss} vs ${mm.logloss_base})`);
+    if (mm.picked_n < 10) fails.push(`picked only ${mm.picked_n}`);
+    else if (!(mm.picked_avg_r > mm.all_avg_r)) fails.push(`picks ${mm.picked_avg_r}R not above ${mm.all_avg_r}R for all`);
+    res.why = `walk-forward check not passed yet: ${fails.join('; ')}`;
+  }
   const model = fit(all);
   res.factors = model.names.map((k, j) => ({ k, label: label(k), w: round(model.w[j], 3) }))
     .sort((a, b) => Math.abs(b.w) - Math.abs(a.w)).slice(0, 10);

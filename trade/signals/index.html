@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#111417">
 <title>Signals · Trade Desk</title>
+<script>/* inside the desk's Signals tab */ if (/[?&]embed\b/.test(location.search) && window.parent !== window) document.documentElement.classList.add('embed');</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Play:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.2/src/bold/style.css">
@@ -205,6 +206,10 @@ button{text-transform:none}
 .desk-note{margin-top:12px;padding:12px 14px;border-radius:12px;border:1px dashed rgba(255,255,255,.12);color:var(--secondary-label);font-size:.85rem;line-height:1.45}
 .desk-note b{color:#fff;font-weight:600}
 .login{max-width:360px;margin:0 auto;padding:96px 16px}
+/* inside the desk's Signals tab: the desk's own bar replaces this page's top bar and side rail */
+.embed .tp-top,.embed .tp-rail{display:none!important}
+.embed .tp-body{min-height:100vh}
+@media (min-width:992px){ .embed .tp-body>.ui-page{height:100vh} }
 </style>
 </head>
 <body>
@@ -267,6 +272,12 @@ button{text-transform:none}
 <script>
 (() => {
   const API = '/api/trade';
+  // Inside the desk, links to the desk switch the desk's tab instead of loading the desk inside this frame.
+  if (document.documentElement.classList.contains('embed')) document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href^="/trade"]'); if (!a || a.getAttribute('href').startsWith('/trade/signals')) return;
+    e.preventDefault();
+    window.parent.postMessage({ deskTab: new URL(a.href).searchParams.get('tab') || 'trades' }, location.origin);
+  });
   const CHART_LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
