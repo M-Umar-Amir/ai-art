@@ -237,6 +237,9 @@ async function insights(res, q) {
       win: closed.length ? Number((closed.filter((c) => c.pnl > 0).length / closed.length).toFixed(3)) : null,
       avg_r: pr.length ? Number((pr.reduce((a, c) => a + c.r, 0) / pr.length).toFixed(3)) : null,
       per_day: closed.length ? Number((closed.length / Math.max(1, (Date.now() - Date.parse(closed[closed.length - 1].opened_at)) / 86400000)).toFixed(2)) : null },
+    // Read-only, for the page's balance line and Performance tab: every closed trade, newest first,
+    // as [opened, closed, symbol, side, reason, profit/loss in dollars, target].
+    perf: closed.map((c) => [c.opened_at, c.closed_at, c.symbol, c.direction, c.reason, Number(Number(c.pnl || 0).toFixed(2)), c.target || null]),
   };
   await db().set(K.insights, out, { ex: 600 });
   res.status(200).json(out);

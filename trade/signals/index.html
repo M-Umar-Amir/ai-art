@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#111417">
 <title>Signals · Trade Desk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230B0B0C%27/%3E%3Cpath d=%27M11 7h5l-5 18H6z%27 fill=%27%230A84FF%27/%3E%3Cpath d=%27M19 7h5l-5 18h-5z%27 fill=%27%235AC8FA%27/%3E%3C/svg%3E">
 <script>/* inside the desk's Signals tab */ if (/[?&]embed\b/.test(location.search) && window.parent !== window) document.documentElement.classList.add('embed');</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Play:wght@400;700&display=swap" rel="stylesheet">
@@ -182,6 +183,13 @@ button{text-transform:none}
 /* ---- app frame: top bar + left rail, measured from the screenshot (logo replaced by a plain wordmark) ---- */
 .tp-top{position:relative;z-index:5;display:flex;align-items:center;gap:24px;height:54px;padding:0 21px;background:#111417;border-bottom:1px solid #34373a;box-shadow:inset 0 -1px 0 #0b0d10;box-sizing:border-box}
 .tp-brand{flex:none;color:#fff;font-family:Play,sans-serif;font-size:22px;font-weight:700;letter-spacing:.02em;text-decoration:none;min-width:149px}
+/* the desk's wordmark: slanted, condensed (Saira by Omnibus-Type, SIL Open Font License 1.1) */
+@font-face{font-family:"TD Word";src:url(/trade/fonts/saira-italic-cond.woff2) format("woff2");font-style:italic;font-weight:500 900;font-stretch:50% 100%;font-display:swap}
+.tp-brand.wordmark{display:inline-flex;align-items:center;gap:.24em;font-family:"TD Word",Play,sans-serif;font-style:italic;font-weight:900;font-stretch:56%;font-size:26px;line-height:1;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+.wordmark .wm-d{color:#4DA3FF}
+.wm-slash{display:inline-flex;gap:.12em;margin-right:.08em}
+.wm-slash i{display:block;width:.22em;height:.92em;border-radius:1px;transform:skewX(-18deg);background:#0A84FF}
+.wm-slash i+i{background:#5AC8FA}
 .tp-crumbs{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--secondary-label);white-space:nowrap}
 .tp-crumbs svg{width:8px;height:12px}
 .tp-crumbs b{color:#fff;font-weight:700}
@@ -196,7 +204,7 @@ button{text-transform:none}
 .tp-rail__item.is-active{color:#fff;background:linear-gradient(180deg,#111819 0%,#11281e 48%,#104328 84%,#104a2b 100%)}
 .tp-body>.ui-page{flex:1;min-width:0;min-height:0}
 @media (min-width:992px){.tp-body>.ui-page{height:calc(100vh - 54px)}}
-@media (max-width:767px){.tp-rail{display:none}.tp-brand{min-width:0;font-size:18px}.tp-top{gap:16px;padding:0 16px}}
+@media (max-width:767px){.tp-rail{display:none}.tp-brand,.tp-brand.wordmark{min-width:0;font-size:22px}.tp-top{gap:16px;padding:0 16px}}
 @media (max-width:420px){.tp-crumbs span,.tp-crumbs svg{display:none}}
 
 /* ---- this desk's own additions (not on Tradepedia's page) ---- */
@@ -232,7 +240,7 @@ button{text-transform:none}
 
 <div id="page" hidden>
 <header class="tp-top">
-  <a class="tp-brand" href="/trade">Trade Desk</a>
+  <a class="tp-brand wordmark" href="/trade" aria-label="Trade Desk"><span class="wm-slash" aria-hidden="true"><i></i><i></i></span><span class="wm-t">Trade</span><span class="wm-d">Desk</span></a>
   <nav class="tp-crumbs" aria-label="Breadcrumb"><span>Signals</span>
     <svg viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 2.5 5 6 1.5 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <b aria-current="page">My Signals</b></nav>
