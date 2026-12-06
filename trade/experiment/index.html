@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
+<title>Trade Desk · Experiment</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230B0B0C%27/%3E%3Cpath d=%27M11 7h5l-5 18H6z%27 fill=%27%23e2621c%27/%3E%3Cpath d=%27M19 7h5l-5 18h-5z%27 fill=%27%23257de0%27/%3E%3C/svg%3E">
+<link rel="preload" href="/trade/fonts/saira-italic-cond.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* The desk's look (trade/index.html), its own copy: this page is separate from the desk. */
+:root{
+  --bg:#F5F5F7; --surface:#FFFFFF; --fill:#E8E8ED; --fill-2:#F0F0F3; --sep:rgba(0,0,0,.08);
+  --text:#1D1D1F; --text-2:#6E6E73;
+  --blue:#0071E3; --blue-text:#0066CC;
+  --green:#1A7F37; --green-ui:#2DA44E; --green-soft:#E6F4EA;
+  --red:#D70015; --red-soft:#FDECEC; --amber:#B25000; --amber-soft:#FFF3E0;
+  --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
+  --bar:rgba(245,245,247,.78); --grid:rgba(0,0,0,.07); --base:rgba(0,0,0,.35);
+  /* the two bots (validated pair: CVD and contrast checks pass on both surfaces) */
+  --c-lp:#e2621c; --c-model:#257de0;
+  --r:18px;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI",Roboto,system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0B0B0C; --surface:#1C1C1E; --fill:#2C2C2E; --fill-2:#242426; --sep:rgba(255,255,255,.10);
+    --text:#F5F5F7; --text-2:#A1A1A6; --blue:#0A84FF; --blue-text:#4DA3FF;
+    --green:#30D158; --green-ui:#27A957; --green-soft:#12301C;
+    --red:#FF6961; --red-soft:#3A1715; --amber:#FFB340; --amber-soft:#33250F;
+    --shadow:none; --bar:rgba(11,11,12,.78); --grid:rgba(255,255,255,.08); --base:rgba(255,255,255,.4);
+    --c-lp:#e76624; --c-model:#338ced;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:16px/1.5 var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
+button,input{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer}
+a{color:var(--blue-text)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:8px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--green)} .neg{color:var(--red)} .muted{color:var(--text-2)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* wordmark (Saira by Omnibus-Type, SIL Open Font License 1.1, served with the desk) */
+@font-face{font-family:"TD Word";src:url(/trade/fonts/saira-italic-cond.woff2) format("woff2");font-style:italic;font-weight:500 900;font-stretch:50% 100%;font-display:swap}
+.wordmark{display:inline-flex;align-items:center;gap:.24em;color:var(--text);text-decoration:none;font-family:"TD Word",var(--font);font-style:italic;font-weight:900;font-stretch:56%;font-size:28px;line-height:1;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+.wordmark .wm-d{color:var(--blue-text)}
+.wm-slash{display:inline-flex;gap:.12em;margin-right:.08em}
+.wm-slash i{display:block;width:.22em;height:.92em;border-radius:1px;transform:skewX(-18deg);background:var(--c-lp)}
+.wm-slash i+i{background:var(--c-model)}
+
+/* bar */
+.bar{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--sep);padding-top:env(safe-area-inset-top)}
+.bar::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bar);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px)}
+.bar-in{max-width:1240px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}
+.bar h1{margin:0;line-height:1;font-size:inherit}
+.tag{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:999px;background:var(--amber-soft);color:var(--amber)}
+.status{font-size:13px;color:var(--text-2);margin-top:6px;display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--text-2);flex:none}
+.dot.on{background:var(--green-ui);box-shadow:0 0 0 3px var(--green-soft)}
+.dot.off{background:var(--red)}
+.bar-actions{display:flex;gap:8px;align-items:center;flex:none}
+@media (max-width:640px){.bar-actions .ghost{display:none}.wordmark{font-size:24px}.status .long{display:none}.brand{gap:8px}}
+
+/* buttons */
+.btn{min-height:44px;padding:0 18px;border-radius:999px;border:0;background:var(--fill);font-weight:600;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--text);white-space:nowrap}
+.btn:hover{filter:brightness(.97)}
+.btn.primary{background:var(--blue);color:#fff}
+.btn.ghost{background:transparent;color:var(--blue-text);padding:0 12px}
+.btn[disabled]{opacity:.55;cursor:default}
+
+/* layout */
+.layout{max-width:1240px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom));display:grid;gap:24px}
+@media (min-width:1100px){.layout{padding:32px 24px 64px}}
+.card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:24px}
+@media (max-width:600px){.card{padding:16px}}
+h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02em}
+.sub{font-size:14px;color:var(--text-2);margin:4px 0 0}
+
+/* intro */
+.intro{display:grid;gap:16px}
+.intro p{margin:0;max-width:72ch}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.rules li{background:var(--fill-2);border-radius:12px;padding:12px 16px;font-size:14px}
+.rules b{display:block;font-size:15px}
+
+/* bots */
+.bots{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:900px){.bots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.bot{display:grid;gap:16px;align-content:start;border-top:4px solid var(--c)}
+.bot-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.bot-name{display:flex;align-items:center;gap:8px}
+.swatch{width:12px;height:12px;border-radius:4px;background:var(--c);flex:none}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--fill);color:var(--text-2);white-space:nowrap}
+.pill.ok{background:var(--green-soft);color:var(--green)}
+.pill.no{background:var(--amber-soft);color:var(--amber)}
+.label{font-size:14px;color:var(--text-2);font-weight:500}
+.big{font-size:40px;line-height:1.05;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-top:4px}
+@media (max-width:600px){.big{font-size:34px}}
+.big-sub{font-size:14px;color:var(--text-2);margin-top:4px;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border-top:1px solid var(--sep);padding-top:16px;margin:0}
+@media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}}
+.stats div{min-width:0}
+.stats dt{font-size:13px;color:var(--text-2)}
+.stats dd{margin:2px 0 0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.funnel{font-size:14px;color:var(--text-2);margin:0}
+.funnel b{color:var(--text);font-weight:600}
+.check{font-size:14px;margin:0;background:var(--fill-2);border-radius:12px;padding:12px 16px}
+
+/* chart */
+.chart-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.legend{display:flex;gap:16px;font-size:14px;color:var(--text-2);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{width:16px;height:3px;border-radius:2px;background:var(--c)}
+.legend i.dash{background:none;border-top:2px dashed var(--base);height:0}
+.chart{position:relative;margin-top:16px;height:260px}
+.chart svg{display:block;width:100%;height:100%;overflow:visible}
+.chart .tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--text);border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.18);padding:8px 12px;font-size:13px;line-height:1.5;white-space:nowrap;transform:translate(-50%,-100%);border:1px solid var(--sep)}
+.chart .tip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
+.chart-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--text-2);font-size:14px;text-align:center;padding:0 24px}
+
+/* trades */
+.seg{display:inline-flex;background:var(--fill);border-radius:999px;padding:4px;gap:4px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;border-radius:999px;min-height:36px;padding:0 14px;font-weight:600;font-size:14px;color:var(--text-2);display:inline-flex;align-items:center;gap:8px}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg .swatch{width:10px;height:10px}
+.trades-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.tabs{margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:16px}
+th{font-weight:600;color:var(--text-2);text-align:left;padding:8px;border-bottom:1px solid var(--sep);font-size:13px;white-space:nowrap}
+td{padding:12px 8px;border-bottom:1px solid var(--sep);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+.mkt b{font-weight:600}
+.mkt span{display:block;color:var(--text-2);font-size:13px}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--fill);color:var(--text-2);white-space:nowrap}
+.chip.took{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue-text)}
+.chip.win{background:var(--green-soft);color:var(--green)}
+.chip.loss{background:var(--red-soft);color:var(--red)}
+.chip.block{background:var(--amber-soft);color:var(--amber)}
+.why{display:block;color:var(--text-2);font-size:13px;margin-top:2px}
+.empty{color:var(--text-2);font-size:14px;padding:24px 8px;margin:0;text-align:center}
+.more{display:block;margin:16px auto 0}
+@media (max-width:640px){
+  table.resp thead{display:none}
+  table.resp tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--sep)}
+  table.resp tr:last-child{border-bottom:0}
+  table.resp td{border:0;padding:0}
+  table.resp td.hide-s{display:none}
+  table.resp td.r{grid-column:2;grid-row:1}
+  table.resp td.mkt{grid-column:1;grid-row:1}
+  table.resp td.w{grid-column:1 / -1}
+}
+
+/* how it works */
+details.how{font-size:15px}
+details.how summary{cursor:pointer;font-weight:700;font-size:17px;list-style-position:outside}
+details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:80ch}
+
+/* login */
+.login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-card{width:min(400px,100%);background:var(--surface);border-radius:24px;box-shadow:var(--shadow);padding:32px}
+.login .wordmark{font-size:40px;margin-bottom:12px}
+.login p{color:var(--text-2);margin:0 0 24px}
+.login input{width:100%;min-height:48px;border:0;border-radius:12px;background:var(--fill-2);padding:0 14px;font-size:16px;margin:8px 0 4px}
+.login .btn{width:100%;margin-top:12px}
+.err{color:var(--red);font-size:14px;margin:8px 0 0;min-height:1.5em}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;z-index:50;max-width:calc(100% - 32px);text-align:center}
+</style>
+</head>
+<body>
+<section class="login" id="login" hidden>
+  <div class="login-card">
+    <h1 style="margin:0;line-height:1;font-size:inherit"><span class="sr">Trade Desk experiment</span><span class="wordmark" aria-hidden="true"><span class="wm-slash"><i></i><i></i></span><span>Trade</span><span class="wm-d">Desk</span></span></h1>
+    <p>The experiment page. Use the same key as the desk.</p>
+    <form id="loginForm">
+      <label for="key" class="label">Desk key</label>
+      <input id="key" type="password" autocomplete="current-password" required>
+      <p class="err" id="loginMsg" role="alert"></p>
+      <button class="btn primary" type="submit">Open</button>
+    </form>
+  </div>
+</section>
+
+<div id="app" hidden>
+  <header class="bar">
+    <div class="bar-in">
+      <div>
+        <div class="brand">
+          <h1><a class="wordmark" href="/trade" aria-label="Trade Desk: back to the desk"><span class="wm-slash" aria-hidden="true"><i></i><i></i></span><span>Trade</span><span class="wm-d">Desk</span></a></h1>
+          <span class="tag">Experiment</span>
+        </div>
+        <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="status">Loading…</span><span class="long" id="cadence"></span></div>
+      </div>
+      <div class="bar-actions">
+        <a class="btn ghost" href="/trade">Back to the desk</a>
+        <button class="btn" id="checkBtn" type="button">Check now</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card intro" aria-labelledby="introTitle">
+      <div>
+        <h2 id="introTitle">Two test bots, $1,000 each</h2>
+        <p class="sub" id="started">Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
+      </div>
+      <p>Both bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, the other follows the <b>model</b>. The point is to see which one would actually make money.</p>
+      <ul class="rules">
+        <li><b>When it buys or sells</b>Only when it expects a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk).</li>
+        <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
+        <li><b>When it closes</b>On Tradepedia's own record: target 1, the stop, or Tradepedia closing early. The same as the desk's paper account.</li>
+      </ul>
+    </section>
+
+    <div class="bots" id="bots"></div>
+
+    <section class="card" aria-labelledby="chartTitle">
+      <div class="chart-head">
+        <div>
+          <h2 id="chartTitle">Balance since the start</h2>
+          <p class="sub">Each step is a closed trade. Open trades are not counted until they close.</p>
+        </div>
+        <div class="legend" id="legend">
+          <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
+          <span style="--c:var(--c-model)"><i></i>Model bot</span>
+          <span><i class="dash"></i>Start ($1,000)</span>
+        </div>
+      </div>
+      <div class="chart" id="chart" role="img" aria-label="Balance of both bots over time"></div>
+    </section>
+
+    <section class="card" aria-labelledby="tradesTitle">
+      <div class="trades-head">
+        <h2 id="tradesTitle">Trades and decisions</h2>
+        <div class="seg" role="group" aria-label="Which bot">
+          <button type="button" data-bot="lp" aria-pressed="true"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
+          <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
+        </div>
+      </div>
+      <div class="seg tabs" role="tablist" aria-label="List">
+        <button type="button" role="tab" data-tab="open" aria-selected="true">Open</button>
+        <button type="button" role="tab" data-tab="closed" aria-selected="false">Closed</button>
+        <button type="button" role="tab" data-tab="log" aria-selected="false">Every decision</button>
+      </div>
+      <div id="list" role="tabpanel"></div>
+    </section>
+
+    <section class="card">
+      <details class="how">
+        <summary>How the experiment stays fair</summary>
+        <ul>
+          <li>Each bot uses the score its learner gave a signal when the desk first saw it, before anyone knew how it would end. The model and the learned points keep learning as usual, and the bots always use the latest version.</li>
+          <li>A signal the desk only saw after Tradepedia had already ended it is never traded.</li>
+          <li>Trades open at Tradepedia's entry price at the moment of activation. A buy pays XM's spread on the way in, a sell on the way out, exactly like the desk's paper account.</li>
+          <li>Both bots use the same bar (15% of the risk, after the spread), so the difference between them comes only from how well each one judges signals.</li>
+          <li>The bots ignore the client's rulebook (1:2 risk-to-reward). That is on purpose: this tests the learners on their own.</li>
+          <li>A check runs every 15 to 30 minutes. Trades that closed in between are booked at the moment Tradepedia records, not when the check runs.</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(() => {
+  const API = '/api/trade-exp';
+  const $ = (id) => document.getElementById(id);
+  const NAMES = { lp: 'Learned points bot', model: 'Model bot' };
+  const FOLLOWS = { lp: 'Follows the learned points', model: 'Follows the model' };
+  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)' };
+  let key = null, S = null, bot = 'lp', tab = 'open', shown = 25, timer = null;
+
+  // ---- login (same key and storage as the desk) ----
+  const k = new URLSearchParams(location.hash.slice(1)).get('k');
+  if (k) { localStorage.setItem('tradeKey', k); history.replaceState(null, '', location.pathname); }
+  key = localStorage.getItem('tradeKey');
+  function lock(msg) { clearInterval(timer); localStorage.removeItem('tradeKey'); key = null; $('app').hidden = true; $('login').hidden = false; $('loginMsg').textContent = msg || ''; }
+  $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
+
+  async function api(op, method = 'GET') {
+    const res = await fetch(`${API}?op=${op}`, { method, headers: { Authorization: `Bearer ${key}` } });
+    if (res.status === 401) { lock('That key did not work.'); throw new Error('locked'); }
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    return j;
+  }
+
+  // ---- words and numbers ----
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const usd = (v, sign = false) => {
+    if (v == null || !Number.isFinite(v)) return '–';
+    const s = Math.abs(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return sign ? (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + s : (v < 0 ? '−' : '') + s;
+  };
+  const tone = (v) => (v > 0.004 ? 'pos' : v < -0.004 ? 'neg' : '');
+  const when = (iso) => { if (!iso) return '–'; const d = new Date(iso); return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  const clock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const side = (s) => (s === 'BUY' ? 'Buy' : 'Sell');
+  const ENDS = { 'stop-loss': 'Hit the stop', 'take-profit': 'Reached target 1', 'closed by Tradepedia': 'Tradepedia closed it early', 'cancelled by Tradepedia': 'Tradepedia cancelled it' };
+  // Server reasons for "couldn't take it", in plain words
+  function plainWhy(w) {
+    const s = String(w || '');
+    if (/insufficient margin/.test(s)) return 'not enough free money (margin) left';
+    if (/combined open risk/.test(s)) return 'already 20% of the balance at risk';
+    if (/even the minimum/.test(s)) return 'the smallest size would risk more than 1.2% of the balance';
+    if (/risk below/.test(s)) return 'the largest size would risk less than 0.8% of the balance';
+    if (/through the stop-loss/.test(s)) return "XM's spread is wider than the stop: it would be stopped at once";
+    if (/no price details|registry/.test(s)) return 'the desk has no price details for this market';
+    if (/no .*-lot step|rounded risk/.test(s)) return 'no lot size lands near 1% of the balance';
+    return s;
+  }
+
+  // ---- bot cards ----
+  function botCard(b) {
+    const d = S.bots[b], start = S.start_balance;
+    const closed = d.closed || [];
+    const won = closed.filter((c) => c.pnl > 0).length;
+    const net = d.balance - start;
+    const avg = closed.length ? closed.reduce((a, c) => a + c.pnl, 0) / closed.length : null;
+    const st = d.stats || { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0 };
+    const L = S.learners[b];
+    let check = '';
+    if (L) {
+      const per10 = (r) => (r == null ? '–' : usd(r * 10, true));
+      if (b === 'lp' && L.picked && L.all) check = `In its own test (its last 100 signals) the ones it liked made <b class="${tone(L.picked.avg)}">${per10(L.picked.avg)}</b> each against <b class="${tone(L.all.avg)}">${per10(L.all.avg)}</b> for all signals, per $10 at risk, after the spread.`;
+      if (b === 'model' && L.test) check = `In its own test (${L.test.n} signals it had not seen) its picks made <b class="${tone(L.test.picked)}">${per10(L.test.picked)}</b> each against <b class="${tone(L.test.all)}">${per10(L.test.all)}</b> for all signals, per $10 at risk, after the spread. Its test uses a stricter bar (a 55% chance), which is why the bot here trades more often.`;
+    }
+    return `<article class="card bot" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
+      <div class="bot-head">
+        <div>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${NAMES[b]}</h2></div>
+          <p class="sub">${FOLLOWS[b]}</p>
+        </div>
+        ${L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : ''}
+      </div>
+      <div>
+        <div class="label">Balance</div>
+        <div class="big">${usd(d.balance)}</div>
+        <div class="big-sub"><span class="${tone(net)}">${usd(net, true)}</span> since the start (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}</div>
+      </div>
+      <dl class="stats">
+        <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
+        <div><dt>Won</dt><dd>${closed.length ? Math.round(won / closed.length * 100) + '%' : '–'}</dd></div>
+        <div><dt>Open now</dt><dd>${d.open.length}</dd></div>
+        <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
+      </dl>
+      <p class="funnel">Saw <b>${st.seen}</b> signals · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · no score <b>${st.no_score}</b>` : ''}</p>
+      ${check ? `<p class="check">${check}</p>` : ''}
+    </article>`;
+  }
+
+  // ---- chart: both balances over time, one axis, step lines ----
+  function series(b) {
+    const t0 = Date.parse(S.meta.started_at), start = S.start_balance;
+    const cl = [...(S.bots[b].closed || [])].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
+    const pts = [[t0, start]];
+    let bal = start;
+    for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), Math.round(bal * 100) / 100]); }
+    return pts;
+  }
+  function drawChart() {
+    const box = $('chart');
+    if (!S.meta) { box.innerHTML = '<div class="chart-empty">The experiment starts at the first check.</div>'; return; }
+    const W = Math.max(280, box.clientWidth), H = box.clientHeight;
+    const pad = { l: 64, r: W < 560 ? 16 : 150, t: 12, b: 28 };
+    const lines = { lp: series('lp'), model: series('model') };
+    const now = Date.now(), t0 = Date.parse(S.meta.started_at);
+    const t1 = Math.max(now, t0 + 3600000);
+    const vals = [S.start_balance, ...lines.lp.map((p) => p[1]), ...lines.model.map((p) => p[1])];
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const span = Math.max(20, hi - lo); lo -= span * 0.15; hi += span * 0.15;
+    const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
+    const y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
+    // ~4 round gridlines
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((s) => (hi - lo) / s <= 5) || 1000;
+    let grid = '';
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
+        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
+    }
+    const ticks = [t0, t0 + (t1 - t0) / 2, t1].map((t, i) => (i === 1 && W < 560 ? '' : `<text x="${x(t)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : when(new Date(t).toISOString())}</text>`)).join('');
+    const path = (pts) => { let d = `M${x(pts[0][0])},${y(pts[0][1])}`; for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0])}V${y(pts[i][1])}`; return d + `H${x(now)}`; };
+    const endY = { lp: y(lines.lp.at(-1)[1]), model: y(lines.model.at(-1)[1]) };
+    // keep the two end labels apart
+    if (Math.abs(endY.lp - endY.model) < 18) { const mid = (endY.lp + endY.model) / 2, up = endY.lp <= endY.model ? 'lp' : 'model'; endY[up] = mid - 9; endY[up === 'lp' ? 'model' : 'lp'] = mid + 9; }
+    const label = (b) => (W < 560 ? '' : `<circle cx="${x(now)}" cy="${y(lines[b].at(-1)[1])}" r="4" fill="${COLOR[b]}" stroke="var(--surface)" stroke-width="2"/>
+      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${b === 'lp' ? 'Learned points' : 'Model'}</tspan> ${usd(lines[b].at(-1)[1]).replace(/\.\d\d$/, '')}</text>`);
+    const any = lines.lp.length + lines.model.length > 2;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      ${grid}
+      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(S.start_balance)}" y2="${y(S.start_balance)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="${path(lines.model)}" fill="none" stroke="${COLOR.model}" stroke-width="2" stroke-linejoin="round"/>
+      <path d="${path(lines.lp)}" fill="none" stroke="${COLOR.lp}" stroke-width="2" stroke-linejoin="round"/>
+      ${label('model')}${label('lp')}${ticks}
+      <line id="xh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
+      <rect id="hit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/>
+    </svg>${any ? '' : '<div class="chart-empty">No closed trades yet. The lines move when the first trades close.</div>'}<div class="tip" id="tip" hidden></div>`;
+    const at = (pts, t) => { let v = pts[0][1]; for (const p of pts) { if (p[0] <= t) v = p[1]; else break; } return v; };
+    const hit = box.querySelector('#hit'), xh = box.querySelector('#xh'), tip = box.querySelector('#tip');
+    const move = (ev) => {
+      const r = box.getBoundingClientRect();
+      const px = Math.min(Math.max((ev.clientX - r.left) * (W / r.width), pad.l), W - pad.r);
+      const t = t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
+      if (t > now) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; return; }
+      xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b><br><span style="--c:${COLOR.lp}"><i></i></span>Learned points ${usd(at(lines.lp, t))}<br><span style="--c:${COLOR.model}"><i></i></span>Model ${usd(at(lines.model, t))}`;
+      tip.hidden = false;
+      tip.style.left = `${Math.min(Math.max(px * r.width / W, 90), r.width - 90)}px`;
+      tip.style.top = '8px'; tip.style.transform = 'translate(-50%,0)';
+    };
+    hit.addEventListener('pointermove', move);
+    hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+    box.setAttribute('aria-label', `Balance over time. Learned points bot ${usd(lines.lp.at(-1)[1])}, model bot ${usd(lines.model.at(-1)[1])}, from ${usd(S.start_balance)} at the start.`);
+  }
+
+  // ---- lists ----
+  const mkt = (sym, dir, tf) => `<td class="mkt"><b>${esc(sym)}</b><span>${side(dir)}${tf ? ` · ${esc(tf)}` : ''}</span></td>`;
+  function listHTML() {
+    const d = S.bots[bot];
+    const more = (n) => (n > shown ? `<button class="btn more" type="button" id="moreBtn">Show more (${n - shown} left)</button>` : '');
+    if (tab === 'open') {
+      if (!d.open.length) return '<p class="empty">No open trades.</p>';
+      return `<table class="resp"><caption class="sr">Open trades, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Opened</th><th scope="col" class="r">At risk</th><th scope="col" class="r">Now</th></tr></thead><tbody>
+        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread</span></td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
+      </tbody></table>${more(d.open.length)}`;
+    }
+    if (tab === 'closed') {
+      if (!d.closed.length) return '<p class="empty">No closed trades yet.</p>';
+      return `<table class="resp"><caption class="sr">Closed trades, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">How it ended</th><th scope="col">Open → closed</th><th scope="col" class="r">Profit / loss</th></tr></thead><tbody>
+        ${d.closed.slice(0, shown).map((c) => `<tr>${mkt(c.symbol, c.direction, c.tf)}<td class="w"><span class="chip ${c.pnl > 0 ? 'win' : c.pnl < 0 ? 'loss' : ''}">${esc(ENDS[c.reason] || c.reason)}</span></td><td class="w muted">${when(c.opened_at)} → ${when(c.closed_at)}</td><td class="r num ${tone(c.pnl)}">${usd(c.pnl, true)}</td></tr>`).join('')}
+      </tbody></table>${more(d.closed.length)}`;
+    }
+    if (!d.log.length) return '<p class="empty">No signals judged yet. They appear here after the next check.</p>';
+    const word = { took: ['took', 'Took it'], passed: ['', 'Passed'], blocked: ['block', "Couldn't take it"], 'no-score': ['', 'No score'] };
+    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">It expected</th></tr></thead><tbody>
+      ${d.log.slice(0, shown).map((e) => { const wd = word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
+        return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${e.why ? `<span class="why">${esc(plainWhy(e.why))}</span>` : ''}</td><td class="r num ${tone(exp)}">${exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
+    </tbody></table>
+    <p class="sub" style="margin-top:12px">"It expected" is the profit the bot expected after XM's spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.</p>${more(d.log.length)}`;
+  }
+  function renderList() {
+    $('list').innerHTML = listHTML();
+    const m = $('moreBtn'); if (m) m.addEventListener('click', () => { shown += 50; renderList(); });
+  }
+  document.querySelectorAll('[data-bot]').forEach((b) => b.addEventListener('click', () => {
+    bot = b.dataset.bot; shown = 25;
+    document.querySelectorAll('[data-bot]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    renderList();
+  }));
+  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    tab = b.dataset.tab; shown = 25;
+    document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    renderList();
+  }));
+
+  // ---- page ----
+  function render() {
+    if (S.meta) $('started').textContent = `Started ${when(S.meta.started_at)}. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
+    const last = S.snap && S.snap.at;
+    const stale = last && Date.now() - Date.parse(last) > 45 * 60000;
+    $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
+    $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
+    $('cadence').textContent = last ? '· runs every 15–30 min' : '';
+    $('bots').innerHTML = ['lp', 'model'].map(botCard).join('');
+    drawChart();
+    renderList();
+  }
+  let toastT = null;
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4000); }
+  async function refresh() {
+    try { S = await api('state'); render(); }
+    catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
+  }
+  $('checkBtn').addEventListener('click', async () => {
+    const b = $('checkBtn'); b.disabled = true; b.textContent = 'Checking…';
+    try {
+      const j = await api('run', 'POST');
+      S = j.state; render();
+      const r = j.run || {};
+      toast(r.skipped ? 'A check is already running. Try again in a minute.' : `Checked: ${r.signals} new signals, ${r.opened} trades opened, ${r.closed} closed`);
+    } catch (e) { if (e.message !== 'locked') toast(`Check failed: ${e.message}`); }
+    finally { b.disabled = false; b.textContent = 'Check now'; }
+  });
+  function start() {
+    $('login').hidden = true; $('app').hidden = false;
+    refresh();
+    clearInterval(timer);
+    timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+  }
+  let rT = null;
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) drawChart(); }, 150); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
+  if (key) start(); else lock('');
+})();
+</script>
+</body>
+</html>

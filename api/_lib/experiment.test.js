@@ -1,0 +1,153 @@
+// node --test api/_lib/experiment.test.js — the two test bots of epical.art/trade/experiment
+// (in-memory Redis, stand-in Tradepedia record; the real risk checks, sizing and exit rules).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// ---- an in-memory Redis with the calls the experiment uses; every write is recorded ----
+const mem = new Map();
+const writes = [];
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const w = (k) => writes.push(k);
+const zget = (k) => mem.get(k) || [];
+const redis = {
+  get: async (k) => clone(mem.get(k)) ?? null,
+  mget: async (...ks) => ks.flat().map((k) => clone(mem.get(k)) ?? null),
+  set: async (k, v, o = {}) => { if (o.nx && mem.has(k)) return null; w(k); mem.set(k, clone(v)); return 'OK'; },
+  del: async (...ks) => { let n = 0; for (const k of ks.flat()) { w(k); n += mem.delete(k) ? 1 : 0; } return n; },
+  incrbyfloat: async (k, by) => { w(k); const v = Number(mem.get(k) || 0) + Number(by); mem.set(k, v); return v; },
+  hset: async (k, obj) => { w(k); const h = mem.get(k) || {}; Object.assign(h, clone(obj)); mem.set(k, h); return 1; },
+  hgetall: async (k) => { const h = mem.get(k); return h && Object.keys(h).length ? clone(h) : null; },
+  hdel: async (k, f) => { w(k); const h = mem.get(k) || {}; const had = f in h; delete h[f]; return had ? 1 : 0; },
+  lpush: async (k, ...vs) => { w(k); const l = mem.get(k) || []; for (const v of vs) l.unshift(clone(v)); mem.set(k, l); return l.length; },
+  lrange: async (k, a, b) => clone((mem.get(k) || []).slice(a, b < 0 ? undefined : b + 1)),
+  ltrim: async (k, a, b) => { w(k); mem.set(k, (mem.get(k) || []).slice(a, b + 1)); return 'OK'; },
+  zadd: async (k, ...ms) => { w(k); const z = zget(k).filter((x) => !ms.some((m) => m.member === x.member)); z.push(...ms); mem.set(k, z); return ms.length; },
+  zrange: async (k, min, max, o = {}) => {
+    const z = [...zget(k)].sort((a, b) => a.score - b.score);
+    if (!o.byScore) return z.map((x) => x.member);
+    const hi = max === '+inf' ? Infinity : Number(max);
+    return z.filter((x) => x.score >= Number(min) && x.score <= hi).map((x) => x.member);
+  },
+  zmscore: async (k, ms) => ms.map((m) => { const x = zget(k).find((y) => y.member === m); return x ? x.score : null; }),
+  zremrangebyscore: async (k, a, b) => { w(k); const z = zget(k); mem.set(k, z.filter((x) => x.score < a || x.score > b)); return 0; },
+};
+const store = require('./store');
+require.cache[require.resolve('./store')].exports = { ...store, db: () => redis };
+
+const experiment = require('./experiment');
+const { K } = store;
+
+// Tradepedia writes its dates in server time (EU, +2 in winter): 12:00 there = 10:00 UTC.
+const T = (h, m = 0) => `2026.12.06 ${String(h + 2).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+const U = (h, m = 0) => Date.UTC(2026, 11, 6, h, m);
+
+function card(id, { ev = 1.0, p = 0.1, status = 'skipped', act = T(10), extra = {} } = {}) {
+  const raw = { uid: `U${id}`, symbol: 'ETHUSD', timeframe: 'M30', name: 'Bullish Breakout', en: 3000, s2: 2900, t1: 3300, t2: 3400, t3: 3500,
+    score: 8, trendQuality: 6, activationDate: act, currentStatus: 'Activated', ...extra };
+  return { id: `tp-${id}`, source: 'tradepedia', created_at: new Date(U(10, 1)).toISOString(), status, broker_symbol: 'ETHUSD',
+    signal: { symbol: 'ETHUSD', direction: 'BUY', entry: 3000, sl: 2900, tp: 3300, target: 't1', provider_id: raw.uid },
+    tp_raw: raw, ml: { p, rr: 3, ev: 0 }, rb: { ev } };
+}
+function addCard(c) {
+  mem.set(K.item(c.id), clone(c));
+  const z = zget(K.index); z.push({ score: Date.parse(c.created_at), member: c.id }); mem.set(K.index, z);
+}
+let record = new Map();   // uid -> Tradepedia detail
+const fetchDetail = async (uid) => { if (!record.has(uid)) throw new Error('no record'); return clone(record.get(uid)); };
+
+test('each bot judges by its own learner, after the spread', () => {
+  const c = card('A1', { ev: 1.0, p: 0.1 });
+  // learned points: (1.0 x 100 - 3) / (100 + 3)
+  assert.equal(experiment.edgeOf('lp', c, 3).edge, 0.942);
+  // model: 0.1 x (3 x 100 - 3) / 103 - 0.9
+  assert.equal(experiment.edgeOf('model', c, 3).edge, -0.612);
+  assert.equal(experiment.edgeOf('model', { ...c, ml: { why: 'model not trained yet' } }, 3).edge, null);
+});
+
+test('a run: the learned-points bot takes the trade, the model passes, nothing of the desk is written', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  // first run starts the experiment: cards from before it are never picked up
+  addCard({ ...card('OLD'), created_at: new Date(U(9)).toISOString() });
+  const first = await experiment.run({ now: new Date(U(10)), fetchDetail });
+  assert.equal(first.signals, 0);
+
+  addCard(card('A1', { ev: 1.0, p: 0.1 }));                                        // lp likes it, model does not
+  addCard(card('B2', { status: 'finished' }));                                     // the desk saw it after it ended: never traded
+  addCard({ ...card('C3'), id: 'ro1-tp-C3' });                                     // a re-opened desk trade: not the bots' business
+  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  assert.equal(r.signals, 1);
+  assert.equal(r.opened, 1);
+
+  const s = await experiment.state();
+  const lp = s.bots.lp, model = s.bots.model;
+  assert.equal(lp.open.length, 1);
+  assert.equal(model.open.length, 0);
+  const p = lp.open[0];
+  assert.equal(p.entry, 3003);                     // a buy fills one spread above Tradepedia's entry
+  assert.equal(p.opened_at, new Date(U(10)).toISOString());   // at activation
+  assert.equal(p.volume, 0.1);                     // 1% of $1,000 on a 103-point stop: 0.1 lot = $10.30
+  assert.equal(p.risk_amount, 10.3);
+  assert.equal(lp.log[0].act, 'took');
+  assert.equal(model.log[0].act, 'passed');
+  assert.deepEqual([lp.stats.seen, lp.stats.taken, model.stats.passed], [1, 1, 1]);
+
+  // the same card is never judged twice
+  const again = await experiment.run({ now: new Date(U(10, 20)), fetchDetail });
+  assert.equal(again.signals, 0);
+
+  // only exp:* keys were ever written
+  assert.deepEqual([...new Set(writes)].filter((k) => !k.startsWith('exp:')), []);
+});
+
+test('a trade closes on Tradepedia\'s record, at the moment it happened', async () => {
+  record.set('UA1', { uid: 'UA1', at: U(11), tfSec: 1800, candles: [[U(10), 3000, 3010, 2890, 2895]],
+    raw: { ...card('A1').tp_raw, reachedStopDate: T(10, 40), currentStatus: 'Stop' } });
+  const r = await experiment.run({ now: new Date(U(11)), fetchDetail });
+  assert.equal(r.closed, 1);
+  const s = await experiment.state();
+  const c = s.bots.lp.closed[0];
+  assert.equal(c.exit, 2900);
+  assert.equal(c.pnl, -10.3);
+  assert.equal(c.reason, 'stop-loss');
+  assert.equal(c.closed_at, new Date(U(10, 40)).toISOString());
+  assert.equal(s.bots.lp.balance, 989.7);
+  assert.equal(s.bots.model.balance, 1000);
+  assert.equal(s.bots.lp.open.length, 0);
+});
+
+test('money freed by a close counts before a later signal is judged, not before an earlier one', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const mk = (id, act) => { const c = card(id, { act }); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; return c; };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
+  // 0.1 lot of ETH needs $60 of margin (+20% buffer): 16 trades fit in $1,000, the 17th does not
+  for (let i = 0; i < 17; i++) addCard(mk(`M${i}`, T(10)));
+  const r1 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  assert.equal(r1.opened, 16);
+  let s = await experiment.state();
+  assert.equal(s.bots.lp.log.filter((x) => x.act === 'blocked').length, 1);
+  assert.match(s.bots.lp.log.find((x) => x.act === 'blocked').why, /margin/);
+
+  // M0 hits its stop at 10:40. X activated at 10:30 (still full), Y at 10:50 (after the close)
+  record.set('UM0', { uid: 'UM0', at: U(11), tfSec: 1800, candles: [[U(10), 3000, 3010, 2890, 2895]],
+    raw: { ...mk('M0', T(10)).tp_raw, reachedStopDate: T(10, 40), currentStatus: 'Stop' } });
+  addCard({ ...mk('X', T(10, 30)), created_at: new Date(U(10, 31)).toISOString() });
+  addCard({ ...mk('Y', T(10, 50)), created_at: new Date(U(10, 51)).toISOString() });
+  const r2 = await experiment.run({ now: new Date(U(11)), fetchDetail });
+  assert.equal(r2.closed, 1);
+  s = await experiment.state();
+  const act = (id) => s.bots.lp.log.find((x) => x.id === `tp-${id}`).act;
+  assert.equal(act('X'), 'blocked');
+  assert.equal(act('Y'), 'took');
+  assert.equal(s.bots.lp.open.length, 16);
+  assert.ok(s.bots.lp.open.every((p) => p.risk_amount >= 8 && p.risk_amount <= 12));
+});
+
+test('a sell closes one spread above the level', () => {
+  const p = { id: 'x', symbol: 'ETHUSD', direction: 'SELL', volume: 0.1, entry: 3000, sl: 3100, tp: 2700, target: 't1', opened_at: new Date(U(10)).toISOString() };
+  const det = { at: U(12), tfSec: 1800, candles: [[U(10), 3000, 3000, 2690, 2700]],
+    raw: { en: 3000, s2: 3100, t1: 2700, reachedT1Date: T(11), currentStatus: 'Target 1' } };
+  const ex = experiment.exitOf(p, det, U(12));
+  assert.equal(ex.price, 2703);
+  assert.equal(ex.reason, 'take-profit');
+  assert.equal(ex.at, U(11));
+});

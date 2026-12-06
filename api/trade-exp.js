@@ -1,0 +1,36 @@
+// /api/trade-exp — backend for epical.art/trade/experiment (two test bots on their own paper accounts).
+// Separate from /api/trade: it reads the desk's signal cards and writes only exp:* keys
+// (api/_lib/experiment.js). The 15-minute job is api/trade-exp-poll.mjs.
+//   TRADE_APPROVER_KEY  GET op=state (everything the page shows), POST op=run (check now)
+const crypto = require('crypto');
+const { metric } = require('@vercel/functions');
+const experiment = require('./_lib/experiment');
+
+function sameSecret(given, expected) {
+  if (!given || !expected) return false;
+  const a = Buffer.from(String(given)), b = Buffer.from(String(expected));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex');
+  const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+  if (!sameSecret(m && m[1], process.env.TRADE_APPROVER_KEY)) return res.status(401).json({ error: 'not authorised' });
+  const op = String(req.query.op || '');
+  const started = Date.now();
+  try {
+    if (req.method === 'GET' && op === 'state') return res.status(200).json(await experiment.state());
+    if (req.method === 'POST' && op === 'run') {
+      const run = await experiment.run();
+      metric('trade.exp.run', 1, { trigger: 'page', outcome: run.skipped ? 'busy' : 'ok' });
+      return res.status(200).json({ run, state: await experiment.state() });
+    }
+    return res.status(404).json({ error: 'unknown operation' });
+  } catch (err) {
+    console.error('[trade-exp]', op, err);
+    return res.status(500).json({ error: String((err && err.message) || 'server error').slice(0, 200) });
+  } finally {
+    metric('trade.exp.api.duration_ms', Date.now() - started, { op: op || 'none' });
+  }
+};

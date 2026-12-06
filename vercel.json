@@ -30,12 +30,27 @@
     },
     "api/trade.js": {
       "maxDuration": 300
+    },
+    "api/trade-exp-poll.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ],
+      "maxDuration": 300
+    },
+    "api/trade-exp.js": {
+      "maxDuration": 300
     }
   },
   "schedules": {
     "trade-poll": {
       "schedule": "*/15 * * * *",
       "function": "api/trade-poll"
+    },
+    "trade-exp": {
+      "schedule": "*/15 * * * *",
+      "function": "api/trade-exp-poll"
     }
   }
 }
