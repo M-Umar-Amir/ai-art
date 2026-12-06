@@ -198,6 +198,46 @@ button.row:hover{background:var(--fill-2)}
 .filters button{min-height:36px;border-radius:999px;border:0;background:var(--surface);box-shadow:var(--shadow);padding:0 14px;font-size:14px;font-weight:600;color:var(--text-2);white-space:nowrap}
 .filters button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
 
+/* ---------- sortable lists: Activated · Name · Type · Status · Profit / Loss ---------- */
+.list{container-type:inline-size}
+.lhead{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-bottom:1px solid var(--sep);background:var(--fill-2)}
+.lhead button{min-height:32px;border:0;border-radius:999px;background:var(--surface);color:var(--text-2);font-size:13px;font-weight:600;padding:0 12px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.lhead button[aria-pressed="true"]{background:var(--text);color:var(--bg)}
+.lhead .arr{font-size:10px}
+.lhead .c-end{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.row.trow{display:grid;column-gap:10px;row-gap:2px;align-items:center;
+  grid-template-columns:46px auto minmax(0,1fr) auto auto;
+  grid-template-areas:"time type name status pl" "time detail detail detail end"}
+.trow .c-time{grid-area:time;align-self:start;padding-top:3px;display:grid;line-height:1.25;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.trow .c-time small{font-size:11px;font-weight:500;color:var(--text-2)}
+.c-type{grid-area:type} .c-status{grid-area:status} .c-pl{grid-area:pl} .c-end{grid-area:end} .c-name{grid-area:name} .c-detail{grid-area:detail}
+.trow .c-name{min-width:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.trow .c-detail{font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
+.trow .c-status,.trow .c-pl,.trow .c-end{justify-self:end;text-align:right}
+.trow .c-pl{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trow .reopen-hint{color:var(--blue-text);font-weight:600}
+@container (min-width:640px){
+  .lhead{display:grid;column-gap:10px;padding:8px 16px;background:transparent;
+    grid-template-columns:64px 60px minmax(0,1fr) 120px 104px 76px;grid-template-areas:"time type name status pl end"}
+  .lhead button{background:transparent;border-radius:6px;padding:0 4px;justify-self:start;font-size:12px;letter-spacing:.02em}
+  .lhead button[aria-pressed="true"]{background:transparent;color:var(--text)}
+  .lhead .c-time{grid-area:time} .lhead .c-pl{justify-self:end}
+  .row.trow{grid-template-columns:64px 60px minmax(0,1fr) 120px 104px 76px;
+    grid-template-areas:"time type name status pl end" "time type detail status pl end"}
+  .trow .c-time{align-self:center;padding-top:0}
+  .trow .c-status{justify-self:start;text-align:left}
+}
+.rules-list{margin:12px 0 0;padding-left:22px;font-size:15px;display:grid;gap:6px}
+.rules-list li::marker{color:var(--text-2);font-weight:600}
+.rq{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.rq th,.rq td{padding:7px 4px;border-bottom:1px solid var(--sep);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rq th:first-child,.rq td:first-child{text-align:left;white-space:normal}
+.rq thead th{font-weight:600;color:var(--text-2);font-size:12px}
+.rq tbody th{font-weight:600}
+.rq tr.hl td,.rq tr.hl th{background:color-mix(in srgb,var(--blue) 8%,transparent)}
+.rqwrap{overflow-x:auto;margin:0 -4px}
+
 /* ---------- insights ---------- */
 .ins-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .rule{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0;border-top:1px solid var(--sep)}
@@ -429,7 +469,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <button class="btn primary" type="submit">Check it against my limits</button>
         </form>
       </details>
-      <footer>Practice account (no real money) on live XM prices from Tradepedia. Before any trade opens, the desk checks it again against your limits: 1–2% at risk per trade, and the most at risk at once. There is no daily loss limit, because this is a test account.</footer>
+      <footer>Practice account (no real money) on live XM prices from Tradepedia. Before any trade opens, the desk checks it against the rulebook: only Activated signals, Target 1 at least 1:2 against the stop-loss, the stop-loss losing 1% of equity, and the most at risk at once. There is no daily loss limit, because this is a test account.</footer>
     </section>
 
     <section class="tabpanel" id="p-rulebook" role="tabpanel" aria-labelledby="t-rulebook" hidden>
@@ -441,24 +481,22 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div class="set-col">
           <h2 class="group">Autopilot</h2>
           <div class="set-group">
-            <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Only once its helper (next setting) has proven it can pick winners.</div></div>
+            <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Takes every Activated signal that passes the rulebook.</div></div>
               <input type="checkbox" class="switch" role="switch" id="sAuto" aria-describedby="autoNote"></div>
-            <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Model</b>: a calculator that learned from past signals which kinds tend to win. <b>Rulebook</b>: a simple points list, shown in the Rulebook &amp; model tab. Autopilot waits until it has proven itself, unless you switch on the next setting.</div></div>
-              <div class="mini-seg" id="sAutoBy"><button type="button" data-v="model">Model</button><button type="button" data-v="rulebook">Rulebook</button></div></div>
-            <div class="set-row"><div><div class="t">Use it before it has proven itself</div><div class="d" id="earlyNote">Let autopilot follow its helper now, before the helper has passed its test.</div></div>
+            <div class="set-row"><div><div class="t">Who picks the trades</div><div class="d" id="autoByNote"><b>Rulebook</b>: the fixed rules below. Every Activated Tradepedia signal that passes them is taken, so the results show the quality of Tradepedia's own signals. <b>Model</b>: keeps learning in the background, for later.</div></div>
+              <div class="mini-seg" id="sAutoBy"><button type="button" data-v="rulebook">Rulebook</button><button type="button" data-v="model">Model</button></div></div>
+            <div class="set-row" id="earlyRow" hidden><div><div class="t">Use the model before it has proven itself</div><div class="d" id="earlyNote">Let autopilot follow the model now, before it has passed its test.</div></div>
               <input type="checkbox" class="switch" role="switch" id="sEarly" aria-describedby="earlyNote"></div>
-            <div class="set-row"><div><div class="t"><label for="sProb">Lowest chance to win</label></div><div class="d">Skip a signal if the model gives it less than this chance of reaching the take-profit before the stop-loss.</div></div>
-              <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sProb" min="40" max="90" step="1"><span class="range-val" id="sProbV"></span></div></div>
-            <div class="set-row"><div><div class="t"><label for="sEV">Lowest expected profit</label></div><div class="d" id="evNote">Skip a signal unless trades like it make at least this much on average, after wins, losses and XM's spread.</div></div>
-              <div style="display:flex;align-items:center;gap:8px"><input type="range" id="sEV" min="-20" max="100" step="5"><span class="range-val" id="sEVV"></span></div></div>
           </div>
-          <h2 class="group">Every trade</h2>
+          <h2 class="group">Rulebook · every trade</h2>
           <div class="set-group">
-            <div class="set-row"><div><div class="t">Risk per trade</div><div class="d" id="riskNote">The most one trade can lose if its stop-loss is hit, as a share of the balance.</div></div>
+            <div class="set-row"><div><div class="t">Lowest risk-to-reward</div><div class="d" id="rrNote">Only signals whose Target 1 is at least this many times as far from the entry as the stop-loss are traded.</div></div>
+              <div class="mini-seg" id="sRR"><button type="button" data-v="1.5">1:1.5</button><button type="button" data-v="2">1:2</button><button type="button" data-v="3">1:3</button></div></div>
+            <div class="set-row"><div><div class="t">Risk per trade</div><div class="d" id="riskNote">What hitting the stop-loss loses, as a share of equity.</div></div>
               <div class="mini-seg" id="sRisk"><button type="button" data-v="1">1%</button><button type="button" data-v="1.5">1.5%</button><button type="button" data-v="2">2%</button></div></div>
             <div class="set-row"><div><div class="t">Most at risk at once</div><div class="d" id="maxRiskNote">The most you could lose if every open trade hit its stop-loss together.</div></div>
               <div class="mini-seg" id="sMaxRisk"><button type="button" data-v="5">5%</button><button type="button" data-v="10">10%</button><button type="button" data-v="20">20%</button></div></div>
-            <div class="set-row"><div><div class="t">Where to take profit</div><div class="d">Tradepedia gives three targets. The 1st is closest and reached most often; the 3rd is furthest and pays the most, but is reached less often.</div></div>
+            <div class="set-row"><div><div class="t">Where to take profit</div><div class="d">Tradepedia gives three targets. The 1st is closest and reached most often; the 3rd is furthest and pays the most, but is reached less often. Target 1 always decides whether a signal passes the risk-to-reward rule; this decides where the trade closes.</div></div>
               <div class="mini-seg" id="sTarget"><button type="button" data-v="t1">1st</button><button type="button" data-v="t2">2nd</button><button type="button" data-v="t3">3rd</button></div></div>
             <div class="set-row"><div><div class="t"><label for="sGoal">Goal</label></div><div class="d">The balance you're aiming for, and by when.</div></div>
               <div style="display:flex;gap:8px"><input id="sGoal" inputmode="decimal" style="width:96px;min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 10px;font-family:var(--mono)">
@@ -582,7 +620,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   let key = localStorage.getItem('tradeKey');
   window.addEventListener('hashchange', () => { if (keyFromHash()) { key = localStorage.getItem('tradeKey'); start(); } });
 
-  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'trades', tpFilter = 'all', recentN = 30, allClosed = false;
+  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'trades', tpFilter = 'all', allClosed = false, insWithState = false;
   const armed = {};
 
   async function call(op, payload, query = '') {
@@ -658,7 +696,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('dot').className = 'dot ' + (s.kill ? 'off' : 'on');
     const sc = s.lastscan;
     const last = sc ? ` · checked ${ago(sc.at)}` : '';
-    $('statusText').textContent = (s.kill ? 'Stopped' : st.autopilot ? 'Autopilot on' : 'Running') + last;
+    $('statusText').textContent = (s.kill ? 'Stopped' : st.autopilot ? `Autopilot on · ${st.autoBy === 'model' ? 'Model' : 'Rulebook'}` : 'Running') + last;
     $('modePill').textContent = st.mt5 ? 'Paper + MT5' : 'Paper';
     $('modePill').className = 'pill' + (st.mt5 ? ' blue' : '');
     $('balance').textContent = usd(a.balance);
@@ -673,33 +711,36 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     renderGoal();
 
     $('killBanner').hidden = !s.kill;
-    // best first: by the model once it is ready, otherwise by the rulebook
-    const evNet = (h) => (h.ev_net != null ? h.ev_net : h.ev);
-    const evOf = (i) => (i.ml && (i.ml.ready || st.trustEarly) && i.ml.ev != null ? evNet(i.ml) : i.rb && i.rb.ev != null ? evNet(i.rb) : -9);
-    const pending = s.items.filter((i) => i.status === 'pending').sort((x, y) => evOf(y) - evOf(x));
+    // in the queue of activation times, oldest first (cards no longer jump around)
+    const pending = s.items.filter((i) => i.status === 'pending').sort((x, y) => actAt(x) - actAt(y));
     $('pendingCount').textContent = pending.length || '';
     $('pendingBadge').hidden = !pending.length; $('pendingBadge').textContent = pending.length;
     document.title = pending.length ? `(${pending.length}) Trade Desk` : 'Trade Desk';
     if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);
     seen = new Set(pending.map((i) => i.id));
-    // Autopilot decides once its helper has passed its check, or before it when Settings trusts it early.
-    const helperName = st.autoBy === 'rulebook' ? 'rulebook' : 'model', helper = st.autoBy === 'rulebook' ? s.rulebook : s.model;
-    const waitNote = st.autopilot && !(helper && helper.ready) && st.trustEarly
-      ? `<div class="callout wait-note">Autopilot is following the ${helperName} before it has passed its test, as you chose in Settings. It decides every signal itself, on every timeframe, counting XM's spread. <a href="?tab=settings" data-tab-link="settings">Settings</a></div>`
-      : st.autopilot && !(helper && helper.ready)
-      ? `<div class="callout wait-note">Autopilot is on, but it only decides once its helper, the ${helperName}, has passed its test. It hasn't yet: ${esc(helperName === 'rulebook' ? rulebookWhy(helper) : modelWhy(helper))}. Until then, new signals wait here for your OK. <a href="?tab=rulebook" data-tab-link="rulebook">See the ${helperName}</a></div>` : '';
-    const deciding = st.autopilot && (helper && helper.ready || st.trustEarly);
+    // The rulebook needs no learning, so autopilot on the rulebook never waits. The model decides
+    // once it has passed its check, or before it when Settings trusts it early.
+    const byRules = st.autoBy !== 'model', helper = s.model;
+    const waitNote = !st.autopilot || byRules ? ''
+      : !(helper && helper.ready) && st.trustEarly
+      ? `<div class="callout wait-note">Autopilot is following the model before it has passed its test, as you chose in Settings. Only signals that pass the risk-to-reward rule reach it. <a href="?tab=settings" data-tab-link="settings">Settings</a></div>`
+      : !(helper && helper.ready)
+      ? `<div class="callout wait-note">Autopilot is set to follow the model, which hasn't passed its test yet: ${esc(modelWhy(helper))}. Until then, signals that pass the rulebook wait here for your OK. To trade on the rules alone, set Who picks the trades to Rulebook. <a href="?tab=settings" data-tab-link="settings">Settings</a></div>` : '';
+    const deciding = st.autopilot && (byRules || (helper && helper.ready) || st.trustEarly);
     $('pending').innerHTML = waitNote + (pending.length ? pending.map(cardHTML).join('')
-      : `<p class="empty">${deciding ? 'Autopilot decides as signals arrive. What it takes or skips is listed under Every signal.' : 'Nothing needs your OK. New Tradepedia signals appear here when they activate.'}</p>`);
+      : `<p class="empty">${deciding ? (byRules ? `Autopilot takes every Activated signal that passes the rulebook (Target 1 at least 1:${st.minRR} against the stop-loss). What it takes or skips is listed under Every signal.` : 'Autopilot decides as signals arrive. What it takes or skips is listed under Every signal.') : 'Nothing needs your OK. New Tradepedia signals that pass the rulebook appear here when they activate.'}</p>`);
     $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
-    $('positions').innerHTML = a.positions.length ? `<div class="list">${a.positions.map(positionHTML).join('')}</div>` : '<p class="empty">No open positions.</p>';
+    $('positions').innerHTML = a.positions.length ? `<div class="list">${headHTML('open')}${sorted('open', a.positions, posKey).map(positionHTML).join('')}</div>` : '<p class="empty">No open positions.</p>';
     const net = s.closed.reduce((x, c) => x + c.pnl, 0);
     $('closedSum').innerHTML = s.closed.length ? `<span class="${tone(net)}">${signed(net)}</span>` : '';
-    $('closed').innerHTML = s.closed.length ? `<div class="list">${s.closed.slice(0, allClosed ? 200 : 6).map(closedHTML).join('')}</div>`
+    // the latest closes (the server sends newest first), in the order you picked
+    $('closed').innerHTML = s.closed.length ? `<div class="list">${headHTML('closed')}${sorted('closed', s.closed.slice(0, allClosed ? 200 : 6), closedKey).map(closedHTML).join('')}</div>`
       + (s.closed.length > 6 ? `<button class="btn link small more-btn" type="button" id="closedMore">${allClosed ? 'Show fewer' : `Show all ${s.closed.length}`}</button>` : '')
       : '<p class="empty">No closed trades yet.</p>';
     renderHistory();
     renderSettings();
+    // insights drawn before the account arrived used stand-in settings: draw them again once
+    if (INS && !insWithState) renderInsights();
     tick();
   }
 
@@ -746,10 +787,16 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (!rb || rb.ev == null) return '';
     const ev = rb.ev_net != null ? rb.ev_net : rb.ev;
     const why = (rb.reasons || []).map((x) => `${x.w > 0 ? '▲' : '▼'} ${esc(x.label)} <span class="num">${rUsd(x.w)}</span>`).join(' · ');
-    return `<div class="rbline"><span class="rb-k">Rulebook</span> expects about <b class="${tone(ev)}">${rUsd(ev)}</b> a trade${rb.ev_net != null ? ' after XM’s spread' : ''}${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
+    return `<div class="rbline"><span class="rb-k">Learned points</span> expect about <b class="${tone(ev)}">${rUsd(ev)}</b> a trade${rb.ev_net != null ? ' after XM’s spread' : ''}${rb.ready ? '' : ' <span class="muted">(still learning)</span>'}
       ${why ? `<div class="muted" style="font-size:13px;margin-top:2px">${why}</div>` : ''}</div>`;
   }
   const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '');
+  // The rulebook's verdict on a signal: Target 1 against the stop-loss, and the 1:2 rule.
+  function ruleLine(rr, minRR) {
+    if (rr == null) return '';
+    const min = minRR || (S && S.settings.minRR) || 2, ok = rr + 1e-9 >= min;
+    return `<div class="ml"><span class="rb-k">Rulebook</span><div>Target 1 pays <b>1:${esc(rr)}</b> against the stop-loss · <b class="${ok ? 'pos' : 'neg'}">${ok ? 'passes' : 'below'}</b> the 1:${esc(min)} rule</div></div>`;
+  }
 
   function cardHTML(i) {
     const sig = i.signal || {}, rn = rrNum(sig.entry ?? i.entry_used, sig.sl, sig.tp);
@@ -764,7 +811,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         ${sig.target && sig.target !== 't1' ? `<span class="tag">target ${esc(sig.target.slice(1))}</span>` : ''}
         <span class="timer" data-exp="${esc(i.expires_at || '')}"></span></div>
       <p class="sig-note">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}${act ? ` · activated ${esc(hm(act))}; opens at Tradepedia's entry price` : ''}</p>
-      ${mlHTML(i.ml)}${rbHTML(i.rb)}
+      ${S.settings.autoBy === 'model' ? mlHTML(i.ml) : ''}${ruleLine(i.rr1, i.min_rr)}
       <dl class="facts">
         <div><dt>Entry</dt><dd>${sig.entry == null ? 'Market' : esc(fmtP(sig.entry))}</dd></div>
         <div><dt>Stop-loss</dt><dd>${esc(fmtP(sig.sl))}</dd></div>
@@ -781,31 +828,80 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     </article>`;
   }
 
+  // ---- sortable lists (client, 6 Dec): Activated · Name · Type · Status · Profit / Loss ----
+  // A list keeps its order until you pick another column. The default is the queue of activation
+  // times, oldest first, so rows no longer move up and down as prices change. The choice is kept.
+  const COLS = [['time', 'Activated'], ['name', 'Name'], ['type', 'Type'], ['status', 'Status'], ['pl', 'Profit / Loss']];
+  const SORT_DEFAULT = {k: 'time', dir: 1};
+  let SORTS = {};
+  try { SORTS = JSON.parse(localStorage.getItem('tdSort') || '{}') || {}; } catch (e) { SORTS = {}; }
+  const sortOf = (list) => { const s = SORTS[list]; return s && COLS.some(([k]) => k === s.k) && (s.dir === 1 || s.dir === -1) ? s : SORT_DEFAULT; };
+  function headHTML(list) {
+    const s = sortOf(list);
+    return `<div class="lhead" data-list="${list}" role="group" aria-label="Sort this list">${COLS.map(([k, l]) => {
+      const on = s.k === k;
+      return `<button type="button" class="c-${k}" data-sort="${k}" aria-pressed="${on}" title="Sort by ${l}">${l}<span class="arr" aria-hidden="true">${on ? (s.dir > 0 ? '▲' : '▼') : ''}</span>${on ? `<span class="sr">, ${s.dir > 0 ? 'ascending' : 'descending'}</span>` : ''}</button>`;
+    }).join('')}<span class="c-end"></span></div>`;
+  }
+  const cmp = (a, b) => (typeof a === 'string' || typeof b === 'string' ? String(a).localeCompare(String(b)) : a - b);
+  function sorted(list, rows, key) {
+    const s = sortOf(list);
+    return rows.map((r, i) => ({r, i, v: key(r, s.k), t: key(r, 'time')})).sort((a, b) => {
+      const an = a.v == null || Number.isNaN(a.v), bn = b.v == null || Number.isNaN(b.v);
+      if (an !== bn) return an ? 1 : -1;            // rows without a value go last, either way round
+      return (an ? 0 : cmp(a.v, b.v) * s.dir) || ((a.t || 0) - (b.t || 0)) || (a.i - b.i);
+    }).map((x) => x.r);
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.lhead [data-sort]'); if (!b) return;
+    const list = b.closest('.lhead').dataset.list, s = sortOf(list), k = b.dataset.sort;
+    SORTS[list] = {k, dir: s.k === k ? -s.dir : 1};
+    try { localStorage.setItem('tdSort', JSON.stringify(SORTS)); } catch (err) { /* private browsing */ }
+    render();
+    const again = document.querySelector(`.lhead[data-list="${list}"] [data-sort="${k}"]`); if (again) again.focus();
+  });
+  // when a signal activated (the desk's trade opens then)
+  const actAt = (i) => Date.parse((i.tp && i.tp.dates && i.tp.dates.activation) || i.created_at) || 0;
+  function whenCell(iso) {
+    const d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d)) return '<span class="c-time"></span>';
+    return `<span class="c-time"><time datetime="${esc(d.toISOString())}">${esc(d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}))}</time><small>${esc(d.toLocaleDateString([], {day: 'numeric', month: 'short'}))}</small></span>`;
+  }
+  const plWord = (v) => (v == null ? null : v > 0 ? 'Profit' : v < 0 ? 'Loss' : 'Even');
+  const plChip = (v) => (v == null ? '<span class="muted">–</span>' : `<span class="chip ${v > 0 ? 'ok' : v < 0 ? 'bad' : ''}">${plWord(v)}</span>`);
+  const posKey = (p, k) => (k === 'time' ? Date.parse(p.opened_at) : k === 'name' ? p.symbol : k === 'type' ? p.direction : k === 'status' ? plWord(p.pnl) : p.pnl);
+  const closedKey = (c, k) => (k === 'time' ? Date.parse(c.opened_at) : k === 'name' ? c.symbol : k === 'type' ? c.direction
+    : k === 'status' ? `${plWord(c.pnl)} ${exitWord(c.reason, c.target)}` : c.pnl);
+
   function positionHTML(p) {
     const armedClose = isArmed('c' + p.id);
-    return `<div class="row" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="Chart for ${esc(p.symbol)}">
-      <div class="main"><div class="l1"><span class="side-tag ${esc(p.direction)}">${esc(p.direction)}</span><span class="sym">${esc(p.symbol)}</span>
-        <span class="muted num" style="font-size:14px">${esc(p.volume)} lot</span></div>
-        <div class="detail num">${esc(fmtP(p.entry))} → ${esc(fmtP(p.mark))} · stop ${esc(fmtP(p.sl))} · target ${esc(fmtP(p.tp))}</div></div>
-      <div class="right"><span class="pl ${tone(p.pnl)}">${signed(p.pnl)}</span>
-        <button class="btn small${armedClose ? ' armed' : ''}" type="button" data-close="${esc(p.id)}">${armedClose ? 'Confirm' : 'Close'}</button></div></div>`;
+    return `<div class="row trow" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="Chart for ${esc(p.symbol)}">
+      ${whenCell(p.opened_at)}
+      <span class="c-type"><span class="side-tag ${esc(p.direction)}">${esc(p.direction)}</span></span>
+      <span class="c-name"><span class="sym">${esc(p.symbol)}</span></span>
+      <span class="c-detail num">${esc(p.volume)} lot · ${esc(fmtP(p.entry))} → ${esc(fmtP(p.mark))} · stop ${esc(fmtP(p.sl))} · target ${esc(fmtP(p.tp))}</span>
+      <span class="c-status">${plChip(p.pnl)}</span>
+      <span class="c-pl ${tone(p.pnl)}">${signed(p.pnl)}</span>
+      <span class="c-end"><button class="btn small${armedClose ? ' armed' : ''}" type="button" data-close="${esc(p.id)}">${armedClose ? 'Confirm' : 'Close'}</button></span></div>`;
   }
 
   // A trade you closed yourself can be re-opened, unless its signal already has an open trade.
   const reopenable = (c) => { if (c.reason !== 'closed manually') return false; const root = c.id.replace(/^ro\d+-/, '');
     return !S.account.positions.some((p) => p.id === root || p.id.endsWith('-' + root)); };
   function closedHTML(c) {
-    return `<button class="row" type="button" data-open="${esc(c.id)}"${reopenable(c) ? ' aria-label="' + esc(c.symbol) + ', closed by you: open to re-open it"' : ''}>
-      <div class="main"><div class="l1"><span class="side-tag ${esc(c.direction)}">${esc(c.direction)}</span><span class="sym">${esc(c.symbol)}</span>
-        <span class="chip ${c.reason === 'take-profit' ? 'ok' : c.reason === 'stop-loss' ? 'bad' : ''}">${esc(exitWord(c.reason, c.target))}</span></div>
-        <div class="detail num">${esc(c.volume)} lot · ${esc(fmtP(c.entry))} → ${esc(fmtP(c.exit))}</div></div>
-      <div class="right"><span class="pl ${tone(c.pnl)}">${signed(c.pnl)}</span>${reopenable(c) ? '<span class="reopen-hint">Re-open…</span>' : ''}<time>${esc(ago(c.closed_at))}</time></div>
-      <span class="chev" aria-hidden="true">›</span></button>`;
+    return `<button class="row trow" type="button" data-open="${esc(c.id)}"${reopenable(c) ? ' aria-label="' + esc(c.symbol) + ', closed by you: open to re-open it"' : ''}>
+      ${whenCell(c.opened_at)}
+      <span class="c-type"><span class="side-tag ${esc(c.direction)}">${esc(c.direction)}</span></span>
+      <span class="c-name"><span class="sym">${esc(c.symbol)}</span></span>
+      <span class="c-detail num">${esc(exitWord(c.reason, c.target))} · ${esc(c.volume)} lot · ${esc(fmtP(c.entry))} → ${esc(fmtP(c.exit))} · closed ${esc(ago(c.closed_at))}${reopenable(c) ? ' · <span class="reopen-hint">Re-open…</span>' : ''}</span>
+      <span class="c-status">${plChip(c.pnl)}</span>
+      <span class="c-pl ${tone(c.pnl)}">${signed(c.pnl)}</span>
+      <span class="c-end chev" aria-hidden="true">›</span></button>`;
   }
 
   const LABEL = {received:'Checking', approved:'Approved', executed:'Taken', rejected:'Blocked', denied:'Denied',
     expired:'Expired', failed:'Failed', blocked:'Blocked at approval', suspended:'Held back', skipped:'Skipped', pending:'Needs your OK',
-    finished:'Already over'};
+    finished:'Already over', cancelled:'Cancelled'};
 
   // Tradepedia's own words for where a signal stands: Waiting (posted, not active yet), Activated,
   // Target 1/2/3, Stop, Closed (Tradepedia's early exit) and Cancelled.
@@ -823,7 +919,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const tpTone = (w) => (/^Target/.test(w) ? 'ok' : w === 'Stop' ? 'bad' : w === 'Waiting' ? 'wait' : w === 'Activated' ? 'live' : '');
   // How a desk trade ended, in Tradepedia's words (the target is the one the desk aimed for).
   const exitWord = (reason, target) => (reason === 'take-profit' ? `Target ${String(target || 't1').slice(1)}` : reason === 'stop-loss' ? 'Stop'
-    : reason === 'closed by Tradepedia' ? 'Closed' : reason === 'closed manually' ? 'Closed by you' : reason || '');
+    : reason === 'closed by Tradepedia' ? 'Closed' : reason === 'cancelled by Tradepedia' ? 'Cancelled' : reason === 'closed manually' ? 'Closed by you' : reason || '');
   // Tradepedia's status for the signal, and what following it to the desk's target came to.
   function tpTxt(i) {
     const w = tpWord(i); if (!w) return '';
@@ -841,9 +937,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function deskDid(i) {
     const res = i.result || {}, sig = i.signal || {};
     switch (i.status) {
-      case 'executed': return `<b>Taken</b> · ${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}`
+      case 'executed': return `<b>Taken</b> · ${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}${i.rr1 != null ? ' · Target 1 pays 1:' + esc(i.rr1) : ''}`
         + `${i.reopen_of ? ' · re-opened by you' : i.auto ? ' · by autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook' : ' (model') + (i.auto_early ? ', before its test)' : ')') : ' · approved by you'}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
-      case 'skipped': return `<b>Skipped by autopilot</b> · ${esc(plain(i.skip_reason || ''))}`;
+      case 'skipped': return i.skip_by === 'rr' ? `<b>Not taken: below the rulebook</b> · ${esc(plain(i.skip_reason || ''))}` : `<b>Skipped by autopilot</b> · ${esc(plain(i.skip_reason || ''))}`;
+      case 'cancelled': return `<b>Cancelled</b> · ${esc(i.finish_note || 'Tradepedia cancelled this signal')}`;
       case 'denied': return `<b>Denied by you</b> · stop ${esc(fmtP(sig.sl))} · target ${esc(fmtP(sig.tp))}`;
       case 'expired': return '<b>Not taken</b> · not approved in time';
       case 'finished': return `<b>Not taken</b> · ${esc(i.finish_note || 'Tradepedia had already finished this signal')}`;
@@ -851,24 +948,30 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       default: return `<b>Not taken</b> · ${esc(plainList([...(i.suspends || []), ...(i.rejects || [])]).join(' · ') || plain(res.message || 'outside your limits'))}`;
     }
   }
+  // What following a signal to the desk's target came to, by Tradepedia's record (in R).
+  const resultOf = (i) => { const t = (i.signal && i.signal.target) || 't1'; return i.shadow && i.shadow.r ? i.shadow.r[t] ?? null : null; };
+  const everyKey = (i, k) => (k === 'time' ? actAt(i) : k === 'name' ? (i.broker_symbol || (i.signal || {}).symbol || '') : k === 'type' ? (i.signal || {}).direction
+    : k === 'status' ? (tpWord(i) || 'Your own signal') : resultOf(i));
   function renderHistory() {
     const base = S.items.filter((i) => i.status !== 'pending');
     renderTpFilters(base);
-    const list = base.filter((i) => tpFilter === 'all' || tpWord(i) === tpFilter);
+    const list = sorted('every', base.filter((i) => tpFilter === 'all' || tpWord(i) === tpFilter), everyKey);
     $('recentCount').textContent = list.length ? `${list.length} signal${list.length === 1 ? '' : 's'}` : '';
-    $('recent').innerHTML = list.length ? `<div class="list">${list.slice(0, recentN).map((i) => {
-      const sig = i.signal || {}, w = tpWord(i), t = sig.target || 't1', v = i.shadow && i.shadow.r ? i.shadow.r[t] : null;
-      return `<button class="row" type="button" data-open="${esc(i.id)}"><div class="main">
-          <div class="l1"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span><span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>
-            <span class="chip ${w ? tpTone(w) : ''}">${esc(w || 'Your own signal')}</span></div>
-          <div class="detail">${deskDid(i)}</div></div>
-        <div class="right">${v != null ? `<span class="pl ${tone(v)}" title="What following this signal to target ${esc(t.slice(1))} came to, at your risk per trade">${rUsd(v)}</span>` : ''}<time>${esc(ago(i.created_at))}</time></div>
-        <span class="chev" aria-hidden="true">›</span></button>`;
-    }).join('')}</div>${list.length > recentN ? `<button class="btn link small more-btn" type="button" id="recentMore">Show ${Math.min(30, list.length - recentN)} more</button>` : ''}`
+    $('recent').innerHTML = list.length ? `<div class="list">${headHTML('every')}${list.map((i) => {
+      const sig = i.signal || {}, w = tpWord(i), t = sig.target || 't1', v = resultOf(i);
+      const tf = i.tp && i.tp.timeframe;
+      return `<button class="row trow" type="button" data-open="${esc(i.id)}">
+        ${whenCell(new Date(actAt(i)).toISOString())}
+        <span class="c-type"><span class="side-tag ${esc(sig.direction)}">${esc(sig.direction)}</span></span>
+        <span class="c-name"><span class="sym">${esc(i.broker_symbol || sig.symbol)}</span>${tf ? `<span class="tag">${esc(tf)}</span>` : ''}</span>
+        <span class="c-detail">${deskDid(i)}</span>
+        <span class="c-status"><span class="chip ${w ? tpTone(w) : ''}">${esc(w || 'Your own signal')}</span></span>
+        <span class="c-pl">${v != null ? `<span class="${tone(v)}" title="What following this signal to target ${esc(t.slice(1))} came to, at your risk per trade">${rUsd(v)}</span>` : '<span class="muted">–</span>'}</span>
+        <span class="c-end chev" aria-hidden="true">›</span></button>`;
+    }).join('')}</div>`
       : '<p class="empty">No signals with this Tradepedia status.</p>';
   }
-  $('tpFilters').addEventListener('click', (e) => { const b = e.target.closest('[data-tf]'); if (!b) return; tpFilter = b.dataset.tf; recentN = 30; renderHistory(); });
-  $('recent').addEventListener('click', (e) => { if (e.target.id === 'recentMore') { recentN += 30; renderHistory(); } });
+  $('tpFilters').addEventListener('click', (e) => { const b = e.target.closest('[data-tf]'); if (!b) return; tpFilter = b.dataset.tf; renderHistory(); });
   $('closed').addEventListener('click', (e) => { if (e.target.id === 'closedMore') { allClosed = !allClosed; render(); } });
 
   function tick() {
@@ -887,8 +990,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (Date.now() - settingsDirty > 4000) {
       $('sAuto').checked = st.autopilot;
       $('sEarly').checked = !!st.trustEarly;
-      $('sProb').value = Math.round(st.minProb * 100); $('sProbV').textContent = Math.round(st.minProb * 100) + '%';
-      $('sEV').value = Math.round(st.minEV * 100); $('sEVV').textContent = rUsd(st.minEV); evNote(st.minEV);
+      document.querySelectorAll('#sRR button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === st.minRR)));
       document.querySelectorAll('#sRisk button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === st.riskPct)));
       document.querySelectorAll('#sTarget button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.target)));
       document.querySelectorAll('#sAutoBy button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.autoBy)));
@@ -897,20 +999,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       if (document.activeElement !== $('sGoal')) $('sGoal').value = st.goal.amount;
       if (document.activeElement !== $('sGoalBy')) $('sGoalBy').value = st.goal.by;
     }
-    const book = S.rulebook;
-    if (st.autoBy === 'rulebook') {
-      $('autoNote').textContent = book && book.ready
-        ? `The rulebook has proven itself: of its last guesses, the signals it liked made ${rUsd(book.picked.avg)} each, against ${rUsd(book.all.avg)} for all signals. Signals it skips are listed under Trades, in Every signal.`
-        : st.trustEarly ? `The rulebook hasn't proven itself yet (${rulebookWhy(book)}), but you've told autopilot to follow it anyway.`
-        : `Waiting for the rulebook to prove itself: ${rulebookWhy(book)}. Until then every signal waits for you.`;
+    $('earlyRow').hidden = st.autoBy !== 'model';
+    if (st.autoBy !== 'model') {
+      $('autoNote').textContent = `Takes every Activated Tradepedia signal whose Target 1 pays at least 1:${st.minRR} against its stop-loss, sized so the stop-loss loses ${st.riskPct}% of equity. There is nothing to learn first, so it never waits. What it takes or skips is listed under Trades, in Every signal.`;
     } else {
       $('autoNote').textContent = m && m.ready
         ? `The model has proven itself on ${m.metrics.test} recent signals it never saw: the ones it would have taken made ${rUsd(m.metrics.picked_avg_r)} each, against ${rUsd(m.metrics.all_avg_r)} for all of them. Signals it skips are listed under Trades, in Every signal.`
         : st.trustEarly ? `The model hasn't proven itself yet (${modelWhy(m)}), but you've told autopilot to follow it anyway.`
         : `Waiting for the model to prove itself: ${modelWhy(m)}. Until then every signal waits for you.`;
     }
-    const per = Math.floor(st.maxOpenRisk / st.riskPct);
-    $('riskNote').textContent = `The most one trade can lose if its stop-loss is hit: ${st.riskPct}% of your ${usd(S.account.balance)} balance is ${usd(riskAmt())}.`;
+    const per = Math.floor(st.maxOpenRisk / st.riskPct), eqRisk = S.account.equity * st.riskPct / 100;
+    const lo = +(st.riskPct * 0.8).toFixed(2), hi = +(st.riskPct * 1.2).toFixed(2);
+    $('riskNote').textContent = `Each trade is sized so that hitting its stop-loss loses ${st.riskPct}% of equity: about ${usd(eqRisk)} now. Trade sizes come in steps, so it lands between ${lo}% and ${hi}%; a signal whose smallest size would lose more than ${hi}% is not taken.`;
+    $('rrNote').textContent = `Only signals whose Target 1 is at least ${st.minRR} times as far from the entry as the stop-loss are traded, using Tradepedia's own entry, stop-loss and Target 1. At ${usd(eqRisk)} risked, Target 1 must be worth ${usd(eqRisk * st.minRR)} or more.`;
     $('maxRiskNote').textContent = `The most you could lose if every open trade hit its stop-loss together: ${usd(S.account.balance * st.maxOpenRisk / 100)}, room for ${per} trades at ${st.riskPct}% each.`;
     const ea = S.mt5 && S.mt5.status, online = ea && Date.now() - Date.parse(ea.seen_at) < 5 * 60000;
     $('eaPill').textContent = online ? 'Connected' : ea ? 'Offline' : 'Not connected';
@@ -942,13 +1043,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   $('sAuto').addEventListener('change', (e) => saveSettings({autopilot: e.target.checked}));
   $('sEarly').addEventListener('change', (e) => saveSettings({trustEarly: e.target.checked}));
   $('sMt5').addEventListener('change', (e) => saveSettings({mt5: e.target.checked}));
-  $('sProb').addEventListener('input', (e) => { settingsDirty = Date.now(); $('sProbV').textContent = e.target.value + '%'; });
-  $('sProb').addEventListener('change', (e) => saveSettings({minProb: Number(e.target.value) / 100}));
-  function evNote(v) {
-    $('evNote').textContent = `Skip a signal unless trades like it make at least this much on average, after wins, losses and XM's spread. At ${usd(riskAmt())} risked a trade, that is ${cents(v)}. $0 means break even.`;
-  }
-  $('sEV').addEventListener('input', (e) => { settingsDirty = Date.now(); const v = Number(e.target.value) / 100; $('sEVV').textContent = rUsd(v); evNote(v); });
-  $('sEV').addEventListener('change', (e) => saveSettings({minEV: Number(e.target.value) / 100}));
+  $('sRR').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({minRR: Number(b.dataset.v)}); });
   $('sRisk').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({riskPct: Number(b.dataset.v)}); });
   $('sTarget').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({target: b.dataset.v}); });
   $('sAutoBy').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({autoBy: b.dataset.v}); });
@@ -985,8 +1080,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         ${spark(x.series, c)}
         <div class="val ${tone(x.w)}">${rUsd(x.w)}<small>${today(x.d24) || 'no change today'}</small></div></div>`;
     };
-    return `<section class="card" id="rulebookCard"><div class="ins-head"><div><h3 class="section-title">Rulebook</h3>
-      <p class="section-sub">Simple rules, each worth a little plus or minus; the rules that fit a signal add up to its guess. After each finished signal, every rule that fitted moves 1% towards the real result, so one trade barely changes it.</p></div>
+    return `<section class="card" id="rulebookCard"><div class="ins-head"><div><h3 class="section-title">Learned points <span class="muted" style="font-weight:400">(for later)</span></h3>
+      <p class="section-sub">Kept learning for later; it does not pick trades. Simple traits, each worth a little plus or minus; the traits that fit a signal add up to its guess. After each finished signal, every trait that fitted moves 1% towards the real result, so one trade barely changes it.</p></div>
       <span class="pill${tr.ready ? ' blue' : ''}">${tr.ready ? 'Ready' : 'Still learning'}</span></div>
       <dl class="kv"><dt>Finished signals it learned from</dt><dd>${(B.steps || 0).toLocaleString()} <span class="muted" style="font-weight:400">· ${B.steps24 || 0} in the last 24 h</span></dd>
         <dt>Its starting guess for any signal</dt><dd class="${tone(B.bias)}">${rUsd(B.bias)} <span class="muted" style="font-weight:400">${today(B.bias24)}</span></dd>
@@ -1035,13 +1130,47 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('opacity', '0'); });
   }
 
+  // ---- the rulebook (the rules the desk trades by) and what Tradepedia's signals did under them ----
+  function rulesHTML(I) {
+    const st = (S && S.settings) || {minRR: 2, riskPct: 1, maxOpenRisk: 20, target: 't1', autoBy: 'rulebook', autopilot: false};
+    const R = I.research, T = I.rules_track, dm = (iso) => new Date(iso).toLocaleDateString([], {day: 'numeric', month: 'short'});
+    const mode = st.autoBy === 'model' ? 'Autopilot follows the model; these rules still decide which signals can be traded.'
+      : st.autopilot ? 'Autopilot follows these rules now.' : 'Autopilot is off: signals that pass wait for your OK.';
+    const qrow = (label, g, hl) => (g && g.n ? `<tr${hl ? ' class="hl"' : ''}><th scope="row">${label}</th><td>${g.n.toLocaleString()}</td><td>${g.finished ? pct(g.win) : '–'}</td>
+      <td>${g.target.toLocaleString()}</td><td>${g.stop.toLocaleString()}</td><td>${g.closed.toLocaleString()}</td><td class="${tone(g.avg_r)}">${g.finished ? rUsd(g.avg_r) : '–'}</td><td class="${tone(g.avg_r_net)}">${g.avg_r_net != null && g.finished ? rUsd(g.avg_r_net) : '–'}</td></tr>` : '');
+    const head = (first) => `<thead><tr><th>${first}</th><th>Signals</th><th>Won</th><th>Target ${R ? R.target.slice(1) : 1}</th><th>Stop</th><th>Closed early</th><th>Per trade</th><th>After XM's spread</th></tr></thead>`;
+    const brk = (title, list, name) => (list && list.length ? `<details class="more"><summary>${title}</summary><div class="rqwrap"><table class="rq">${head(name)}<tbody>${list.map((g) => qrow(esc(g.name), g)).join('')}</tbody></table></div></details>` : '');
+    return `<section class="card" id="rulesCard"><div class="ins-head"><div><h3 class="section-title">Rulebook</h3>
+        <p class="section-sub">The rules the desk trades by. ${mode}</p></div>
+        <span class="pill blue">Trading</span></div>
+      <ol class="rules-list">
+        <li>Only signals Tradepedia has <b>Activated</b> are traded. Waiting signals never are.</li>
+        <li>Target 1 must pay at least <b>1:${st.minRR}</b> against the stop-loss, on Tradepedia's own levels.</li>
+        <li>Hitting the stop-loss loses <b>${st.riskPct}% of equity</b> (about ${usd(S ? S.account.equity * st.riskPct / 100 : 10)} now).</li>
+        <li>A signal Tradepedia <b>Cancels</b> is cancelled here too: a waiting card is withdrawn, an open trade closed.</li>
+        <li>All open trades together never risk more than <b>${st.maxOpenRisk}%</b> of equity.</li>
+        <li>Profit is taken at <b>Target ${st.target.slice(1)}</b>.</li>
+      </ol>
+      ${T ? `<div class="callout">Since the rulebook took over (${dm(T.since)}): <b>${T.signals}</b> activated signal${T.signals === 1 ? '' : 's'}, <b>${T.taken}</b> taken, ${T.below_rr} below 1:${st.minRR}, ${T.blocked} held back by the risk limits${T.over ? `, ${T.over} already over or cancelled` : ''}.
+        ${T.closed ? `Closed so far: <b>${T.closed}</b> (${T.won} won, ${T.lost} lost), <b class="${tone(T.net)}">${signed(T.net)}</b>.` : 'No trade has closed yet.'}</div>` : ''}
+      ${R && R.all.n ? `<h4 style="margin:20px 0 0;font-size:15px">Tradepedia's signal quality under this rule</h4>
+        <p class="section-sub">All ${R.all.n.toLocaleString()} activated signals the desk has recorded, ${dm(R.first)}–${dm(R.last)}, followed to Target ${R.target.slice(1)} or the stop-loss as Tradepedia recorded them. Dollar figures are at ${usd(riskAmt())} risked a trade; the last column takes off XM's spread.</p>
+        <div class="rqwrap"><table class="rq">${head('')}<tbody>
+          ${qrow(`Pass 1:${R.min_rr}`, R.pass, true)}${qrow(`Below 1:${R.min_rr}`, R.fail)}${qrow('All signals', R.all)}</tbody></table></div>
+        ${R.pass.running ? `<p class="section-sub" style="margin-top:6px">${R.pass.running} passing signal${R.pass.running === 1 ? ' is' : 's are'} still running and not counted yet.</p>` : ''}
+        ${brk('Passing signals by timeframe', R.by_timeframe, 'Timeframe')}${brk('Passing signals by market type', R.by_class, 'Market')}${brk('Passing signals: buys and sells', R.by_side, 'Side')}` : ''}
+    </section>`;
+  }
+
   // ---- insights ----
   const dimLabel =(c) => c.map(([k, v]) => ({side: v === 'BUY' ? 'Buys' : v === 'SELL' ? 'Sells' : v, timeframe: v, class: v, symbol: v}[k] || v)).join(' · ');
   function renderInsights() {
     const I = INS; if (!I) return;
+    insWithState = !!S;
     const st = (S && S.settings) || {riskPct: 1};
     const parts = [];   // dollar figures below use riskAmt(): today's balance x risk per trade
-    // Rulebook
+    // Rulebook (the rules the desk trades by), then the learned points (for later)
+    parts.push(rulesHTML(I));
     if (I.rulebook) parts.push(rulebookHTML(I.rulebook));
     // Best combinations
     const rules = I.rules || {};
@@ -1085,7 +1214,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const hv = S && S.harvest;
     const dm = (iso) => new Date(iso).toLocaleDateString([], {day:'numeric', month:'short'});
     parts.push(`<section class="card"><div class="ins-head"><div><h3 class="section-title">Model</h3>
-      <p class="section-sub">A calculator that learned from past Tradepedia signals which kinds tend to win. To be trusted, it is tested on the most recent signals, which it never saw while learning. ${M ? (M.ready ? 'It passed, so Autopilot may use it.' : `Not ready yet: ${esc(modelWhy(M))}.`) : 'It has not learned yet.'}</p></div>
+      <p class="section-sub">A calculator that learned from past Tradepedia signals which kinds tend to win. ${st.autoBy === 'model' ? '' : 'It keeps learning for later; it does not pick trades while Who picks the trades is set to Rulebook. '}To be trusted, it is tested on the most recent signals, which it never saw while learning. ${M ? (M.ready ? 'It passed.' : `Not ready yet: ${esc(modelWhy(M))}.`) : 'It has not learned yet.'}</p></div>
       <span class="pill${M && M.ready ? ' blue' : ''}">${M && M.ready ? 'Ready' : 'Still learning'}</span></div>
       ${M && M.metrics ? `<dl class="kv"><dt>Past signals it learned from</dt><dd>${M.n.toLocaleString()}</dd>
         <dt>Tested on (signals it never saw)</dt><dd>${M.metrics.test} <span class="muted" style="font-weight:400">${dm(M.metrics.test_from)}–${dm(M.metrics.test_to)}</span></dd>
@@ -1112,8 +1241,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div style="margin-top:12px">${L.lessons.map((x) => `<div class="lesson"><h4><span aria-hidden="true">${x.tone === 'good' ? '✓' : '!'}</span>${esc(x.title)}</h4>
           <p>${esc(x.text)}</p><p class="fix">${esc(x.rule)}</p></div>`).join('')}</div></section>`);
     }
-    // Two columns on wide screens: the rulebook and its best combinations on the left; the model first on the right.
-    const left = parts.filter((p) => p.includes('id="rulebookCard"') || p.includes('>Best combinations<'));
+    // Two columns on wide screens: the rulebook and the best combinations on the left; the model first on the right.
+    const left = parts.filter((p) => p.includes('id="rulesCard"') || p.includes('>Best combinations<'));
     const right = parts.filter((p) => !left.includes(p)).sort((a, b) => b.includes('>Model</h3>') - a.includes('>Model</h3>'));
     $('insights').innerHTML = `<div class="ins-col">${left.join('')}</div><div class="ins-col">${right.join('')}</div>`;
     if (I.rulebook) wireRulebookChart(I.rulebook);
@@ -1311,7 +1440,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (data.info && data.info.score != null) facts.push(['Tradepedia score', `${data.info.score}/10`], ['Trend quality', `${data.info.trend_quality ?? '–'}/10`],
       ['Strategy', esc(data.info.strategy || '–'), 1], ['Pattern', esc(data.info.pattern || data.info.type || '–'), 1]);
     $('shFacts').innerHTML = facts.map(([k, v, text]) => `<div><dt>${k}</dt><dd${text ? ' class="text"' : ''}>${v}</dd></div>`).join('');
-    $('shMl').innerHTML = mlHTML(data.ml) + rbHTML(data.rb);
+    const rr1 = item && item.rr1 != null ? item.rr1 : (() => { const v = rrNum(L.entry, L.sl, L.t1); return v == null ? null : Math.round(v * 100) / 100; })();
+    $('shMl').innerHTML = ruleLine(rr1, item && item.min_rr) + (S.settings.autoBy === 'model' ? mlHTML(data.ml) : '') + rbHTML(data.rb);
     $('shDesc').textContent = (data.info && data.info.description) || '';
     const foot = [];
     if (data.info && data.info.image) foot.push(`<a href="${esc(data.info.image)}" target="_blank" rel="noopener noreferrer">Tradepedia's chart ↗</a>`);

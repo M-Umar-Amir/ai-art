@@ -13,6 +13,7 @@ const tradepedia = require('./tradepedia');
 const learn = require('./learn');
 const rulebook = require('./rulebook');
 const settings = require('./settings');
+const deskRules = require('./rules');
 
 const DAY = 86400;
 const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
@@ -27,7 +28,7 @@ function tpState(raw, target = 't1') {
   if (!ended) return { act, ended: false };
   const r = o.r[target], at = o.at[target] || o.exit || o.stop || null;
   const how = r === -1 ? 'hit the stop' : o.exit && o.at[target] === o.exit ? 'closed the signal early'
-    : r > 0 ? `reached ${target.toUpperCase()}` : 'ended the signal';
+    : r > 0 ? `reached ${target.toUpperCase()}` : /cancel/i.test(o.status) ? 'cancelled the signal' : 'ended the signal';
   return { act, ended: true, at, how };
 }
 const endedNote = (ts, when) => `Tradepedia ${ts.how}${ts.at ? ` at ${hhmm(ts.at)} UTC` : ''}, before ${when}, so it was not traded (no trades after the fact)`;
@@ -58,7 +59,8 @@ const spreadOf = (ctx, symbol) => (ctx.quote && ctx.quote.ask > ctx.quote.bid ? 
   : (INSTRUMENTS[symbol] && INSTRUMENTS[symbol].spread) || 0);
 
 const uidOf = (item) => (item.source === 'tradepedia' && item.signal && item.signal.provider_id) || null;
-const rulesFor = (st) => ({ ...RULES, targetPct: st.riskPct, maxOpenRiskPct: st.maxOpenRisk });
+// Rule 3 (stop-loss = 1% of equity) and the most at risk at once, from Settings.
+const rulesFor = (st) => deskRules.riskRules(RULES, st);
 
 // A Tradepedia trade fills at Tradepedia's entry price, as of its activation date.
 function activationFill(item) {
@@ -188,13 +190,27 @@ async function assess(item) {
     await addItem(item);
     return item;
   }
+  // Rule 2: Tradepedia's target 1 must pay at least 1:2 (Settings) against its stop-loss, or the
+  // signal is not traded at all, by autopilot or by hand. Hard limits (stop all, no price) come first.
+  const rr1 = deskRules.rr1(item, ctx.quote);
+  item.rr1 = rr1;
+  item.min_rr = st.minRR;
+  if (d.action !== 'SUSPEND' && rr1 != null && !deskRules.passes(rr1, st.minRR)) {
+    item.status = 'skipped';
+    item.skip_by = 'rr';
+    item.skip_reason = `risk-to-reward ${deskRules.rrText(rr1)} at target 1 is below ${deskRules.rrText(st.minRR)}`;
+    item.status_at = now.toISOString();
+    await addItem(item);
+    return item;
+  }
   if (d.action === 'EXECUTE' || d.action === 'NEEDS_APPROVAL') await db().set(K.fp(fp), item.id, { ex: 3 * DAY });
   if (d.action === 'EXECUTE') await fill(item, d, ctx, st);
   else if (d.action === 'NEEDS_APPROVAL') {
     const onlyAutoOff = d.reviews.every((r) => /switched off/.test(r));
-    // Autopilot follows the model, or the rulebook (Settings), once that one has passed its check,
-    // or before it, when Settings says to trust it early. Either way it judges the expected
-    // result after XM's spread, on every timeframe.
+    // Autopilot follows the rulebook (the rules above: every activated signal that passed them is
+    // taken, no learning needed) or the model (Settings). The model is followed once it has passed
+    // its check, or before it when Settings says so, and takes a signal when it expects a profit
+    // after XM's spread. The learned points (item.rb) keep learning for later and decide nothing.
     const ml = item.ml, rb = item.rb;
     const sign = (v) => (v > 0 ? '+' : '');
     const spread = spreadOf(ctx, symbol);
@@ -205,13 +221,10 @@ async function assess(item) {
       : `expected ${sign(ev)}${ev}R before the spread and ${sign(net)}${net}R after it`);
     let judge = null;
     if (st.autoBy === 'rulebook') {
-      if (usable(rb) && rb.ev != null) {
-        const ev = rb.ev_net ?? rb.ev;
-        judge = { by: 'rulebook', early: !rb.ready, ok: ev >= st.minEV, why: `rulebook: ${evWords(rb.ev, rb.ev_net)}` };
-      }
+      if (rr1 != null) judge = { by: 'rulebook', early: false, ok: true, why: `rulebook: risk-to-reward ${deskRules.rrText(rr1)} at target 1` };
     } else if (usable(ml) && ml.p != null && ml.ev != null) {
       const ev = ml.ev_net ?? ml.ev;
-      judge = { by: 'model', early: !ml.ready, ok: ml.p >= st.minProb && ev >= st.minEV,
+      judge = { by: 'model', early: !ml.ready, ok: ev > 0,
         why: `model: ${Math.round(ml.p * 100)}% chance of the target, ${evWords(ml.ev, ml.ev_net)}` };
     }
     if (st.autopilot && onlyAutoOff && judge) {
@@ -377,6 +390,64 @@ async function closePosition(id) {
   return rec;
 }
 
+// Rule 4: a signal Tradepedia cancels is cancelled on the desk. A card waiting for an OK is
+// withdrawn; an open trade is closed at the market (and on MT5). Tradepedia normally cancels only
+// signals that never activated, which the desk never trades, so this is the safety net.
+const itemIdOf = (uid) => `tp-${String(uid).slice(0, 20)}`;
+async function cancelSignals(uids, { note = 'Tradepedia cancelled this signal' } = {}) {
+  const out = { withdrawn: 0, closed: 0 };
+  const list = [...new Set((uids || []).filter(Boolean))];
+  if (!list.length) return out;
+  const [open, recent] = await Promise.all([paper.positions(), recentItems(80)]);
+  for (const uid of list) {
+    const item = recent.find((i) => uidOf(i) === uid && i.status === 'pending') || await getItem(itemIdOf(uid));
+    if (item && ['pending', 'received'].includes(item.status)) {
+      Object.assign(item, { status: 'cancelled', finish_note: note, status_at: new Date().toISOString() });
+      await putItem(item);
+      out.withdrawn++;
+    }
+    for (const p of open.filter((x) => x.uid === uid || x.id === itemIdOf(uid))) {
+      try {
+        const q = await market.quote(p.symbol, p.uid ? { uid: p.uid } : {});
+        const rec = await paper.close(p, p.direction === 'BUY' ? q.bid : q.ask, 'cancelled by Tradepedia');
+        if (rec) { await mirrorCloses([rec]); out.closed++; }
+      } catch (e) { /* no price now: checkStops closes it at the next check (status Cancelled) */ }
+    }
+  }
+  return out;
+}
+
+// Cards still waiting for an OK: one Tradepedia has cancelled since is withdrawn (rule 4), one it
+// has already finished can no longer be approved. At most 10 per run, read from a 5-minute cache.
+async function sweepPending() {
+  const items = (await recentItems(80)).filter((i) => i.status === 'pending' && uidOf(i)).slice(0, 10);
+  let swept = 0;
+  for (const it of items) {
+    try {
+      const det = await tradepedia.detail(uidOf(it), { maxAgeMs: 5 * 60000 });
+      const raw = { ...(it.tp_raw || {}), ...det.raw };
+      if (/cancel/i.test(String(raw.currentStatus || ''))) { await cancelSignals([uidOf(it)]); swept++; continue; }
+      const ts = tpState(raw, (it.signal && it.signal.target) || 't1');
+      if (ts.ended) {
+        Object.assign(it, { tp_raw: raw, status: 'finished', finish_note: endedNote(ts, 'it was approved'), status_at: new Date().toISOString() });
+        await putItem(it);
+        swept++;
+      }
+    } catch (e) { /* next run */ }
+  }
+  return swept;
+}
+
+// Tradepedia's result notices: Cancelled ones cancel the signal on the desk, then the learner
+// records every result.
+const onEventsWith = (budgetMs) => async (ev) => {
+  const cancelled = (ev || []).filter((e) => e && e.kind === 'cancelled').map((e) => e.uid);
+  let cancel = null;
+  if (cancelled.length) { try { cancel = await cancelSignals(cancelled); } catch (e) { cancel = { error: e.message }; } }
+  const learnt = await learn.recordEvents(ev, { budgetMs });
+  return cancel ? { ...learnt, cancel } : learnt;
+};
+
 // Stops/targets are checked at most once a minute, whoever asks (page poll or schedule).
 async function manageThrottled() {
   if (await db().set(K.manageLock, 1, { nx: true, ex: 60 })) return settle();
@@ -400,8 +471,10 @@ async function quickPoll() {
   if (await db().get(K.kill)) return { closed: closed.length };
   const st = await settings.get();
   const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d),
-    onEvents: (ev) => learn.recordEvents(ev, { budgetMs: 20000 }), quiet: true });
-  const out = { at: new Date().toISOString(), quick: true, source: 'tradepedia', closed: closed.length, created: tp.created,
+    onEvents: onEventsWith(20000), quiet: true });
+  let swept = 0;
+  try { swept = await sweepPending(); } catch (e) { /* next run */ }
+  const out = { at: new Date().toISOString(), quick: true, source: 'tradepedia', closed: closed.length, created: tp.created, swept,
     notes: tp.notes, error: tp.error, symbol: tp.created.length ? tp.created.join(', ') : null,
     note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' };
   // The header's "checked" time: written when something happened, otherwise every 10 minutes.
@@ -491,7 +564,8 @@ async function hourly({ manual = false, now = new Date() } = {}) {
   if (tradepedia.configured()) {                 // real signals replace the stand-in trend rule
     const st = await settings.get();
     const tp = await tradepedia.poll(module.exports, { target: st.target, onDetail: (d) => learn.recordDetail(d),
-      onEvents: (ev) => learn.recordEvents(ev, { budgetMs: 40000 }) });
+      onEvents: onEventsWith(40000) });
+    try { summary.swept = await sweepPending(); } catch (e) { /* next run */ }
     Object.assign(summary, { source: 'tradepedia', created: tp.created, notes: tp.notes, error: tp.error,
       symbol: tp.created.length ? tp.created.join(', ') : null,
       note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' });
@@ -530,5 +604,5 @@ async function hourly({ manual = false, now = new Date() } = {}) {
   return summary;
 }
 
-module.exports = { assess, approve, closePosition, manageThrottled, quickPoll, mirrorCloses, settle, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
+module.exports = { assess, approve, closePosition, cancelSignals, sweepPending, manageThrottled, quickPoll, mirrorCloses, settle, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
   tpState, activationFill, reopenPlan: async (id, t) => { const p = await reopenPlan(id, t); return p.error ? p : publicPlan(p); }, reopen };

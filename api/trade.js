@@ -16,6 +16,7 @@ const tradepedia = require('./_lib/tradepedia');
 const learn = require('./_lib/learn');
 const rulebook = require('./_lib/rulebook');
 const settings = require('./_lib/settings');
+const rules = require('./_lib/rules');
 const lessons = require('./_lib/lessons');
 const { INSTRUMENTS } = require('./_lib/instruments');
 const { RULES } = require('./_lib/risk');
@@ -218,7 +219,8 @@ async function insights(res, q) {
   const pr = closed.filter((c) => c.r != null);
   // Hindsight may hold as many trades at once as the combined-risk limit allows at the chosen risk.
   const maxOpen = Math.max(1, Math.min(20, Math.floor(st.maxOpenRisk / st.riskPct)));
-  const book = await rulebook.save(rulebook.build(rows, { target: st.target, minEV: st.minEV, spreadOf: await learn.costs(rows) }));
+  const spreadOf = await learn.costs(rows);
+  const book = await rulebook.save(rulebook.build(rows, { target: st.target, minEV: st.minEV, spreadOf }));
   const { weights, ...bookOut } = book;
   const out = {
     at: new Date().toISOString(), rows: rows.length, finished: finished.length,
@@ -226,6 +228,10 @@ async function insights(res, q) {
     rules: learn.bestRules(finished), hindsight: learn.hindsight(finished, { riskPct: st.riskPct, maxOpen, start: account.start_balance || 1000 }),
     hindsight7: learn.hindsight(finished, { days: 7, riskPct: st.riskPct, maxOpen, start: account.start_balance || 1000 }),
     rulebook: bookOut,
+    // The client's rulebook: what Tradepedia's signals did under the risk-to-reward rule, and the
+    // desk's own record since autopilot started following the rules.
+    research: rules.research(rows, { minRR: st.minRR, target: st.target, spreadOf }),
+    rules_track: rulesTrack(closed, items, st),
     decisions: learn.decisions(items), model: modelSummary(model), lessons,
     paper: { trades: closed.length, net: Number(closed.reduce((a, c) => a + c.pnl, 0).toFixed(2)),
       win: closed.length ? Number((closed.filter((c) => c.pnl > 0).length / closed.length).toFixed(3)) : null,
@@ -234,6 +240,25 @@ async function insights(res, q) {
   };
   await db().set(K.insights, out, { ex: 600 });
   res.status(200).json(out);
+}
+
+// The desk under the rulebook, since autopilot started following it: the signals it saw and what it
+// did with them, and the trades it closed (in dollars on the paper account).
+function rulesTrack(closed, items, st) {
+  const since = Date.parse(st.rulesSince || '') || null;
+  if (!since) return null;
+  const after = (iso) => Date.parse(iso || 0) >= since;
+  const seen = items.filter((i) => i.source === 'tradepedia' && after(i.created_at) && !i.reopen_of);
+  const n = (f) => seen.filter(f).length;
+  const done = closed.filter((c) => after(c.opened_at));
+  const net = done.reduce((a, c) => a + c.pnl, 0);
+  return { since: st.rulesSince, signals: seen.length, taken: n((i) => i.status === 'executed'),
+    below_rr: n((i) => i.status === 'skipped' && i.skip_by === 'rr'),
+    blocked: n((i) => ['rejected', 'blocked', 'suspended'].includes(i.status)), over: n((i) => ['finished', 'cancelled'].includes(i.status)),
+    waiting: n((i) => i.status === 'pending'),
+    closed: done.length, won: done.filter((c) => c.pnl > 0).length, lost: done.filter((c) => c.pnl < 0).length,
+    net: Number(net.toFixed(2)), stops: done.filter((c) => c.reason === 'stop-loss').length,
+    targets: done.filter((c) => c.reason === 'take-profit').length };
 }
 
 async function saveSettings(res, b) {
@@ -267,7 +292,8 @@ async function tpSignal(res, q) {
   const [d, item] = await Promise.all([tradepedia.fullDetail(uid), getItem(`tp-${uid.slice(0, 20)}`).catch(() => null)]);
   const desk = item ? { id: item.id, status: item.status, auto: !!item.auto, risk_amount: item.risk_amount ?? null,
     note: item.finish_note || item.skip_reason || [...(item.suspends || []), ...(item.rejects || [])][0] || null,
-    result: item.result || null, shadow: item.shadow || null, rb: item.rb || null, ml: item.ml || null } : null;
+    result: item.result || null, shadow: item.shadow || null, rb: item.rb || null, ml: item.ml || null,
+    rr1: item.rr1 ?? null, min_rr: item.min_rr ?? null, skip_by: item.skip_by || null } : null;
   res.setHeader('Cache-Control', 'private, max-age=20');
   res.status(200).json({ ...d, desk });
 }

@@ -171,8 +171,8 @@ test('settings are clamped to the rule book', () => {
   const s = S.clean({ riskPct: 5, minProb: 2, target: 'tx', autopilot: 1, goal: { amount: 2000, by: 'soon' } });
   assert.equal(s.riskPct, 2); assert.equal(s.minProb, 0.9); assert.equal(s.target, 't1'); assert.equal(s.autopilot, true);
   assert.equal(s.goal.by, '2027-01-01');
-  assert.equal(s.maxOpenRisk, 20); assert.equal(s.autoBy, 'model');
-  assert.equal(S.clean({ maxOpenRisk: 50 }).maxOpenRisk, 20); assert.equal(S.clean({ maxOpenRisk: 5, autoBy: 'rulebook' }).autoBy, 'rulebook');
+  assert.equal(s.maxOpenRisk, 20); assert.equal(s.autoBy, 'rulebook', 'rulebook by default (client, 6 Dec)');
+  assert.equal(S.clean({ maxOpenRisk: 50 }).maxOpenRisk, 20); assert.equal(S.clean({ maxOpenRisk: 5, autoBy: 'model' }).autoBy, 'model');
 });
 
 const RB = require('./rulebook');

@@ -120,7 +120,8 @@ async function checkStops(list) {
       let hit = reachedExit(p, data.raw, { candles: rows, tfSec: data.tfSec });
       // Tradepedia ended the signal without a date for our levels: close at the latest price.
       if (!hit && ENDED.test(String((data.raw && data.raw.currentStatus) || '')) && rows.length) {
-        hit = { price: rows[rows.length - 1][4], reason: 'closed by Tradepedia', at: Date.now() };
+        const cancelled = /cancel/i.test(String(data.raw.currentStatus));
+        hit = { price: rows[rows.length - 1][4], reason: cancelled ? 'cancelled by Tradepedia' : 'closed by Tradepedia', at: Date.now() };
       }
       if (hit) {
         // Tradepedia's levels are on XM's bid chart: a sell is closed at the ask, one spread higher

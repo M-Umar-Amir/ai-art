@@ -19,13 +19,17 @@
     [/^a stop-out would take today's loss to ([\d.]+)% \(limit ([\d.]+)%\)$/, (m) => `if it hit its stop-loss, today's loss would reach ${m[1]}% (limit ${m[2]}%)`],
     [/^margin requirement unknown$/, () => "couldn't check how much margin it needs"],
     [/^insufficient margin: need ([\d.]+) incl\. buffer, free ([\d.]+)$/, (m) => `not enough free margin (needs $${m[1]}, has $${m[2]})`],
-    [/^risk above ([\d.]+)%: even the minimum ([\d.]+) lot risks ([\d.]+)% \(stop-loss too wide\)$/, (m) => `stop-loss too far away: even the smallest size (${m[2]} lot) would risk ${m[3]}%, above your ${m[1]}% limit`],
-    [/^risk below ([\d.]+)%: even the maximum ([\d.]+) lot risks only ([\d.]+)%$/, (m) => `even the biggest size (${m[2]} lot) would risk only ${m[3]}%, under ${m[1]}%`],
-    [/^no ([\d.]+)-lot step lands between ([\d.]+)% and ([\d.]+)% risk$/, (m) => `no trade size keeps the risk between ${m[2]}% and ${m[3]}%`],
-    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R$/, (m, money) => `the model gave it a ${m[1]}% chance to win, about ${money(Number(m[2]))} a trade on average: under your Autopilot minimums`],
-    [/^rulebook: expected ([+-]?[\d.]+)R$/, (m, money) => `the rulebook expected about ${money(Number(m[1]))} a trade: under your Autopilot minimum`],
-    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R before the spread and ([+-]?[\d.]+)R after it$/, (m, money) => `the model gave it a ${m[1]}% chance to win, but after XM's spread it comes to about ${money(Number(m[3]))} a trade on average (${money(Number(m[2]))} before it): under your Autopilot minimums`],
-    [/^rulebook: expected ([+-]?[\d.]+)R before the spread and ([+-]?[\d.]+)R after it$/, (m, money) => `after XM's spread the rulebook expected about ${money(Number(m[2]))} a trade (${money(Number(m[1]))} before it): under your Autopilot minimum`],
+    // The rulebook (6 Dec 2026): target 1 at least 1:2 against the stop-loss; the stop-loss losing 1%
+    // of equity, give or take 20% for trade sizes that come in steps.
+    [/^risk-to-reward 1:([\d.]+) at target 1 is below 1:([\d.]+)$/, (m) => `Target 1 pays only 1:${m[1]} against the stop-loss; the rule is at least 1:${m[2]}`],
+    [/^rulebook: risk-to-reward 1:([\d.]+) at target 1$/, (m) => `Target 1 pays 1:${m[1]} against the stop-loss`],
+    [/^risk above ([\d.]+)%: even the minimum ([\d.]+) lot risks ([\d.]+)% \(stop-loss too wide\)$/, (m) => `stop-loss too far away: even the smallest size (${m[2]} lot) would lose ${m[3]}% of equity at the stop-loss; the ${+(m[1] / 1.2).toFixed(2)}% rule allows up to ${m[1]}%`],
+    [/^risk below ([\d.]+)%: even the maximum ([\d.]+) lot risks only ([\d.]+)%$/, (m) => `even the biggest size (${m[2]} lot) would lose only ${m[3]}% at the stop-loss, under ${m[1]}%`],
+    [/^no ([\d.]+)-lot step lands between ([\d.]+)% and ([\d.]+)% risk$/, (m) => `sizes come in ${m[1]}-lot steps and none makes the stop-loss lose between ${m[2]}% and ${m[3]}% of equity`],
+    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R$/, (m, money) => `the model gave it a ${m[1]}% chance to win, about ${money(Number(m[2]))} a trade on average: under the Autopilot minimums used before 6 Dec`],
+    [/^rulebook: expected ([+-]?[\d.]+)R$/, (m, money) => `the rulebook expected about ${money(Number(m[1]))} a trade: under the Autopilot minimum used before 6 Dec`],
+    [/^model: (\d+)% chance of the target, expected ([+-]?[\d.]+)R before the spread and ([+-]?[\d.]+)R after it$/, (m, money) => `the model gave it a ${m[1]}% chance to win, but after XM's spread it comes to about ${money(Number(m[3]))} a trade on average (${money(Number(m[2]))} before it): under the Autopilot minimums used before 6 Dec`],
+    [/^rulebook: expected ([+-]?[\d.]+)R before the spread and ([+-]?[\d.]+)R after it$/, (m, money) => `after XM's spread the rulebook expected about ${money(Number(m[2]))} a trade (${money(Number(m[1]))} before it): under the Autopilot minimum used before 6 Dec`],
   ];
   // Without account figures, a result in R reads as a multiple of the risk.
   const timesRisk = (r) => `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2).replace(/\.?0+$/, '')}× the risk`;

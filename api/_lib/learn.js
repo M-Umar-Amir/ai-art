@@ -604,8 +604,9 @@ function decisions(items) {
   for (const it of items) {
     if (it.source !== 'tradepedia' || !it.tp_raw || it.reopen_of) continue;   // a re-open is the same signal again
     const o = it.shadow || outcome(it.tp_raw); if (!o || !o.r || o.r.t1 == null) continue;
-    const k = { executed: 'Taken', denied: 'Denied by you', expired: 'Missed (expired)', skipped: 'Skipped by autopilot',
-      rejected: 'Blocked by the rules', blocked: 'Blocked by the rules', suspended: 'Blocked by the rules' }[it.status];
+    const k = it.status === 'skipped' && it.skip_by === 'rr' ? 'Below the risk-to-reward rule'
+      : { executed: 'Taken', denied: 'Denied by you', expired: 'Missed (expired)', skipped: 'Skipped by autopilot',
+        rejected: 'Blocked by the risk limits', blocked: 'Blocked by the risk limits', suspended: 'Blocked by the risk limits' }[it.status];
     if (!k) continue;
     (g[k] = g[k] || []).push(o.r.t1);
   }

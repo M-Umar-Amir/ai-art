@@ -57,14 +57,17 @@ const serverTime = (ms) => { const d = new Date(ms + 2 * 3600000);
   return `${d.getUTCFullYear()}.${pad(d.getUTCMonth() + 1)}.${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`; };
 
 // An M5 buy that has just activated: entry 98000, stop 97000 (1000 away), target 1 at 98600 (600 away).
-function setup({ settings = {}, spread = 40, model = { ready: false, p: 0.9, ev: 0.44, rr: 0.6 }, activated = true } = {}) {
+// balance: BTCUSD trades in 0.01-lot steps, so the stop-loss (plus the spread) must land within 0.8-1.2%
+// of the balance for the 1% rule (rules.test.js); a $1,500 account fits the wider stops below.
+function setup({ settings = {}, spread = 40, model = { ready: false, p: 0.9, ev: 0.44, rr: 0.6 }, activated = true, balance = 1000 } = {}) {
   mem.clear();
   INSTRUMENTS.BTCUSD.spread = spread;
   quote = { bid: 98000, ask: 98000 + spread };
   ml = model;
-  mem.set(K.balance, 1000);
+  mem.set(K.balance, balance);
   mem.set(K.meta, { start_balance: 1000, currency: 'USD' });
-  mem.set(K.settings, { autopilot: true, autoBy: 'model', minProb: 0.55, minEV: 0.15, mt5: false, ...settings });
+  // minRR 0.5: these tests are about the model; the 1:2 rule has its own tests (rules.test.js)
+  mem.set(K.settings, { autopilot: true, autoBy: 'model', minRR: 0.5, mt5: false, ...settings });
   const now = Date.now() - 60000;
   const raw = { uid: 'U1', symbol: 'BTCUSD', timeframe: 'M5', name: 'Bullish Breakout', currentStatus: 'Activated',
     en: 98000, s2: 97000, t1: 98600, t2: 99200, t3: 99800, ...(activated ? { activationDate: serverTime(now) } : {}) };
@@ -85,13 +88,13 @@ test('before its test, autopilot follows the model only when Settings trusts it 
 
 test('the spread is a cost, not the price running away from the entry', async () => {
   // a spread 70% of the stop: the old check read it as the price having moved 70% towards the stop
-  const item = await engine.assess(setup({ spread: 700, settings: { trustEarly: true }, model: { ready: false, p: 0.9, ev: 1.4, rr: 1.6 } }));
+  const item = await engine.assess(setup({ spread: 700, balance: 1500, settings: { trustEarly: true }, model: { ready: false, p: 0.9, ev: 1.4, rr: 1.6 } }));
   assert.ok(!item.reviews.some((r) => /SL distance/.test(r)), JSON.stringify(item.reviews));
   assert.equal(item.status, 'executed', JSON.stringify({ r: item.reviews, x: item.rejects, s: item.skip_reason }));
 });
 
 test('autopilot judges the result after XM\'s spread: a spread bigger than the way to the target is skipped', async () => {
-  const item = await engine.assess(setup({ spread: 700, settings: { trustEarly: true } }));
+  const item = await engine.assess(setup({ spread: 700, balance: 1500, settings: { trustEarly: true } }));
   assert.equal(item.status, 'skipped');
   assert.equal(item.ml.ev, 0.44);
   assert.equal(item.ml.ev_net, -0.15, '(0.44 x 1000 - 700) / (1000 + 700)');
@@ -104,7 +107,7 @@ test('a model that has passed its test is followed without the switch; a real pr
   assert.equal(item.status, 'executed');
   assert.equal(item.auto_early, false);
   // no activation price to fill at: the live bid is 40% of the stop above the entry
-  const s = setup({ activated: false, settings: { trustEarly: true } });
+  const s = setup({ activated: false, balance: 1500, settings: { trustEarly: true } });
   quote = { bid: 98400, ask: 98440 };
   item = await engine.assess(s);
   assert.ok(item.reviews.some((r) => /^price is 40% of the SL distance/.test(r)), JSON.stringify(item.reviews));

@@ -2,7 +2,7 @@
 // A line-for-line port of trading/risk.py and trading/decision.py in
 // D:/ai-art/trading-automation (tests there and in tests/trade-risk.test.js).
 const RULES = {
-  minPct: 1.0, maxPct: 2.0, targetPct: 1.0,     // per-trade risk band (rule book)
+  minPct: 1.0, maxPct: 2.0, targetPct: 1.0,     // per-trade risk band; the desk narrows it to 0.8-1.2% of a 1% risk (rules.riskRules)
   maxOpenRiskPct: 20.0,                         // combined risk of all open trades (user's limit, 5 Dec 2026; Settings can lower it)
   maxDailyLossPct: null,                        // no daily loss limit: paper/demo testing (user, 5 Dec 2026); a number turns it back on
   autoTrading: false,                           // testing phase: every trade needs approval
@@ -44,7 +44,10 @@ function sizePosition({ equity, entry, stopLoss, spec, rules = RULES }) {
     }
     return fail(reason, { riskPerLot, slTicks });
   }
-  const target = floorToStep((equity * rules.targetPct / 100) / riskPerLot, step);
+  // rules.nearest (the desk's rule: the stop-loss loses 1% of equity): the lot step nearest to the
+  // risk per trade, either side of it. Otherwise the step at or under it, raised to the band's floor.
+  const exact = (equity * rules.targetPct / 100) / riskPerLot;
+  const target = rules.nearest ? Number((Math.round(exact / step) * step).toFixed(decimals(step))) : floorToStep(exact, step);
   const volume = Math.min(Math.max(target, lowest), highest);
   const riskAmount = volume * riskPerLot;
   const riskPct = riskAmount / equity * 100;
