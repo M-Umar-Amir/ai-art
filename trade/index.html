@@ -873,8 +873,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const used = a.equity > 0 ? a.open_risk / a.equity * 100 : null;
     $('openRisk').innerHTML = used == null ? '–' : `${usd(a.open_risk)}<small>${used.toFixed(1)}% of ${st.maxOpenRisk}% max</small>`
       + `<span class="minimeter${used / st.maxOpenRisk > 0.8 ? ' hot' : ''}" aria-hidden="true"><i style="width:${Math.min(100, used / st.maxOpenRisk * 100).toFixed(1)}%"></i></span>`;
-    const wins = s.closed.filter((c) => c.pnl > 0).length;
-    $('winRate').textContent = s.closed.length ? `${s.closed.length} · ${Math.round(wins / s.closed.length * 100)}% won` : 'none yet';
+    // every closed trade (the account sends the latest 100; the insights carry the rest)
+    const every = closedAll(), wins = every.filter((c) => c.pnl > 0).length;
+    $('winRate').textContent = every.length ? `${every.length.toLocaleString()} · ${Math.round(wins / every.length * 100)}% won` : 'none yet';
     $('profileName').textContent = s.profile ? `${s.profile.name}` : '–';
     $('profileName').title = s.profile ? `${(s.profile.symbols_count ?? s.profile.symbols.length).toLocaleString()} symbols` : '';
     renderGoal();
@@ -899,11 +900,11 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('pending').innerHTML = waitNote + (pending.length ? pending.map(cardHTML).join('') : autoStrip(deciding, byRules, st));
     $('openPL').innerHTML = a.positions.length ? `<span class="${tone(a.floating)}">${signed(a.floating)}</span>` : '';
     $('positions').innerHTML = a.positions.length ? `<div class="list">${headHTML('open')}${sorted('open', a.positions, posKey).map(positionHTML).join('')}</div>` : '<p class="empty">No open positions.</p>';
-    const net = s.closed.reduce((x, c) => x + c.pnl, 0);
-    $('closedSum').innerHTML = s.closed.length ? `<span class="${tone(net)}">${signed(net)}</span>` : '';
+    const net = sumPl(every);
+    $('closedSum').innerHTML = every.length ? `<span class="${tone(net)}" title="All ${every.length} closed trades">${signed(net)}</span>` : '';
     // the latest closes (the server sends newest first), in the order you picked
     $('closed').innerHTML = s.closed.length ? `<div class="list">${headHTML('closed')}${sorted('closed', s.closed.slice(0, allClosed ? 200 : 6), closedKey).map(closedHTML).join('')}</div>`
-      + (s.closed.length > 6 ? `<button class="btn link small more-btn" type="button" id="closedMore">${allClosed ? 'Show fewer' : `Show all ${s.closed.length}`}</button>` : '')
+      + (s.closed.length > 6 ? `<button class="btn link small more-btn" type="button" id="closedMore">${allClosed ? 'Show fewer' : every.length > s.closed.length ? `Show the latest ${s.closed.length}` : `Show all ${s.closed.length}`}</button>` : '')
       : '<p class="empty">No closed trades yet.</p>';
     renderHistory();
     renderSettings();
@@ -1430,7 +1431,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('insights').innerHTML = `<div class="ins-col">${left.join('')}</div><div class="ins-col">${right.join('')}</div>`;
     if (I.rulebook) wireRulebookChart(I.rulebook);
     renderGoal();
-    if (S) { renderEquity(); if (tab === 'performance') renderPerformance(); const pd = $('pending'); if (pd.querySelector('.auto-strip')) render(); }
+    if (S) render();   // the hero, balance line and results now count every closed trade
     const rb = $('insRefresh'); if (rb) rb.onclick = async () => { rb.disabled = true; rb.textContent = 'Updating…'; await loadInsights(true); };
     const hb = $('harvestBtn'); if (hb) hb.onclick = async () => {
       hb.disabled = true; $('mlMsg').className = 'msg'; $('mlMsg').textContent = 'Fetching older signals from Tradepedia (up to 4 minutes)…';
