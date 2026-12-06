@@ -124,7 +124,7 @@ function synth(n, seed = 7) {
     const day = 1 + Math.floor(i / 40), hour = 10 + (i % 10);
     const date = `2026.11.${String(Math.min(28, day)).padStart(2, '0')} ${String(hour).padStart(2, '0')}:00:00`;
     rows.push({ u: `u${i}`, s: i % 2 ? 'BTCUSD' : 'GOLD', cls: i % 2 ? 'crypto' : 'metal', d: 'BUY',
-      act: tp.serverToUtc(date), raw: raw({ score, iEMA55Dir: al, iMACDDir: al, activationDate: date, timeframe: i % 3 ? 'H1' : 'M15',
+      act: tp.serverToUtc(date), raw: raw({ score, trendQuality: al > 0 ? 9 : 4, iEMA55Dir: al, iMACDDir: al, activationDate: date, timeframe: i % 3 ? 'H1' : 'M15',
         reachedT1Date: win ? date.replace(/ (\d\d)/, (m, h) => ` ${String(Number(h) + 2).padStart(2, '0')}`) : null,
         reachedStopDate: win ? null : date.replace(/ (\d\d)/, (m, h) => ` ${String(Number(h) + 1).padStart(2, '0')}`),
         currentStatus: win ? 'Target 1' : 'Stop' }) });
@@ -138,13 +138,23 @@ test('model learns a real edge and passes the walk-forward check', () => {
   assert.ok(model, meta.why);
   assert.ok(meta.metrics.auc > 0.6, `auc ${meta.metrics.auc}`);
   assert.equal(meta.ready, true, meta.why);
-  const good = L.predict(model, L.features({ ...rows[0], raw: raw({ score: 10, iEMA55Dir: 1, iMACDDir: 1 }) }));
-  const bad = L.predict(model, L.features({ ...rows[0], raw: raw({ score: 5, iEMA55Dir: -1, iMACDDir: -1 }) }));
+  // the model reads six inputs (L.MODEL_INPUTS): here the edge sits in Tradepedia's score and trend quality
+  const good = L.predict(model, L.modelFeatures({ ...rows[0], raw: raw({ score: 10, trendQuality: 9 }) }));
+  const bad = L.predict(model, L.modelFeatures({ ...rows[0], raw: raw({ score: 5, trendQuality: 4 }) }));
   assert.ok(good > bad + 0.2, `${good} vs ${bad}`);
 });
 
+test('model inputs: XM’s spread against the stop, and what the target pays after it', () => {
+  const f = L.modelFeatures({ raw: raw({ en: 100, s2: 90, t1: 120, timeframe: 'M5', score: 8, trendQuality: 6 }) }, 't1', 5);
+  assert.ok(Math.abs(f.spread_vs_stop - Math.log(0.5)) < 1e-9);          // spread 5 on a 10-point stop
+  assert.ok(Math.abs(f.target_after_spread - 1) < 1e-9);                 // (2 x 10 - 5) / (10 + 5)
+  assert.ok(Math.abs(f.tf_minutes - Math.log(5)) < 1e-9);
+  assert.equal(f.score, 0.8); assert.equal(f.trendQuality, 0.6);
+  assert.deepEqual(Object.keys(f).sort(), [...L.MODEL_INPUTS].sort());
+});
+
 test('model refuses to go live on noise', () => {
-  const rows = synth(600).map((r, i) => ({ ...r, raw: { ...r.raw, score: 7, iEMA55Dir: 0, iMACDDir: 0 } }));
+  const rows = synth(600).map((r, i) => ({ ...r, raw: { ...r.raw, score: 7, trendQuality: 7, iEMA55Dir: 0, iMACDDir: 0 } }));
   const { meta } = L.trainModel(rows, 't1');
   assert.equal(meta.ready, false);
 });

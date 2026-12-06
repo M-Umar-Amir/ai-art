@@ -126,13 +126,38 @@ function features(row) {
 }
 const NUMERIC = ['score', 'trendQuality', 'rr1', 'stopPct', 'buy', 'aligned', 'weekend', ...IND.map((k) => `al_${k}`)];
 
+// ---- the model's inputs (6 Dec, from the model lab) ----------------------------------------
+// Six plain numbers the desk always has. In walk-forward tests on 1,759 finished signals, judged by the
+// desk's own Model-mode rule (take a signal when its expected result after XM's spread is above 0), they
+// beat every Tradepedia field together: +$75 against -$212 on the same unseen signals (take-all: -$535).
+// It learns the chance of a PROFIT AFTER XM'S SPREAD, not of Tradepedia's target: on M5 crypto the spread
+// is often bigger than the stop, and such a signal loses even when Tradepedia marks a win.
+// features() above stays for the rule finder and the learned points.
+const MODEL_KIND = 'compact-v1';
+const MODEL_INPUTS = ['spread_vs_stop', 'target_after_spread', 'target_rr', 'tf_minutes', 'score', 'trendQuality'];
+const TF_MIN = { M1: 1, M5: 5, M10: 10, M12: 12, M15: 15, M20: 20, M30: 30, H1: 60, H2: 120, H3: 180, H4: 240, D1: 1440, W1: 10080 };
+function modelFeatures(row, t = 't1', sp = 0) {
+  const raw = row.raw, en = Number(raw.en), risk = Math.abs(en - Number(raw.s2)) || 1e-9;
+  const rr = Math.abs(Number(raw[t]) - en) / risk, cost = Math.max(0, Number(sp) || 0);
+  return {
+    spread_vs_stop: Math.log(Math.max(1e-3, cost / risk)),
+    target_after_spread: Number.isFinite(rr) ? (rr * risk - cost) / (risk + cost) : 0,
+    target_rr: Math.log(Math.max(0.05, Number.isFinite(rr) ? rr : 0.05)),
+    tf_minutes: Math.log(TF_MIN[raw.timeframe] || 15),
+    score: (Number(raw.score) || 0) / 10,
+    trendQuality: (Number(raw.trendQuality) || 0) / 10,
+  };
+}
+// The input list a set of samples was built with (the model's six, or the older Tradepedia fields).
+const inputsOf = (samples) => (samples.length && samples[0].f && 'target_after_spread' in samples[0].f ? MODEL_INPUTS : NUMERIC);
+
 // ---- logistic regression -----------------------------------------------------------------
 const sigmoid = (z) => 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
 
-function fit(samples, { l2 = 0.02, epochs = 400, lr = 0.05, minCount = 12 } = {}) {
+function fit(samples, { l2 = 0.02, epochs = 400, lr = 0.05, minCount = 12, numeric = inputsOf(samples) } = {}) {
   const counts = {};
-  for (const s of samples) for (const k of Object.keys(s.f)) if (!NUMERIC.includes(k)) counts[k] = (counts[k] || 0) + 1;
-  const names = [...NUMERIC, ...Object.keys(counts).filter((k) => counts[k] >= minCount && counts[k] <= samples.length - minCount).sort()];
+  for (const s of samples) for (const k of Object.keys(s.f)) if (!numeric.includes(k)) counts[k] = (counts[k] || 0) + 1;
+  const names = [...numeric, ...Object.keys(counts).filter((k) => counts[k] >= minCount && counts[k] <= samples.length - minCount).sort()];
   const n = samples.length, m = names.length;
   const X = samples.map((s) => Float64Array.from(names, (k) => s.f[k] || 0));
   const mean = new Float64Array(m), std = new Float64Array(m);
@@ -233,13 +258,15 @@ function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS, sp
     if (!o.final && (o.act || row.act || 0) > now - settleMs) continue;
     const risk = Math.abs(Number(row.raw.en) - Number(row.raw.s2));
     const sp = spreadOf ? spreadOf(row) || 0 : 0;
-    out.push({ f: features(row), y: o.r[t] > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], rNet: netR(o.r[t], risk, sp), risk, sp,
+    const rNet = netR(o.r[t], risk, sp);
+    out.push({ f: modelFeatures(row, t, sp), y: rNet > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], rNet, risk, sp,
       act: o.act || row.act || 0, row });
   }
   return out.sort((a, b) => a.act - b.act);
 }
 
-const LABELS = { score: 'Tradepedia score', trendQuality: "Tradepedia's trend quality", rr1: 'target size compared with stop size',
+const LABELS = { score: 'Tradepedia score', trendQuality: "Tradepedia's trend quality", rr1: 'target size compared with stop size', target_rr: 'target size compared with stop size',
+  spread_vs_stop: "XM's spread compared with the stop", target_after_spread: "what the target pays after XM's spread", tf_minutes: 'longer timeframe',
   stopPct: 'how far away the stop-loss is', buy: 'buy signal (not sell)', aligned: 'indicators agree with the trade', weekend: 'weekend', al_iMACDDir: 'MACD agrees', al_iEMA55Dir: 'EMA55 trend agrees',
   al_iEMA20Dir: 'EMA20 trend agrees', al_iLNRRDir: 'regression line agrees', al_iMACDSmaDir: 'MACD slope agrees',
   al_iRSISmaDir: 'RSI slope agrees', al_iIMISmaDir: 'IMI slope agrees', al_iROCSmaDir: 'momentum agrees' };
@@ -253,7 +280,7 @@ const label = (k) => LABELS[k] || k.replace(/^tf=/, 'timeframe ').replace(/^cls=
 function trainModel(rows, t = 't1', opts = {}) {
   const { minProb = 0.55, minEV = 0.15 } = opts;
   const all = samplesFor(rows, t, opts);
-  const res = { trained_at: new Date().toISOString(), target: t, n: all.length, ready: false, metrics: null, why: null };
+  const res = { kind: MODEL_KIND, trained_at: new Date().toISOString(), target: t, n: all.length, ready: false, metrics: null, why: null };
   if (all.length < 120) { res.why = `needs at least 120 finished signals (has ${all.length})`; return { meta: res, model: null }; }
   const cut = Math.floor(all.length * 0.75);
   const train = all.slice(0, cut), test = all.slice(cut);
@@ -263,7 +290,8 @@ function trainModel(rows, t = 't1', opts = {}) {
   const base = train.reduce((a, s) => a + s.y, 0) / train.length;
   const ll = logloss(p, y);
   const llBase = logloss(y.map(() => base), y);
-  const evNet = test.map((s, i) => netR(p[i] * s.rr - (1 - p[i]), s.risk, s.sp));
+  // p is the chance of a profit after the spread: a win pays the target after the spread, a loss the stop
+  const evNet = test.map((s, i) => p[i] * netR(s.rr, s.risk, s.sp) - (1 - p[i]));
   const avg = (list, k) => (list.length ? round(list.reduce((a, s) => a + s[k], 0) / list.length, 3) : null);
   const picked = test.filter((s, i) => p[i] >= minProb && evNet[i] >= minEV);
   const top = test.map((s, i) => [p[i], s]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(1, Math.floor(test.length / 3))).map((x) => x[1]);
@@ -483,7 +511,9 @@ async function pruneRows(rows, keep = 2500) {
 let modelMem = null;
 async function loadModel() {
   if (modelMem && Date.now() - modelMem.loaded < 60000) return modelMem.value;
-  const value = await db().get(K.mlModel);
+  let value = await db().get(K.mlModel);
+  // A model stored before the six inputs counts as not trained, so the next run re-learns it.
+  if (value && value.kind !== MODEL_KIND) value = null;
   modelMem = { loaded: Date.now(), value };
   return value;
 }
@@ -510,12 +540,19 @@ async function score(item, { cls } = {}) {
   const t = (item.signal && item.signal.target) || 't1';
   const rr = o && o.rr[t] != null ? o.rr[t] : null;
   if (!m || !m.model) return { ready: false, why: (m && m.why) || 'model not trained yet', rr };
-  const f = features(row);
+  let sp = 0;
+  try { const r2 = { ...row, s: raw.symbol }; sp = (await costs([r2]))(r2) || 0; } catch (e) { sp = 0; }
+  const f = modelFeatures(row, t, sp);
   const p = predict(m.model, f);
+  // The engine turns ev into "after XM's spread" itself, so ev is the before-spread figure that becomes
+  // p x (target after the spread) - (1 - p) once the spread is taken off.
+  const risk = Math.abs(Number(raw.en) - Number(raw.s2));
+  const evNet = rr == null ? null : p * netR(rr, risk, sp) - (1 - p);
+  const ev = evNet == null ? null : sp > 0 && risk > 0 ? (evNet * (risk + sp) + sp) / risk : evNet;
   const contrib = m.model.names.map((k, j) => ({ k, v: m.model.w[j] * (((f[k] || 0) - m.model.mean[j]) / m.model.std[j]) }))
     .filter((x) => Math.abs(x.v) > 0.05).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 4)
     .map((x) => ({ label: label(x.k), up: x.v > 0 }));
-  return { ready: !!m.ready && m.target === t, p: round(p, 3), ev: rr == null ? null : round(p * rr - (1 - p), 2), rr,
+  return { ready: !!m.ready && m.target === t, p: round(p, 3), ev: ev == null ? null : round(ev, 2), rr,
     model_target: m.target, why: m.ready ? null : m.why, contrib };
 }
 
@@ -613,6 +650,6 @@ function decisions(items) {
   return Object.entries(g).map(([k, rs]) => ({ group: k, ...stats(rs) }));
 }
 
-module.exports = { outcome, features, fit, fitModel, platt, logloss, predict, auc, trainModel, samplesFor, recordDetail, saveRows,
+module.exports = { modelFeatures, MODEL_INPUTS, MODEL_KIND, outcome, features, fit, fitModel, platt, logloss, predict, auc, trainModel, samplesFor, recordDetail, saveRows,
   applyEvent, refreshUids, recordEvents, allRows, refreshOpen, relabel, harvest, retrain, loadModel, score, bestRules, hindsight,
   decisions, stats, classOf, catalogClass, session, dirOf, rowFromDetail, pruneRows, netR, spreadFn, costs, IND };
