@@ -244,10 +244,16 @@ async function draft(ctx, refresh) {
   const btn = $('[data-act="draft"]');
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Drafting…';
   try {
-    const j = await aiText({
+    const ask = (source) => aiText({
       json: true,
       system: 'You are a senior brand strategist at a creative studio. You write brand briefs from source material. Use only facts found in the source or the current brief; never invent awards, numbers, years, locations or claims. Write in plain, confident English.',
-      prompt: `SOURCE MATERIAL:\n${src || '(none: use the current brief)'}\n\nCURRENT BRIEF (keep its facts, fill the gaps, improve the wording):\n${JSON.stringify(known)}\n\nReturn JSON with these keys:\n- name: the brand name\n- tagline: max 8 words; keep the source's own tagline if it has one\n- industry: 2 to 4 words\n- summary: one sentence, max 25 words\n- about: two short paragraphs\n- audience: one or two sentences on who the customers are\n- tone: 3 to 5 single words\n- values: 3 to 5 single words\n- offers: up to 6 short names of products or services\n- competitors: names only if the source mentions them, else []\n- location: city and country if the source says, else ""\n- claims: up to 5 objects {"text": a factual claim the brand makes, "quote": the exact words from the source that support it}\n- questions: up to 5 short questions to ask the client about what the source does not say`,
+      prompt: `SOURCE MATERIAL:\n${source || '(none: use the current brief)'}\n\nCURRENT BRIEF (keep its facts, fill the gaps, improve the wording):\n${JSON.stringify(known)}\n\nReturn JSON with these keys:\n- name: the brand name\n- tagline: max 8 words; keep the source's own tagline if it has one\n- industry: 2 to 4 words\n- summary: one sentence, max 25 words\n- about: two short paragraphs\n- audience: one or two sentences on who the customers are\n- tone: 3 to 5 single words\n- values: 3 to 5 single words\n- offers: up to 6 short names of products or services\n- competitors: names only if the source mentions them, else []\n- location: city and country if the source says, else ""\n- claims: up to 5 objects {"text": a factual claim the brand makes, "quote": the exact words from the source that support it}\n- questions: up to 5 short questions to ask the client about what the source does not say`,
+    });
+    // a long website can be too much for the free writer: try again with the first part of it
+    const j = await ask(src).catch((e) => {
+      if (!e.tooLong || src.length <= 6000) throw e;
+      toast('The source is long for the free writer: drafting from its first part');
+      return ask(src.slice(0, 6000));
     });
     const typed = (k) => b.sources[k] === 'typed by team';
     ['tagline', 'industry', 'summary', 'about', 'audience', 'location'].forEach((k) => { if (!typed(k) && j[k] && typeof j[k] === 'string') { b[k] = j[k].trim(); b.sources[k] = 'AI draft (check)'; } });

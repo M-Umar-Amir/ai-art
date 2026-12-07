@@ -94,12 +94,13 @@ async function relayText(system, prompt, json) {
 async function pollinationsText(system, prompt, json) {
   let last, refused = false;
   for (let attempt = 0; attempt < 3 && !refused; attempt++) {
+    // 413: the browser route takes less text than our server's route, so a long brief goes through the server
     try {
       const r = await fetch('https://text.pollinations.ai/openai', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], ...(json ? { response_format: { type: 'json_object' } } : {}), private: true }),
       });
-      if (r.status === 403 || r.status === 401) { refused = true; break; } // refused in the browser (bot check): go through our server
+      if (r.status === 403 || r.status === 401 || r.status === 413) { refused = true; last = Object.assign(new Error(r.status === 413 ? 'The brief is too long for the free AI writer' : 'The free AI writer refused this browser'), { tooLong: r.status === 413 }); break; } // refused in the browser: go through our server
       if (r.status === 429 || r.status >= 500) throw new Error(`The free AI writer is busy (${r.status})`);
       if (r.status === 402) throw new Error('The free AI writer has used up its free allowance for now');
       if (!r.ok) throw new Error(`The free AI writer answered ${r.status}`);
@@ -111,7 +112,11 @@ async function pollinationsText(system, prompt, json) {
   }
   if (refused) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      try { return await relayText(system, prompt, json); } catch (e) { last = e; await new Promise((ok) => setTimeout(ok, 2000)); }
+      try { return await relayText(system, prompt, json); } catch (e) {
+        last = Object.assign(e, { tooLong: (last && last.tooLong) || /413|too long/i.test(e.message) });
+        if (/allowance/.test(e.message)) break;
+        await new Promise((ok) => setTimeout(ok, 2000));
+      }
     }
   }
   throw last;
