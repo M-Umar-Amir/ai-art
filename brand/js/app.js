@@ -4,6 +4,7 @@ import { listProjects, getProject, saveProject, deleteProject, getSettings, save
 import { STEPS, stepOf, STATUS, newProject } from './model.js';
 import { TOOLS, EDGE_VOICES } from './providers.js';
 import { dropBrandCache } from './kit.js';
+import { appIcon, STEP_ICON, THEMES, getTheme, setTheme } from './look.js';
 
 const main = $('#main');
 let current = null;          // the open project
@@ -41,14 +42,14 @@ function sidebar() {
   body.innerHTML = String(html`
     <button class="proj" type="button" data-act="switch" aria-label="Switch brand job (current: ${p.brief.name || p.name})">
       <span class="proj-logo" id="sideLogo"></span>
-      <span style="min-width:0"><span class="proj-name">${p.brief.name || p.name}</span><small>${approvedCount(p)} of 7 approved</small></span>
+      <span style="min-width:0;flex:1"><span class="proj-name">${p.brief.name || p.name}</span><small>${approvedCount(p)} of 7 approved</small>${dots(p)}</span>
     </button>
-    <p class="side-section" id="ladderLabel">The ladder</p>
+    <p class="side-section" id="ladderLabel">Steps</p>
     <ol class="ladder" aria-labelledby="ladderLabel">
-      ${STEPS.map((s) => { const st = p.steps[s.key].status; return html`<li><a href="#/p/${p.id}/${s.key}" data-st="${st}"${route.step === s.key ? raw(' aria-current="page"') : ''}>
-        <span class="n">${st === 'approved' ? raw(ICON.check) : s.n}</span>
+      ${STEPS.map((s) => { const st = p.steps[s.key].status; return html`<li data-hue="${s.key}"><a href="#/p/${p.id}/${s.key}" data-st="${st}"${route.step === s.key ? raw(' aria-current="page"') : ''}>
+        ${raw(appIcon(s.key, 32))}
         <span class="t">${s.title}<small>${s.sub}</small></span>
-        <span class="st"><span class="sr">${STATUS[st]}</span></span></a></li>`; })}
+        <span class="st">${st === 'approved' ? raw(`<span class="ok">${ICON.check}</span>`) : st === 'review' ? raw('<span class="dot"></span>') : ''}<span class="sr">${STATUS[st]}</span></span></a></li>`; })}
     </ol>
     <div class="side-foot">
       <button class="side-link" type="button" data-act="export-all">${raw(ICON.down)} Download everything</button>
@@ -61,6 +62,7 @@ function sidebar() {
   logoThumb(p).then((src) => { const el = $('#sideLogo'); if (el && src) el.innerHTML = `<img alt="" src="${esc(src)}">`; });
 }
 const approvedCount = (p) => STEPS.filter((s) => p.steps[s.key].status === 'approved').length;
+const dots = (p) => html`<span class="steps-dots" aria-hidden="true">${STEPS.map((s) => html`<i class="${p.steps[s.key].status}" data-hue="${s.key}"></i>`)}</span>`;
 async function logoThumb(p) {
   const L = p.brief.logo || {};
   if (L.kind === 'image' && L.asset) return assetURL(L.asset);
@@ -93,6 +95,7 @@ async function route() {
   if (r.page !== 'step') {
     if (current) await flush();
     current = null;
+    document.body.dataset.hue = 'studio';
     sidebar();
     $('#topTitle').textContent = 'Brand Studio';
     if (r.page === 'settings') settingsPage(); else await homePage();
@@ -117,7 +120,10 @@ async function route() {
   await stepPage(current, stepOf(r.step), r.tab, token);
   focusMain();
 }
-function focusMain() { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+function focusMain() {
+  main.focus({ preventScroll: true }); window.scrollTo(0, 0);
+  main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');
+}
 window.addEventListener('hashchange', route);
 
 function migrate(p) {
@@ -143,14 +149,13 @@ async function stepPage(p, S, tab, token) {
   const st = p.steps[S.key];
   const tabs = S.tabs || null;
   const activeTab = tabs ? (tabs.find((t) => t[0] === tab) || tabs[0])[0] : '';
+  document.body.dataset.hue = S.key;
   main.innerHTML = String(html`
     <div class="page-h">
-      <div>
-        <p class="eyebrow">Step ${S.n} of 6</p>
-        <h1>${S.title}</h1>
-        <p class="lead">${S.lead}</p>
-      </div>
+      <div class="ph-id">${raw(appIcon(S.key, 64))}
+        <div><p class="eyebrow">${S.n ? `Step ${S.n} of 6` : 'Start here'}</p><h1>${S.title}</h1></div></div>
       <span class="pill ${st.status}" id="statusPill">${STATUS[st.status]}</span>
+      <p class="lead">${S.lead}</p>
     </div>
     ${tabs ? html`<nav class="tabs" aria-label="${S.title}">${tabs.map(([k, label]) => html`<a href="#/p/${p.id}/${S.key}/${k}"${k === activeTab ? raw(' aria-current="page"') : ''}>${label}</a>`)}</nav>` : ''}
     ${S.key !== 'brief' && p.steps.brief.status !== 'approved' ? html`<div class="notice warn" style="margin-bottom:24px"><span>${raw(ICON.spark)}</span><span><b>The brief is not approved yet.</b> You can work here, but every step reads the brief, so approve it first to keep the work consistent. <a href="#/p/${p.id}/brief">Open the brief</a></span></div>` : ''}
@@ -201,7 +206,7 @@ function approveArea(p, S) {
     <div class="approve-bar ${st.status === 'approved' ? 'done' : ''}">
       ${st.status === 'approved'
     ? html`<span>${raw(ICON.check)} <b>Approved</b> by ${st.by || 'the team'} · ${when(st.at)}</span>
-           <span class="row" style="gap:8px"><button class="btn" type="button" data-act="reopen">Reopen</button>${STEPS[S.n + 1] ? html`<a class="btn primary" href="#/p/${p.id}/${STEPS[S.n + 1].key}">Next: ${STEPS[S.n + 1].title} ${raw(ICON.next)}</a>` : html`<button class="btn primary" type="button" data-act="export-all">${raw(ICON.down)} Download everything</button>`}</span>`
+           <span class="row" style="gap:8px"><button class="btn" type="button" data-act="reopen">Reopen</button>${STEPS[S.n + 1] ? html`<a class="btn primary" data-hue="${STEPS[S.n + 1].key}" href="#/p/${p.id}/${STEPS[S.n + 1].key}">Next: ${STEPS[S.n + 1].title} ${raw(ICON.next)}</a>` : html`<button class="btn primary" type="button" data-act="export-all">${raw(ICON.down)} Download everything</button>`}</span>`
     : html`<span>${blocked ? 'Approve the brief first: every step reads it.' : open ? `${plural(open, 'change request')} still open.` : 'When the team or the client signs off, approve this step.'}</span>
            <button class="btn good" type="button" data-act="approve"${blocked ? raw(' disabled') : ''}>${raw(ICON.check)} Approve step ${S.n}</button>`}
     </div>
@@ -254,12 +259,12 @@ async function homePage() {
   main.innerHTML = String(html`
     <section class="hero">
       <p class="eyebrow">Epical Studio · internal</p>
-      <h1>From a website or a PDF to a whole campaign.</h1>
-      <p>Bring in what the client sent us. The studio writes one brand brief, then climbs the ladder: logo and stationery, brand design, images, video, a commercial and the campaign. A person approves every step.</p>
-      <ol class="ladder-mini" aria-label="The steps">${STEPS.map((s) => html`<li><span class="n" aria-hidden="true">${s.n}</span><b>${s.title}</b></li>`)}</ol>
+      <h1>From a website or a PDF <span class="grad-text">to a whole campaign.</span></h1>
+      <p>Bring in what the client sent us. The studio writes one brand brief, then seven apps take it from logo and stationery to brand design, images, video, a commercial and the campaign. A person approves every step.</p>
+      <ol class="suite" aria-label="The seven steps">${STEPS.map((s) => html`<li data-hue="${s.key}">${raw(appIcon(s.key, 44))}<span class="n" aria-hidden="true">${s.n}</span><span><b>${s.title}</b><small>${s.sub}</small></span></li>`)}</ol>
     </section>
     <div class="two">
-      <section class="card">
+      <section class="card feature">
         <h2 class="h2">Start a brand job</h2>
         <p class="muted small" style="margin-bottom:16px">Give a website link, a PDF, or both. You can also start blank and type the brief.</p>
         <form id="newJob" class="stack">
@@ -278,7 +283,7 @@ async function homePage() {
             <span class="proj-logo" data-logo="${p.id}"></span>
             <span style="min-width:0;flex:1"><b class="proj-name" style="display:block">${p.brief.name || p.name}</b>
               <span class="muted small">${p.brief.industry || 'Brand job'} · updated ${when(p.updated)}</span>
-              <span class="steps-dots" aria-label="${approvedCount(p)} of 7 steps approved">${STEPS.map((s) => html`<i class="${p.steps[s.key].status}"></i>`)}</span></span>
+              <span class="sr">${approvedCount(p)} of 7 steps approved</span>${dots(p)}</span>
           </a>`) : html`<p class="empty">No brand jobs yet. Start one with a website link or a PDF.</p>`}</div>
       </section>
     </div>
@@ -317,6 +322,8 @@ function settingsPage() {
     <form id="settings" class="stack-lg">
       <section class="card"><h2 class="h2">Reviewer</h2><p class="muted small" style="margin-bottom:12px">Recorded on every approval.</p>
         <label class="field" style="max-width:360px"><span>Your name</span><input type="text" name="reviewer" value="${s.reviewer}" autocomplete="name"></label></section>
+      <section class="card"><h2 class="h2">Appearance</h2><p class="muted small" style="margin-bottom:14px">Dark is the studio look; light suits bright rooms. Kept on this device.</p>
+        <div class="seg" role="group" aria-label="Appearance" id="themeSeg">${THEMES.map(([v, l]) => html`<button type="button" data-theme="${v}" aria-pressed="${getTheme() === v}">${l}</button>`)}</div></section>
       ${Object.entries(TOOLS).map(([cap, T]) => html`
         <section class="card"><h2 class="h2">${T.label}</h2>
           <fieldset class="stack" style="border:0;padding:0;margin:12px 0 0"><legend class="sr">${T.label}</legend>
@@ -346,6 +353,12 @@ function settingsPage() {
   form.addEventListener('input', debounce(persist, 600));
   form.addEventListener('submit', (e) => { e.preventDefault(); persist(); });
   form.querySelector('[data-act="lock-here"]').addEventListener('click', () => lock('The studio is locked on this device.'));
+  $('#themeSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme]');
+    if (!b) return;
+    setTheme(b.dataset.theme);
+    $$('#themeSeg [data-theme]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  });
   $('#forget').addEventListener('click', async () => { if (await confirmDialog('Forget all keys?', 'Every API key saved on this device will be removed.', 'Forget keys', true)) { forgetKeys(); settingsPage(); toast('Keys removed'); } });
   $('#persist').addEventListener('click', async () => { const ok = navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; toast(ok ? 'The browser will keep this data' : 'The browser did not agree; back up important jobs'); });
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((x) => { $('#storage').textContent = `Using ${(x.usage / 1e6).toFixed(1)} MB of about ${(x.quota / 1e9).toFixed(1)} GB available to this site.`; });
@@ -400,6 +413,8 @@ async function exportAll() {
 
 // ---------- the studio key (like the trade desk: kept on this device; a link with #k=… signs in) ----------
 const gate = $('#gate');
+$('#gateMark').innerHTML = STEP_ICON.studio;
+$('#gateSuite').innerHTML = STEPS.map((s) => appIcon(s.key, 28)).join('');
 let started = false;
 function keyFromLink() {
   const m = /^#k=([^&]+)/.exec(location.hash);

@@ -4,20 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#F6F5F2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0B0B0F">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("epical.brandstudio.theme")||"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
 <title>Brand Studio · Epical</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%231B1D22%27/%3E%3Cpath d=%27M9 23V9h12M9 16h9%27 stroke=%27%23D8C99F%27 stroke-width=%273%27 fill=%27none%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<link rel="preload" href="/brand/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/brand/app.css">
 <script type="module" src="/brand/js/app.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="gate" id="gate" hidden>
+  <div class="aurora" aria-hidden="true"></div>
   <form class="gate-card" id="gateForm" novalidate>
-    <span class="wordmark"><span class="wm-mark" aria-hidden="true"></span><span>Brand Studio</span></span>
-    <h1>Sign in to the studio</h1>
-    <p class="muted">Epical's internal brand studio. Enter the studio key you were given.</p>
+    <span class="app-icon gate-mark" data-hue="studio" aria-hidden="true" id="gateMark"></span>
+    <div>
+      <p class="eyebrow">Epical · Brand Studio</p>
+      <h1>From a link to a whole campaign.</h1>
+    </div>
+    <div class="gate-suite" id="gateSuite" aria-hidden="true"></div>
+    <p class="muted">Enter the studio key you were given.</p>
     <input type="text" name="username" value="Brand Studio" autocomplete="username" hidden>
     <label class="field"><span>Studio key</span><input id="gateKey" name="key" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="gateMsg"></label>
     <p class="gate-msg" id="gateMsg" role="alert"></p>
