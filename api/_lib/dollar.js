@@ -1,5 +1,6 @@
-// The dollar link (epical.art/trade/experiment): how gold, silver, Bitcoin and the Nasdaq 100 have
-// moved against the US dollar lately, and what the dollar's latest move points to for each of them.
+// The dollar link (epical.art/trade/experiment): how gold, silver, Bitcoin, the Nasdaq 100 and crude oil
+// (WTI, added 7 Dec: Yahoo has more WTI history than Brent) have moved against the US dollar lately, and what
+// the dollar's latest move points to for each of them.
 //
 // Prices: Yahoo Finance hourly closes (the dollar index DX-Y.NYB and the futures/coin below), three
 // months back, read at most every 30 minutes. Each pair is compared hour by hour on the hours both
@@ -18,8 +19,9 @@ const MARKETS = {
   silver: { name: 'Silver', yahoo: 'SI=F', match: /^(SILVER|XAGUSD)/ },
   btc: { name: 'Bitcoin', yahoo: 'BTC-USD', match: /^BTCUSD/ },
   nasdaq: { name: 'Nasdaq 100', yahoo: 'NQ=F', match: /^(US100|NAS100|USTEC|NDX|NASDAQ)/ },
+  oil: { name: 'Crude oil (WTI)', yahoo: 'CL=F', match: /^(OIL|WTI|USOIL|XTIUSD)/ },
 };
-const LINKED = ['gold', 'silver', 'btc', 'nasdaq'];
+const LINKED = ['gold', 'silver', 'btc', 'nasdaq', 'oil'];
 const KEY = 'exp:usd';
 const H = 3600000, DAY = 24 * H;
 const FRESH_MS = 30 * 60000;

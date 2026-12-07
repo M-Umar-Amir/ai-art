@@ -3,7 +3,7 @@
 //   - "lp"    follows the learned points (api/_lib/rulebook.js weights, the guess stored on the card)
 //   - "model" follows the model (api/_lib/learn.js, the chance stored on the card)
 //   - "usd"   follows the US dollar (api/_lib/dollar.js, added 7 Dec): only gold, silver, Bitcoin and
-//             Nasdaq 100 signals, and only when the dollar's move points the same way as the signal
+//             Nasdaq 100 and WTI crude oil signals, and only when the dollar's move points the same way
 //   - "ta"    the chart reader (api/_lib/chartread.js, added 7 Dec, $5,000): every signal, judged on its
 //             own chart as it stood at activation: trend, candles, Elliott wave position, XM's spread
 // lp and model take a signal when they expect a profit after XM's spread of at least MIN_EDGE of the risk.
@@ -46,7 +46,7 @@ const X = {
   done: 'exp:done',                // zset: card ids already judged (score = when)
   snap: 'exp:snap',                // last run: summary, latest price of every open trade
   stats: 'exp:stats',              // per bot: signals seen, taken, passed on, blocked by the risk limits
-                                   // (usd: seen = signals on its four markets; other = the rest)
+                                   // (usd: seen = signals on its five markets; other = the rest)
   bal: (b) => `exp:${b}:balance`,
   pos: (b) => `exp:${b}:pos`,      // hash id -> open trade
   closed: (b) => `exp:${b}:closed`,// list, newest first
@@ -77,7 +77,7 @@ function edgeOf(bot, item, sp) {
   return { edge: round(ml.p * learn.netR(ml.rr, risk, sp) - (1 - ml.p), 3), p: ml.p };
 }
 
-// The dollar bot: a signal on gold, silver, Bitcoin or the Nasdaq 100 is taken when the dollar's
+// The dollar bot: a signal on gold, silver, Bitcoin, the Nasdaq 100 or WTI crude is taken when the dollar's
 // 24-hour move, as of the signal's activation, points the same way (dollar.leanAt). Other markets
 // are not its business. snap = the latest dollar reading (null when Yahoo could not be read).
 function dollarJudge(item, snap) {
@@ -93,14 +93,17 @@ function dollarJudge(item, snap) {
 
 // The chart reader: the signal's own chart, candles closed before activation only (chartread.assess).
 // det = Tradepedia's detail of the signal (candles on its timeframe); sp = XM's spread in price.
-// Crypto uses the settings trained on Binance history (chartread.TRAINED); other markets the starting rules.
+// Settings per market (chartread.TRAINED): gold, silver, Nasdaq, oil and Bitcoin trained on Yahoo history,
+// other crypto on Binance history; everything else the starting rules.
 function chartJudge(item, det, sp, cls = (INSTRUMENTS[item.broker_symbol] || {}).cls) {
+  const sym = item.broker_symbol || (item.tp_raw && item.tp_raw.symbol);
   if (!det || !Array.isArray(det.candles) || !det.candles.length) return { none: "couldn't read the signal's chart" };
   const raw = item.tp_raw;
   const a = chartread.assess({ candles: det.candles, tfSec: det.tfSec, act: item._act, side: item.signal.direction,
-    en: Number(raw.en), sl: Number(raw.s2), spread: sp, settings: chartread.settingsFor(cls) });
+    en: Number(raw.en), sl: Number(raw.s2), spread: sp, settings: chartread.settingsFor(cls, sym) });
   if (a.none) return { none: a.none };
-  return { take: a.take, info: { ...a.info, score: a.score, ...(chartread.TRAINED[cls] ? { trained: cls } : {}) }, why: a.why };
+  const tk = chartread.trainedKey(cls, sym);
+  return { take: a.take, info: { ...a.info, score: a.score, ...(tk ? { trained: tk } : {}) }, why: a.why };
 }
 
 // ---- accounts --------------------------------------------------------------------------------
@@ -280,7 +283,7 @@ async function run(opts = {}) {
       const it = e.it, raw = it.tp_raw;
       const sp = spreadOf({ s: raw.symbol, raw, cls: (INSTRUMENTS[it.broker_symbol] || {}).cls }) || 0;
       const dj = dollarJudge(it, usdSnap);
-      // what the dollar said, on every bot's record of a signal on its four markets (for later study)
+      // what the dollar said, on every bot's record of a signal on its five markets (for later study)
       const usdTag = dj.info ? { usd: { ...dj.info, agrees: dj.info.side ? dj.info.side === it.signal.direction : null } } : {};
       for (const b of BOTS) {
         const acct = accts[b];
@@ -366,7 +369,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     lp: brief ? { ready: !!brief.ready, why: brief.why || null, built_at: brief.built_at, picked: brief.picked, all: brief.all } : null,
   };
   const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
-  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE, starts: START };
+  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE, starts: START, chart_rules: chartread.TRAINING };
 }
 
 module.exports = { BOTS, START, START_BALANCE, MIN_EDGE, X, edgeOf, dollarJudge, chartJudge, sizeFor, exitOf, run, state };

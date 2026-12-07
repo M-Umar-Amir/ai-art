@@ -259,7 +259,7 @@ test('the chart reader on gold (starting rules): takes a buy on a wave 2 pullbac
   assert.equal(ta.open.length, 1);
   assert.equal(ta.open[0].direction, 'BUY');
   assert.match(ta.open[0].ta.wave, /wave 2/);
-  assert.equal(ta.open[0].ta.trained, undefined);
+  assert.equal(ta.open[0].ta.trained, 'GOLD');
   assert.ok(ta.open[0].risk_amount >= 40 && ta.open[0].risk_amount <= 60, `1% of $5,000, got ${ta.open[0].risk_amount}`);
   const sell = ta.log.find((x) => x.id === 'tp-TA2');
   assert.equal(sell.act, 'passed');

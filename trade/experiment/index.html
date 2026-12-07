@@ -21,8 +21,8 @@
   --bar:rgba(245,245,247,.78); --grid:rgba(0,0,0,.07); --base:rgba(0,0,0,.35);
   /* the four bots (validated in this order, adjacent pairs: CVD checks pass on both surfaces; light aqua needs its direct label) */
   --c-lp:#e2621c; --c-model:#257de0; --c-usd:#00b894; --c-ta:#6a4ce2;
-  /* the four markets on the dollar chart (validated in this order, adjacent pairs, both modes) */
-  --c-gold:#f2a600; --c-silver:#ee7fac; --c-btc:#008a17; --c-nasdaq:#6a4ce2;
+  /* the five markets on the dollar chart (validated in this order, adjacent pairs, both modes) */
+  --c-gold:#f2a600; --c-silver:#ee7fac; --c-btc:#008a17; --c-nasdaq:#6a4ce2; --c-oil:#e2621c;
   --r:18px;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI",Roboto,system-ui,sans-serif;
 }
@@ -34,7 +34,7 @@
     --red:#FF6961; --red-soft:#3A1715; --amber:#FFB340; --amber-soft:#33250F;
     --shadow:none; --bar:rgba(11,11,12,.78); --grid:rgba(255,255,255,.08); --base:rgba(255,255,255,.4);
     --c-lp:#e76624; --c-model:#338ced; --c-usd:#00a888; --c-ta:#9887ef;
-    --c-gold:#d28e05; --c-silver:#e24d8b; --c-btc:#0aac23; --c-nasdaq:#9887ef;
+    --c-gold:#d28e05; --c-silver:#e24d8b; --c-btc:#0aac23; --c-nasdaq:#9887ef; --c-oil:#e76624;
   }
 }
 *{box-sizing:border-box}
@@ -99,6 +99,12 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 @media (min-width:1140px){.bots .big{font-size:36px}}
 .reads{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:14px;color:var(--text-2)}
 .reads b{color:var(--text);font-weight:600}
+.rules-t{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+.rules-t caption{caption-side:bottom;text-align:left;color:var(--text-2);font-size:13px;padding-top:8px}
+.rules-t th{font-weight:600;color:var(--text-2);text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--sep)}
+.rules-t td{padding:6px 8px 6px 0;border-bottom:1px solid var(--sep);vertical-align:top}
+.rules-t td.n,.rules-t th.n{text-align:right;white-space:nowrap;padding:6px 0 6px 12px;font-variant-numeric:tabular-nums}
+.rules-t td .muted{color:var(--text-2)}
 .bot{display:grid;gap:16px;align-content:start;border-top:4px solid var(--c)}
 .bot-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .bot-name{display:flex;align-items:center;gap:8px}
@@ -131,7 +137,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .chart .tip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
 .chart-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--text-2);font-size:14px;text-align:center;padding:0 24px}
 
-/* the dollar and four markets */
+/* the dollar and five markets */
 .usd-now{font-size:14px;color:var(--text-2);text-align:right}
 .usd-now b{display:block;font-size:24px;color:var(--text);font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 @media (max-width:640px){.usd-now{text-align:left}}
@@ -243,7 +249,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       </div>
       <p>All four bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, one follows the <b>model</b> and one follows the <b>US dollar</b>, with $1,000 each. The <b>chart reader</b> has $5,000: it does not follow a signal blindly but reads its chart first (trend, candles, Elliott waves). The point is to see which one would actually make money.</p>
       <ul class="rules">
-        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin and Nasdaq signals, when the dollar's move points the same way. Chart reader: when the trend goes the signal's way, the candles and Elliott waves back it up, and XM's spread is under 35% of the stop. On crypto it uses settings trained on 60 days of Binance prices: a chart of 20 minutes or more, no bad wave position, and a spread of at most 15% of the stop.</li>
+        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way. Chart reader: when the trend goes the signal's way, the candles and Elliott waves back it up, and XM's spread is under 35% of the stop. Gold, silver, Nasdaq, crude oil and Bitcoin have rules trained on their own price history, other crypto on 60 days of Binance prices (see its card).</li>
         <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
         <li><b>When it closes</b>On Tradepedia's own record: target 1, the stop, or Tradepedia closing early. The same as the desk's paper account.</li>
       </ul>
@@ -271,8 +277,8 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     <section class="card" aria-labelledby="usdTitle">
       <div class="chart-head">
         <div>
-          <h2 id="usdTitle">The dollar and four markets</h2>
-          <p class="sub" id="usdSub">How gold, silver, Bitcoin and the Nasdaq 100 have moved against the US dollar, hour by hour. From Yahoo Finance, read every 30 minutes.</p>
+          <h2 id="usdTitle">The dollar and five markets</h2>
+          <p class="sub" id="usdSub">How gold, silver, Bitcoin, the Nasdaq 100 and crude oil (WTI) have moved against the US dollar, hour by hour. From Yahoo Finance, read every 30 minutes.</p>
         </div>
         <div class="usd-now" id="usdNow"></div>
       </div>
@@ -288,6 +294,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
           <span style="--c:var(--c-silver)"><i></i>Silver</span>
           <span style="--c:var(--c-btc)"><i></i>Bitcoin</span>
           <span style="--c:var(--c-nasdaq)"><i></i>Nasdaq 100</span>
+          <span style="--c:var(--c-oil)"><i></i>Crude oil (WTI)</span>
         </div>
       </div>
       <div class="chart" id="usdChart" role="img" aria-label="Link of each market with the US dollar over the last 60 days"></div>
@@ -321,7 +328,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
           <li>Trades open at Tradepedia's entry price at the moment of activation. A buy pays XM's spread on the way in, a sell on the way out, exactly like the desk's paper account.</li>
           <li>Both bots use the same bar (15% of the risk, after the spread), so the difference between them comes only from how well each one judges signals.</li>
           <li>The bots ignore the client's rulebook (1:2 risk-to-reward). That is on purpose: this tests the learners on their own.</li>
-          <li>The dollar bot (added 7 Dec, with its own start date) uses the dollar's 24-hour move as it stood when each signal activated. It judges only gold, silver, Bitcoin and Nasdaq 100 signals; the other bots' records also note what the dollar said on those markets, for later study.</li>
+          <li>The dollar bot (added 7 Dec, with its own start date) uses the dollar's 24-hour move as it stood when each signal activated. It judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals (crude added later on 7 Dec; WTI because Yahoo has more of its history than Brent's); the other bots' records also note what the dollar said on those markets, for later study.</li>
           <li>A check runs every 15 to 30 minutes. Trades that closed in between are booked at the moment Tradepedia records, not when the check runs.</li>
         </ul>
       </details>
@@ -341,9 +348,9 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)' };
   const LATE = ['usd', 'ta'];                    // added after the start: own start time
   const startBal = (b) => (S.starts && S.starts[b]) || S.start_balance;
-  const MK = ['gold', 'silver', 'btc', 'nasdaq'];
-  const MKNAME = { gold: 'Gold', silver: 'Silver', btc: 'Bitcoin', nasdaq: 'Nasdaq 100' };
-  const MKCOLOR = { gold: 'var(--c-gold)', silver: 'var(--c-silver)', btc: 'var(--c-btc)', nasdaq: 'var(--c-nasdaq)' };
+  const MK = ['gold', 'silver', 'btc', 'nasdaq', 'oil'];
+  const MKNAME = { gold: 'Gold', silver: 'Silver', btc: 'Bitcoin', nasdaq: 'Nasdaq 100', oil: 'Crude oil (WTI)' };
+  const MKCOLOR = { gold: 'var(--c-gold)', silver: 'var(--c-silver)', btc: 'var(--c-btc)', nasdaq: 'var(--c-nasdaq)', oil: 'var(--c-oil)' };
   const startOf = (b) => Date.parse((S.meta && S.meta.bots_started && S.meta.bots_started[b]) || (S.meta && S.meta.started_at));
   const pctS = (v, d = 2) => (v == null || !Number.isFinite(v) ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
   const rTxt = (r) => (r == null ? '–' : `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)}`);
@@ -429,8 +436,8 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         <div><dt>Open now</dt><dd>${d.open.length}</dd></div>
         <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
       </dl>
-      <p class="funnel">${b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin or Nasdaq signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${b === 'ta' ? "couldn't read the chart" : 'no score'} <b>${st.no_score}</b>` : ''}</p>
-      ${check ? `<p class="check">${check}</p>` : ''}
+      <p class="funnel">${b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin, Nasdaq or WTI crude signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${b === 'ta' ? "couldn't read the chart" : 'no score'} <b>${st.no_score}</b>` : ''}</p>
+      ${check ? `<p class="check">${check}</p>` : ''}${b === 'ta' ? rulesTable() : ''}
     </article>`;
   }
 
@@ -455,16 +462,26 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   const cap = (w) => String(w || '').replace(/^./, (c) => c.toUpperCase());
   function chartCheck(d) {
     const passed = (d.log || []).filter((e) => e.act === 'passed');
-    const trained = 'On crypto it uses settings trained on 60 days of Binance prices (1.6 million practice trades): on 20 days the training never saw they came out near break-even, <b>−$0.25</b> per $10 at risk, where taking every trade lost <b>$3.78</b>. The trend and candles made no difference on crypto; XM\'s spread against the stop decided almost everything.';
+    const trained = '';
     if (!(d.log || []).length) return `It reads the first signals at the next check: the chart as it stood when each signal activated. ${trained}`;
     const n = (re) => passed.filter((e) => re.test(e.why || '')).length;
     const parts = [[n(/trend is against/), 'the trend was against the signal'], [n(/no clear trend/), 'there was no clear trend'],
       [n(/do not back it up/), 'the candles and waves did not back it up'], [n(/wave position is against/), 'the wave position was against it'],
-      [n(/too short/), 'the chart was too short (crypto under 20 minutes)'], [n(/spread is/), "XM's spread was too wide for the stop"]].filter(([k]) => k);
+      [n(/only mild/), 'the trend its way was only mild'], [n(/too short/), 'the chart was too short for that market\'s rule'], [n(/spread is/), "XM's spread was too wide for the stop"]].filter(([k]) => k);
     return `${parts.length ? `Of the last ${passed.length} it passed on: ${parts.map(([k, w]) => `<b>${k}</b> because ${w}`).join(', ')}. A signal can have more than one reason. ` : ''}${trained}`;
   }
+  const RULE_WORD = { crypto: 'crypto rule', BTC: 'Bitcoin rule', NASDAQ: 'Nasdaq rule', GOLD: 'gold rule', SILVER: 'silver rule', OIL: 'oil rule' };
+  // the chart reader's rule per market and how it did on trades its training never saw
+  function rulesTable() {
+    const T = S.chart_rules;
+    if (!T || !T.markets) return '';
+    const cell = (v) => (v == null ? '<span class="muted">–</span>' : usd(v, true));
+    return `<table class="rules-t"><caption>Per $10 at risk after XM's spread, on weeks the training never saw (trained ${esc(T.at)} on Yahoo and Binance price history).</caption>
+      <thead><tr><th scope="col">Market</th><th scope="col">Rule</th><th scope="col" class="n">Its rule</th><th scope="col" class="n">All trades</th></tr></thead><tbody>
+      ${T.markets.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.rule)}</td><td class="n"><b>${cell(m.unseen)}</b></td><td class="n">${cell(m.every)}</td></tr>`).join('')}</tbody></table>`;
+  }
   const taWhy = (i) => (!i ? '' : [cap(i.trend), i.k ? i.candle : '', i.wave].filter(Boolean).join(' · '));
-  const taCell = (e) => (!e.ta ? '–' : `<b>${signed(e.ta.score)}</b><span class="why">trend ${signed(e.ta.t)} · candle ${signed(e.ta.k)} · wave ${signed(e.ta.w)}${e.ta.trained ? ' · crypto rule' : ''}</span>`);
+  const taCell = (e) => (!e.ta ? '–' : `<b>${signed(e.ta.score)}</b><span class="why">trend ${signed(e.ta.t)} · candle ${signed(e.ta.k)} · wave ${signed(e.ta.w)}${e.ta.trained ? ` · ${RULE_WORD[e.ta.trained] || 'trained rule'}` : ''}</span>`);
 
   // ---- the dollar panel: table + 60-day link chart ----
   function renderUsd() {
@@ -476,7 +493,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       return;
     }
     $('usdNow').innerHTML = `US dollar index<b>${D.usd.price != null ? D.usd.price.toFixed(2) : '–'}</b><span class="${tone(D.usd.ch24)}">${pctS(D.usd.ch24)}</span> in 24 h · ${pctS(D.usd.ch4)} in 4 h`;
-    $('usdSub').textContent = `How gold, silver, Bitcoin and the Nasdaq 100 have moved against the US dollar, hour by hour. From Yahoo Finance, read ${clock(D.at)}.`;
+    $('usdSub').textContent = `How gold, silver, Bitcoin, the Nasdaq 100 and crude oil (WTI) have moved against the US dollar, hour by hour. From Yahoo Finance, read ${clock(D.at)}.`;
     const bar = (r, c) => { if (r == null) return '<span class="lk" aria-hidden="true"></span>'; const left = 50 + Math.min(0, r) * 50, w = Math.abs(r) * 50;
       return `<span class="lk" aria-hidden="true" style="--c:${c}"><i style="left:${left.toFixed(1)}%;width:${w.toFixed(1)}%"></i></span>`; };
     const rows = MK.map((k) => {
@@ -493,7 +510,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     $('usdNote').hidden = false;
     $('usdNote').innerHTML = on.length
       ? `The dollar moved ${pctS(D.usd.ch24)} in 24 hours. With each market's link, that points to ${on.map((k) => `${MKNAME[k]} ${pctS(D.markets[k].points)}`).join(', ')}. The dollar bot takes signals on ${on.length > 1 ? 'those markets' : 'that market'} only the same way.`
-      : 'None of the four markets has a clear link with the dollar right now, so the dollar bot is waiting. Signals on these markets still show what the dollar said in every bot\'s list, so we can check later whether it would have helped.';
+      : 'None of the five markets has a clear link with the dollar right now, so the dollar bot is waiting. Signals on these markets still show what the dollar said in every bot\'s list, so we can check later whether it would have helped.';
     drawUsd();
   }
   function drawUsd() {
@@ -519,7 +536,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 16) ends[i].y = ends[i - 1].y + 16;
     const over = ends.length ? ends.at(-1).y - (Hh - pad.b) : 0;
     if (over > 0) ends.forEach((e) => { e.y -= over; });
-    const labels = small ? '' : ends.map((e) => `<text x="${W - pad.r + 10}" y="${e.y + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${MKNAME[e.k].replace(' 100', '')}</tspan> ${rTxt(e.v)}</text>`).join('');
+    const labels = small ? '' : ends.map((e) => `<text x="${W - pad.r + 10}" y="${e.y + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${MKNAME[e.k].replace(' 100', '').replace('Crude oil (WTI)', 'Oil')}</tspan> ${rTxt(e.v)}</text>`).join('');
     const dots = lines.map(([k, l]) => `<circle cx="${x(l.at(-1)[0])}" cy="${y(l.at(-1)[1])}" r="4" fill="${MKCOLOR[k]}" stroke="var(--surface)" stroke-width="2"/>`).join('');
     box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true">${grid}
       ${lines.map(([k, l]) => `<path d="${path(l)}" fill="none" stroke="${MKCOLOR[k]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
@@ -629,9 +646,9 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         ${d.closed.slice(0, shown).map((c) => `<tr>${mkt(c.symbol, c.direction, c.tf)}<td class="w"><span class="chip ${c.pnl > 0 ? 'win' : c.pnl < 0 ? 'loss' : ''}">${esc(ENDS[c.reason] || c.reason)}</span></td><td class="w muted">${when(c.opened_at)} → ${when(c.closed_at)}</td><td class="r num ${tone(c.pnl)}">${usd(c.pnl, true)}</td></tr>`).join('')}
       </tbody></table>${more(d.closed.length)}`;
     }
-    if (!d.log.length) return `<p class="empty">${bot === 'usd' ? 'No gold, silver, Bitcoin or Nasdaq signal judged yet. They appear here after the next check.' : 'No signals judged yet. They appear here after the next check.'}</p>`;
+    if (!d.log.length) return `<p class="empty">${bot === 'usd' ? 'No gold, silver, Bitcoin, Nasdaq or WTI crude signal judged yet. They appear here after the next check.' : 'No signals judged yet. They appear here after the next check.'}</p>`;
     const word = { took: ['took', 'Took it'], passed: ['', 'Passed'], blocked: ['block', "Couldn't take it"], 'no-score': ['', 'No score'] };
-    // what the dollar said on gold, silver, Bitcoin and Nasdaq signals (every bot notes it)
+    // what the dollar said on gold, silver, Bitcoin, Nasdaq and WTI crude signals (every bot notes it)
     const usdLine = (e) => (e.usd && bot !== 'usd' ? `<span class="why">Dollar: ${e.usd.side ? (e.usd.agrees ? 'agreed' : 'pointed the other way') : 'no view'}</span>` : '');
     const usdCell = (e) => (!e.usd ? '–' : e.usd.side ? leanChip(e.usd.side, e.usd.points) : `<span class="muted">${esc(whyShort(e.why))}</span>`);
     return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : bot === 'ta' ? 'Chart score' : 'It expected'}</th></tr></thead><tbody>
@@ -639,7 +656,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : bot === 'ta' && e.act === 'took' ? taWhy(e.ta) : e.why;
         return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' || bot === 'ta' ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : bot === 'ta' ? taCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
     </tbody></table>
-    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin and Nasdaq 100 signals. It takes one when the dollar\'s move points the same way as the signal.' : bot === 'ta' ? 'The chart reader scores each signal on its chart as it stood when the signal activated: the trend (−2 to +2), the last candle (−1 to +1) and the Elliott wave position (−1 to +1; catching wave 3 or 5 is good, chasing a finished five-wave move is bad). It takes a signal when the trend goes its way, the total is +2 or more, and XM\'s spread is under 35% of the stop. On crypto it uses settings trained on 60 days of Binance prices, where the trend and candles made no difference: a chart of 20 minutes or more, no bad wave position (a failed move or a late wave), and XM\'s spread at most 15% of the stop. Stop and target stay Tradepedia\'s.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
+    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals. It takes one when the dollar\'s move points the same way as the signal.' : bot === 'ta' ? 'The chart reader scores each signal on its chart as it stood when the signal activated: the trend (−2 to +2), the last candle (−1 to +1) and the Elliott wave position (−1 to +1; catching wave 3 or 5 is good, chasing a finished five-wave move is bad). It takes a signal when the trend goes its way, the total is +2 or more, and XM\'s spread is under 35% of the stop. Rules trained per market: Bitcoin needs a chart of 20 minutes or more, a strong trend its way, a total of +2 or more, no bad wave position and a spread of at most 25% of the stop; the Nasdaq a chart of 30 minutes or more, no bad wave position and a spread of at most 5%; other crypto a chart of 20 minutes or more, no bad wave position and a spread of at most 15%. Gold, silver and crude oil keep the starting rules: they held up best in training. Stop and target stay Tradepedia\'s.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
   }
   function renderList() {
     $('list').innerHTML = listHTML();

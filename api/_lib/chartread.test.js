@@ -102,3 +102,19 @@ test('trained crypto settings: 20-minute charts or more, no bad wave, spread at 
   assert.equal(a.take, false);
   assert.match(a.why, /spread is 20% of the stop/);
 });
+
+test('per-market settings: Bitcoin and Nasdaq trained, gold / silver / oil keep the starting rules, Brent counts as oil', () => {
+  assert.equal(cr.marketKey('XAUUSD'), 'GOLD');
+  assert.equal(cr.marketKey('US100Cash'), 'NASDAQ');
+  assert.equal(cr.marketKey('BRENTCash'), 'OIL');
+  assert.equal(cr.marketKey('OILCash'), 'OIL');
+  assert.equal(cr.marketKey('ETHUSD'), null);
+  assert.deepEqual(cr.settingsFor('crypto', 'BTCUSD'), { minTfMin: 20, trend: 'with2', minTotal: 2, wave: 'notBad', maxCost: 0.25 });
+  assert.deepEqual(cr.settingsFor('crypto', 'ETHUSD'), cr.TRAINED.crypto);
+  assert.deepEqual(cr.settingsFor('index', 'US100Cash'), { minTfMin: 30, trend: 'any', minTotal: -9, wave: 'notBad', maxCost: 0.05 });
+  for (const s of ['GOLD', 'SILVER', 'OILCash']) assert.deepEqual(cr.settingsFor('metal', s), cr.SETTINGS, s);
+  assert.equal(cr.trainedKey('crypto', 'BTCUSD'), 'BTC');
+  assert.equal(cr.trainedKey('crypto', 'ETHUSD'), 'crypto');
+  assert.equal(cr.trainedKey('fx', 'EURUSD'), null);
+  assert.equal(cr.TRAINING.markets.length, 7);
+});

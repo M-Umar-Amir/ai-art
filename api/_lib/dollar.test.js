@@ -66,3 +66,10 @@ test('weekend gaps are not read as one hour', () => {
   const b = [[0, 1], [H, 0.99], [60 * H, 0.5], [61 * H, 0.49]];
   assert.equal(dollar.pairedReturns(a, b, -1, 100 * H).length, 2);
 });
+
+test('crude oil (WTI) is the fifth market: the desk\'s oil symbols map to it, Brent does not', () => {
+  assert.deepEqual(dollar.LINKED, ['gold', 'silver', 'btc', 'nasdaq', 'oil']);
+  assert.equal(dollar.MARKETS.oil.yahoo, 'CL=F');
+  for (const s of ['OILCash', 'WTI', 'USOIL', 'XTIUSD']) assert.equal(dollar.marketOf(s), 'oil', s);
+  assert.equal(dollar.marketOf('BRENTCash'), null);
+});

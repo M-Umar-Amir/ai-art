@@ -32,8 +32,48 @@ const MAX_SPREAD_VS_STOP = SETTINGS.maxCost;
 // signals it would have taken (2-6 Dec): +$4.33 per $10 at risk, too few to trust yet. What the training
 // showed: XM's spread against the stop decides almost everything; trend and candle made no difference on
 // crypto; a bad wave position (failed move, late wave) was slightly worse. Other markets: starting rules.
-const TRAINED = { crypto: { minTfMin: 20, trend: 'any', minTotal: -9, wave: 'notBad', maxCost: 0.15 } };
-const settingsFor = (cls) => ({ ...SETTINGS, ...(TRAINED[cls] || {}) });
+//
+// Per market, TRAINED later on 7 Dec on Yahoo history (ml-lab/scripts/chartread_train_mkts.js): gold, silver,
+// Nasdaq 100, crude oil (WTI prices; the rule covers WTI and Brent) and Bitcoin. 397,000 practice trades:
+// 60 days of 5-minute bars for 5-30 minute charts, two years of hourly bars (Bitcoin one year) for 1-hour and
+// 4-hour charts; stop and target of real Tradepedia signals on that market (stop in ATRs), XM's spread, the
+// 120 candles Tradepedia sends live (50 for Bitcoin). Picked on trades before 15 Nov; adopted only where it
+// beat the market's current rule on the unseen trades from 17 Nov. Here the reading did matter: on the unseen
+// trades, signals with a strong trend made +$0.90 per $10 at risk, against a strong trend -$1.24; failed
+// moves were the worst wave position, wave-4 pullbacks the best. Gold, silver and oil keep the starting
+// rules (they held up best); Nasdaq and Bitcoin take the trained ones. Unseen results are in TRAINING.
+const TRAINED = {
+  crypto: { minTfMin: 20, trend: 'any', minTotal: -9, wave: 'notBad', maxCost: 0.15 },
+  GOLD: { ...SETTINGS }, SILVER: { ...SETTINGS }, OIL: { ...SETTINGS },
+  NASDAQ: { minTfMin: 30, trend: 'any', minTotal: -9, wave: 'notBad', maxCost: 0.05 },
+  BTC: { minTfMin: 20, trend: 'with2', minTotal: 2, wave: 'notBad', maxCost: 0.25 },
+};
+// What the page shows: per $10 at risk after XM's spread, on trades the training never saw.
+const TRAINING = {
+  at: '2026-12-07',
+  markets: [
+    { key: 'GOLD', name: 'Gold', rule: 'starting rules, kept', unseen: 2.68, every: 0.65 },
+    { key: 'SILVER', name: 'Silver', rule: 'starting rules, kept', unseen: 0.57, every: -0.36 },
+    { key: 'OIL', name: 'Crude oil', rule: 'starting rules, kept', unseen: -0.48, every: -0.55 },
+    { key: 'NASDAQ', name: 'Nasdaq 100', rule: 'trained', unseen: -0.70, every: -0.66 },
+    { key: 'BTC', name: 'Bitcoin', rule: 'trained', unseen: 2.05, every: -0.22 },
+    { key: 'crypto', name: 'Other crypto', rule: 'trained (Binance)', unseen: -0.25, every: -3.78 },
+    { key: 'other', name: 'Everything else', rule: 'starting rules, not trained', unseen: null, every: null },
+  ],
+};
+// Which trained market a desk symbol is, or null.
+function marketKey(symbol) {
+  const u = String(symbol || '').toUpperCase();
+  if (/^(GOLD|XAUUSD)/.test(u)) return 'GOLD';
+  if (/^(SILVER|XAGUSD)/.test(u)) return 'SILVER';
+  if (/^(US100|NAS100|USTEC|NDX|NASDAQ)/.test(u)) return 'NASDAQ';
+  if (/^(OIL|WTI|USOIL|XTIUSD|BRENT|UKOIL|XBRUSD)/.test(u)) return 'OIL';
+  if (/^BTCUSD/.test(u)) return 'BTC';
+  return null;
+}
+// The market's own settings first, then its class's (crypto), then the starting rules.
+const settingsFor = (cls, symbol) => ({ ...SETTINGS, ...(TRAINED[cls] || {}), ...(TRAINED[marketKey(symbol)] || {}) });
+const trainedKey = (cls, symbol) => (TRAINED[marketKey(symbol)] ? marketKey(symbol) : TRAINED[cls] ? cls : null);
 const TREND_OK = { any: () => true, with1: (t) => t >= 1, with2: (t) => t >= 2, counter: (t) => t <= -1 };
 const WAVE_OK = { any: () => true, notBad: (w) => w >= 0, good: (w) => w >= 1 };
 
@@ -190,4 +230,4 @@ function assess({ candles, tfSec, act, side, en, sl, spread = 0, settings = SETT
   };
 }
 
-module.exports = { MIN_CANDLES, SETTINGS, TRAINED, settingsFor, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess };
+module.exports = { MIN_CANDLES, SETTINGS, TRAINED, TRAINING, marketKey, settingsFor, trainedKey, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess };
