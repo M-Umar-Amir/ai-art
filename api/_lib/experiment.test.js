@@ -304,7 +304,10 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   // a Tradepedia gold signal arrives too: the chart reader leaves it to the other bots now
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   const c = card('OWN1'); c.broker_symbol = 'GOLD'; c.signal.symbol = 'GOLD'; c.tp_raw.symbol = 'GOLD'; addCard(c);
-  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
+  // 10:05: the candle that closed at 10:00 may not be complete at Yahoo yet (its prices run ~10 min late)
+  const r0 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.equal(r0.own_checked, 0, 'waits 15 minutes after the close');
+  const r = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
   assert.equal(r.own_checked, 1, 'the 1-hour candle that closed at 10:00 (the 4-hour one closed at 08:00: too late)');
   let s = await experiment.state();
   const ta = s.bots.ta;
@@ -325,8 +328,9 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.ok(s.bots.lp.log.some((e) => e.id === 'tp-OWN1'), 'the other bots still see it');
   assert.equal(s.own_rule.trades, 486);
 
+  assert.ok(s.meta.ta_settle && s.meta.ta_settle.wait_min === 15);
   // the next run: the same candle is not judged again, no second trade
-  const r2 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  const r2 = await experiment.run({ now: new Date(U(10, 35)), fetchDetail, fetchChart: yahoo(feeds) });
   assert.equal(r2.own_checked, 0);
   assert.equal((await experiment.state()).bots.ta.open.length, 1);
 
@@ -470,7 +474,7 @@ test('"Why this trade?" redraws the chart the chart reader read: the waves it co
   const last = candles[candles.length - 1][4];
   const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
-  await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
+  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
   const p = (await experiment.state()).bots.ta.open[0];
   const x = await experiment.explain({ bot: 'ta', id: p.id, fetchChart: yahoo(feeds), nowMs: U(10, 30) });
   assert.equal(x.kind, 2);
@@ -512,7 +516,7 @@ test('the switch: the model bot\'s Tradepedia trades still open close at the lat
   assert.equal((await experiment.state()).bots.model.balance, 5000);
 });
 
-test('the model bot waits 15 minutes after a candle closes (Yahoo\'s futures prices run about 10 minutes late); the chart reader does not', async () => {
+test('both own-trade bots wait 15 minutes after a candle closes (Yahoo\'s futures prices run about 10 minutes late) and judge it once, up to 45 minutes', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
@@ -520,10 +524,25 @@ test('the model bot waits 15 minutes after a candle closes (Yahoo\'s futures pri
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   mem.set(experiment.X.ownModel, fixedModel(5));
   const r1 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r1.own_checked, r1.model_checked], [1, 0]);
+  assert.deepEqual([r1.own_checked, r1.model_checked], [0, 0], 'too early at 10:05');
   const r2 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r2.own_checked, r2.model_checked], [0, 1]);
+  assert.deepEqual([r2.own_checked, r2.model_checked], [1, 1]);
   const r3 = await experiment.run({ now: new Date(U(10, 40)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.equal(r3.model_checked, 0, 'judged once');
-  assert.equal((await experiment.state()).bots.model.open.length, 1);
+  assert.deepEqual([r3.own_checked, r3.model_checked], [0, 0], 'judged once');
+  const s = await experiment.state();
+  assert.equal(s.bots.ta.open.length, 1);
+  assert.equal(s.bots.model.open.length, 1);
+});
+
+test('a candle first seen more than 45 minutes after its close is too late for both bots', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const last = candles[candles.length - 1][4];
+  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  mem.set(experiment.X.ownModel, fixedModel(5));
+  const r = await experiment.run({ now: new Date(U(10, 50)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.deepEqual([r.own_checked, r.model_checked], [0, 0]);
+  const s = await experiment.state();
+  assert.equal(s.bots.ta.open.length + s.bots.model.open.length, 0);
 });

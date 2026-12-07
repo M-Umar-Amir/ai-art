@@ -55,10 +55,9 @@ const ENDED = /stop|clos|expir|exit|cancel|invalid|target 3/i;
 // the learned-points bot's two structural limits (user, 7 Dec night)
 const LP = { maxCostOfStop: 0.25, maxSameWayCrypto: 2 };
 const TRAIN_RETRY_MS = 6 * 3600000;    // a failed training (Yahoo down) is tried again after 6 hours
-// The model bot judges a candle only once Yahoo's late futures prices (about 10 minutes behind) have
-// filled it in: from 15 minutes after its close, up to 45 (runs come every 15-30 minutes). Its lab test
-// read complete candles. (The chart reader, left as it is, judges from 0 to 30 minutes after the close.)
-const MODEL_SETTLE_MS = 15 * 60000, MODEL_FRESH_MS = 45 * 60000;
+// Both own-trade bots judge a candle 15-45 minutes after its close, once Yahoo's late futures prices
+// (about 10 minutes behind) have filled it in (ownsignals.SETTLE_MS / FRESH_MS). The chart reader judged at
+// 0-30 minutes until meta.ta_settle.from (7 Dec evening).
 
 const X = {
   meta: 'exp:meta',                // { started_at, rules, bots_started: { usd } }
@@ -271,6 +270,8 @@ async function run(opts = {}) {
     // the chart reader switched to its own trades (7 Dec): its counts start again from that run
     let taReset = false;
     if (!meta.ta_own) { meta = { ...meta, ta_own: { from: isoOf(nowMs) } }; await db().set(X.meta, meta); taReset = true; }
+    // the chart reader waits 15 minutes after a candle's close from this run on (user, 7 Dec evening)
+    if (!meta.ta_settle) { meta = { ...meta, ta_settle: { from: isoOf(nowMs), wait_min: own.SETTLE_MS / 60000 } }; await db().set(X.meta, meta); }
     // the model bot switched to its own trades, the learned-points bot got its two limits (7 Dec night)
     // (its Tradepedia trades still open close at the latest price, then its own account starts at $5,000;
     // meta.model_own is written once that is saved, step 5)
@@ -448,9 +449,10 @@ async function run(opts = {}) {
         const cand = own.latestCandle(px.hourly, tf, nowMs);
         if (!cand) continue;
         const sk = `${mk}:${tfName}`;
-        if (Number(modelSeen[sk] || 0) < cand.t && nowMs - cand.t >= MODEL_SETTLE_MS) {
+        if (nowMs - cand.t < own.SETTLE_MS) continue;        // not complete at Yahoo yet: the next run
+        if (Number(modelSeen[sk] || 0) < cand.t) {
           modelSeenW[sk] = cand.t;
-          if (nowMs - cand.t <= MODEL_FRESH_MS) { modelChecked++; await judgeModel(mk, m, tfName, tf, cand, px); }
+          if (nowMs - cand.t <= own.FRESH_MS) { modelChecked++; await judgeModel(mk, m, tfName, tf, cand, px); }
         }
         if (Number(ownSeen[sk] || 0) >= cand.t) continue;
         ownSeenW[sk] = cand.t;

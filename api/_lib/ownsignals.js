@@ -28,7 +28,13 @@ const MARKETS = {
 // spreads: the median XM quoted on each market (what the test paid)
 const TFS = { H1: 60, H4: 240 };
 const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
-const FRESH_MS = 30 * 60000;     // a candle that closed longer ago than this is too late to enter
+// When a candle is judged: from 15 minutes after its close, once Yahoo's futures prices (about 10 minutes
+// late) have the whole candle, up to 45 minutes (runs come every 15-30 minutes, so each candle is seen once).
+// User, 7 Dec 2026 evening: "apply the 15 minute wait to chart reader" (before that it judged at 0-30 minutes,
+// so the last minutes of the candle could be missing; the 16:05 UTC Nasdaq sell read a 25% pullback that the
+// finished candle puts at 16%). The test read complete candles.
+const SETTLE_MS = 15 * 60000;    // too early: the candle may not be complete at Yahoo yet
+const FRESH_MS = 45 * 60000;     // a candle that closed longer ago than this is too late to enter
 
 // What the page shows: the test of the rule, per $10 at risk after XM's spread, on six unseen months.
 const BACKTEST = {
@@ -155,4 +161,4 @@ function exitOf(p, px, nowMs) {
   return null;
 }
 
-module.exports = { MARKETS, TFS, WIN, HOLD, FRESH_MS, BACKTEST, resample, latestCandle, judge, recheck, load, exitOf };
+module.exports = { MARKETS, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, resample, latestCandle, judge, recheck, load, exitOf };
