@@ -284,3 +284,25 @@ test('the chart reader on crypto uses the settings trained on Binance: a 15-minu
   assert.equal(ta.open[0].id, 'tp-TC2');
   assert.equal(ta.open[0].ta.trained, 'crypto');
 });
+
+// ---- open profit on pairs not priced in dollars (7 Dec: GBPJPY showed $0 / blank on the page) ----
+test('the page shows the dollar profit of a GBPJPY trade, and "unknown" (not $0) when there is no yen rate', async () => {
+  const I = require('./instruments'), market = require('./market');
+  const realRate = market.usdRate;
+  mem.clear();
+  const pos = { id: 'tp-GJ', symbol: 'GBPJPY', direction: 'BUY', volume: 0.51, entry: 208.925, sl: 208.76752, tp: 209.11444,
+    risk_amount: 49.96, opened_at: new Date(U(6, 15)).toISOString(), uid: 'GJ', tf: 'M15' };
+  mem.set(experiment.X.pos('ta'), { 'tp-GJ': pos });
+  mem.set(experiment.X.snap, { at: new Date(U(6, 40)).toISOString(), marks: { 'tp-GJ': 208.815 } });
+  // GBPJPY's spec lives in the dynamic registry (Redis inst:dyn) on the site
+  I.register('GBPJPY', { cls: 'fx', digits: 3, tick: 0.001, contract: 100000, min: 0.01, max: 50, step: 0.01, leverage: 100, base: 'GBP', quote: 'JPY', spread: 0.045 });
+  try {
+    delete I.RATES.JPY;
+    market.usdRate = async () => { throw new Error('offline'); };
+    let p = (await experiment.state()).bots.ta.open[0];
+    assert.equal(p.pnl, null, 'no rate: unknown, not $0');
+    market.usdRate = async () => 1 / 160;
+    p = (await experiment.state()).bots.ta.open[0];
+    assert.ok(Math.abs(p.pnl - (208.815 - 208.925) * 51000 / 160) < 0.01, `about -$35, got ${p.pnl}`);
+  } finally { market.usdRate = realRate; }
+});

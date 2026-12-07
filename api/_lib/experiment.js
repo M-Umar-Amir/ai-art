@@ -125,6 +125,11 @@ const floatOf = (p, mark) => {
   const spread = (INSTRUMENTS[p.symbol] || {}).spread || 0;
   try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mark : mark + spread); } catch (e) { return 0; }
 };
+// For the page: the open profit, or null when it can't be worked out (no currency rate), never a false $0.
+const floatOrNull = (p, mark) => {
+  const spread = (INSTRUMENTS[p.symbol] || {}).spread || 0;
+  try { return round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mark : mark + spread), 2); } catch (e) { return null; }
+};
 function accountNow(acct, marks) {
   let used = 0, risk = 0, floating = 0;
   for (const p of acct.positions) { used += marginOf(p); risk += paper.riskToStop(p); floating += floatOf(p, marks[p.id]); }
@@ -351,13 +356,16 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     ...BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, closedN - 1), db().lrange(X.log(b), 0, logN - 1)]),
   ]);
   const marks = (snap && snap.marks) || {};
+  const posBy = BOTS.map((b, i) => { const h = rest[4 * i + 1]; return h ? Object.values(h).map(parse) : []; });
+  // currency rates for pairs not priced in dollars (GBPJPY, EURGBP...): without them their open P/L can't be shown
+  try { await registry.ready(posBy.flat().map((p) => p.symbol)); } catch (e) { /* shown as unknown below */ }
   const bots = {};
   BOTS.forEach((b, i) => {
-    const [bal, h, closed, log] = rest.slice(4 * i, 4 * i + 4);
+    const [bal, , closed, log] = rest.slice(4 * i, 4 * i + 4);
     const balance = bal == null ? startOf(b) : Number(bal);
-    const positions = h ? Object.values(h).map(parse) : [];
+    const positions = posBy[i];
     let floating = 0;
-    const open = positions.map((p) => { const f = marks[p.id] != null ? round(floatOf(p, marks[p.id]), 2) : null; floating += f || 0; return { ...p, mark: marks[p.id] ?? null, pnl: f }; })
+    const open = positions.map((p) => { const f = marks[p.id] != null ? floatOrNull(p, marks[p.id]) : null; floating += f || 0; return { ...p, mark: marks[p.id] ?? null, pnl: f }; })
       .sort((x, y) => Date.parse(y.opened_at) - Date.parse(x.opened_at));
     bots[b] = { balance: round(balance, 2), equity: round(balance + floating, 2), floating: round(floating, 2), open,
       closed: (closed || []).map(parse), log: (log || []).map(parse), stats: (stats && stats[b]) || null };
