@@ -8,6 +8,9 @@ const VOICES = new Set([
   'en-US-AndrewNeural',
   'en-GB-SoniaNeural',
   'en-IN-NeerjaNeural',
+  // also used by the Brand Studio (/brand)
+  'en-GB-RyanNeural',
+  'en-AU-NatashaNeural',
 ]);
 
 async function synth(text, voice) {
