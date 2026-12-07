@@ -2,6 +2,7 @@
 // (kept in this browser only, sent straight to that provider, never to our server).
 // To add a paid tool later: add an entry to TOOLS with its settings fields and write its adapter below.
 import { getSettings } from './store.js';
+import { api } from './util.js';
 
 export const TOOLS = {
   text: {
@@ -85,7 +86,7 @@ export function parseJSON(t) {
   throw new Error('The AI reply was not in the expected format; try again');
 }
 async function relayText(system, prompt, json) {
-  const r = await fetch('/api/brand?op=write', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Brand-Studio': '1' }, body: JSON.stringify({ system, prompt, json }) });
+  const r = await api('/api/brand?op=write', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Brand-Studio': '1' }, body: JSON.stringify({ system, prompt, json }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.text) throw new Error(j.error || `The free AI writer is unavailable (${r.status})`);
   return j.text;

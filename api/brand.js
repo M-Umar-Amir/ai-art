@@ -1,4 +1,4 @@
-// GET /api/brand — the Brand Studio's (epical.art/brand) only server piece: it reads a client's public website
+// /api/brand — the Brand Studio's (epical.art/brand) only server piece: it reads a client's public website
 // for the intake step, because browsers cannot read other sites directly. Everything else runs in the browser.
 //   ?op=page&url=…  -> JSON { url, status, type, text }  an HTML page (up to 2 MB)
 //   ?op=css&url=…   -> text/css                          a stylesheet (up to 600 KB)
@@ -7,6 +7,9 @@
 // Safety: http(s) on ports 80/443 only; every hop of a redirect is checked again; private, loopback,
 // link-local and cloud-metadata addresses are refused at connect time (no DNS rebinding); size and time
 // caps; responses are sandboxed so a hostile SVG or page can never run on epical.art.
+// Access: every call needs the studio key (Authorization: Bearer <key>). BRAND_STUDIO_KEY holds one key,
+// or several separated by commas (one per person, so one can be withdrawn). ?op=check tests a key.
+const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const dns = require('dns');
@@ -143,6 +146,15 @@ const ACCEPT = {
   pdf: 'application/pdf',
 };
 
+const digest = (v) => crypto.createHash('sha256').update(String(v)).digest();
+function studioKeys() { return String(process.env.BRAND_STUDIO_KEY || '').split(',').map((k) => k.trim()).filter(Boolean); }
+function keyOK(req) {
+  const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''));
+  if (!m) return false;
+  const given = digest(m[1]);
+  return studioKeys().some((k) => crypto.timingSafeEqual(given, digest(k)));
+}
+
 module.exports = async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox");
@@ -150,7 +162,10 @@ module.exports = async (req, res) => {
   // Only the Brand Studio page itself may use this (browsers send Sec-Fetch-Site on every request).
   const site = String(req.headers['sec-fetch-site'] || '');
   if (site && site !== 'same-origin' && site !== 'none') { res.status(403).json({ error: 'Not allowed' }); return; }
+  if (!studioKeys().length) { res.status(503).json({ error: 'The studio key is not set up on the server yet' }); return; }
+  if (!keyOK(req)) { res.setHeader('Cache-Control', 'no-store'); res.status(401).json({ error: 'not authorised' }); return; }
   const op = String((req.query && req.query.op) || '');
+  if (req.method === 'GET' && op === 'check') { res.setHeader('Cache-Control', 'no-store'); res.status(200).json({ ok: true }); return; }
   if (req.method === 'POST' && op === 'write') return relayWrite(req, res, site);
   if (req.method !== 'GET') { res.status(405).json({ error: 'Method not allowed' }); return; }
   if (!LIMITS[op]) { res.status(400).json({ error: 'Unknown op' }); return; }

@@ -1,5 +1,5 @@
 // Brand Studio shell: router, the ladder in the sidebar, home, tools & keys, step frame and approvals.
-import { $, $$, html, raw, esc, ICON, toast, openDialog, confirmDialog, download, textBlob, debounce, when, plural, pickFile, blobToDataURL, dataURLToBlob, slug } from './util.js';
+import { $, $$, html, raw, esc, ICON, toast, openDialog, confirmDialog, download, textBlob, debounce, when, plural, pickFile, blobToDataURL, dataURLToBlob, slug, api, studioKey, setStudioKey } from './util.js';
 import { listProjects, getProject, saveProject, deleteProject, getSettings, saveSettings, forgetKeys, projectAssets, putAsset, assetURL } from './store.js';
 import { STEPS, stepOf, STATUS, newProject } from './model.js';
 import { TOOLS, EDGE_VOICES } from './providers.js';
@@ -30,10 +30,11 @@ function sidebar() {
   const route = parse();
   if (!current) {
     body.innerHTML = String(html`
-      <nav class="stack" aria-label="Studio">
-        <a class="side-link" href="#/"${route.page === 'home' ? raw(' aria-current="page"') : ''}>${raw(ICON.plus)} Brand jobs</a>
+      <nav class="side-nav" aria-label="Studio">
+        <a class="side-link" href="#/"${route.page === 'home' ? raw(' aria-current="page"') : ''}>${raw(ICON.jobs)} Brand jobs</a>
         <a class="side-link" href="#/settings"${route.page === 'settings' ? raw(' aria-current="page"') : ''}>${raw(ICON.gear)} Tools &amp; keys</a>
-      </nav>`);
+      </nav>
+      <div class="side-foot"><button class="side-link" type="button" data-act="lock">${raw(ICON.lock)} Lock the studio</button></div>`);
     return;
   }
   const p = current;
@@ -53,7 +54,9 @@ function sidebar() {
       <button class="side-link" type="button" data-act="export-all">${raw(ICON.down)} Download everything</button>
       <button class="side-link" type="button" data-act="backup">${raw(ICON.copy)} Back up this job</button>
       <a class="side-link" href="#/settings">${raw(ICON.gear)} Tools &amp; keys</a>
-      <a class="side-link" href="#/">${raw(ICON.plus)} All brand jobs</a>
+      <a class="side-link" href="#/">${raw(ICON.jobs)} All brand jobs</a>
+      <button class="side-link" type="button" data-act="lock">${raw(ICON.lock)} Lock the studio</button>
+      <p class="save-state" id="saveState">${saveText()}</p>
     </div>`);
   logoThumb(p).then((src) => { const el = $('#sideLogo'); if (el && src) el.innerHTML = `<img alt="" src="${esc(src)}">`; });
 }
@@ -73,6 +76,7 @@ $('#side').addEventListener('click', async (e) => {
   if (act === 'switch') location.hash = '#/';
   if (act === 'export-all') { menu(false); exportAll(); }
   if (act === 'backup') backup(current);
+  if (act === 'lock') { menu(false); await flush(); lock('The studio is locked on this device.'); }
 });
 
 // ---------- router ----------
@@ -83,6 +87,7 @@ function parse() {
   return { page: 'home' };
 }
 async function route() {
+  if (/^#k=/.test(location.hash)) return;
   const token = ++renderToken;
   const r = parse();
   if (r.page !== 'step') {
@@ -122,7 +127,14 @@ function migrate(p) {
 }
 
 // ---------- saving ----------
-const saveSoon = debounce(() => { if (current) saveProject(current).catch((e) => toast(`Not saved: ${e.message}`, 'bad')); }, 500);
+let savedAt = null, saving = false;
+function saveText() { return saving ? 'Saving…' : savedAt ? `Saved in this browser at ${savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved in this browser'; }
+function showSave() { const el = $('#saveState'); if (el) el.textContent = saveText(); }
+const saveNow = debounce(() => {
+  if (!current) return;
+  saveProject(current).then(() => { savedAt = new Date(); }).catch((e) => toast(`Not saved: ${e.message}`, 'bad')).finally(() => { saving = false; showSave(); });
+}, 500);
+function saveSoon() { saving = true; showSave(); saveNow(); }
 async function flush() { if (current) await saveProject(current).catch(() => {}); }
 window.addEventListener('pagehide', () => { if (current) saveProject(current); });
 
@@ -188,7 +200,8 @@ function approveArea(p, S) {
   box.innerHTML = String(html`
     <div class="approve-bar ${st.status === 'approved' ? 'done' : ''}">
       ${st.status === 'approved'
-    ? html`<span><b>Approved</b> by ${st.by || 'the team'} · ${when(st.at)}</span><button class="btn" type="button" data-act="reopen">Reopen</button>`
+    ? html`<span>${raw(ICON.check)} <b>Approved</b> by ${st.by || 'the team'} · ${when(st.at)}</span>
+           <span class="row" style="gap:8px"><button class="btn" type="button" data-act="reopen">Reopen</button>${STEPS[S.n + 1] ? html`<a class="btn primary" href="#/p/${p.id}/${STEPS[S.n + 1].key}">Next: ${STEPS[S.n + 1].title} ${raw(ICON.next)}</a>` : html`<button class="btn primary" type="button" data-act="export-all">${raw(ICON.down)} Download everything</button>`}</span>`
     : html`<span>${blocked ? 'Approve the brief first: every step reads it.' : open ? `${plural(open, 'change request')} still open.` : 'When the team or the client signs off, approve this step.'}</span>
            <button class="btn good" type="button" data-act="approve"${blocked ? raw(' disabled') : ''}>${raw(ICON.check)} Approve step ${S.n}</button>`}
     </div>
@@ -205,10 +218,10 @@ function approveArea(p, S) {
       if (!who) return;
       Object.assign(st, { status: 'approved', by: who, at: new Date().toISOString() });
       saveSoon(); refreshStatus(p, S);
-      toast(`Step ${S.n} approved`, 'good');
-      const next = STEPS[S.n + 1];
-      if (next) setTimeout(() => toast(`Next: step ${next.n}, ${next.title}`), 600);
+      toast(`${S.title} approved`, 'good');
+      box.querySelector('.approve-bar .btn.primary')?.focus();
     }
+    if (b.dataset.act === 'export-all') exportAll();
     if (b.dataset.act === 'reopen') { st.status = 'review'; st.by = ''; st.at = ''; saveSoon(); refreshStatus(p, S); }
   };
   box.onchange = (e) => { const i = e.target.dataset.note; if (i == null) return; st.notes[+i].done = e.target.checked; saveSoon(); approveArea(p, S); };
@@ -243,7 +256,7 @@ async function homePage() {
       <p class="eyebrow">Epical Studio · internal</p>
       <h1>From a website or a PDF to a whole campaign.</h1>
       <p>Bring in what the client sent us. The studio writes one brand brief, then climbs the ladder: logo and stationery, brand design, images, video, a commercial and the campaign. A person approves every step.</p>
-      <div class="ladder-mini" aria-hidden="true">${STEPS.map((s) => html`<div><span class="muted">${s.n}</span><b>${s.title}</b></div>`)}</div>
+      <ol class="ladder-mini" aria-label="The steps">${STEPS.map((s) => html`<li><span class="n" aria-hidden="true">${s.n}</span><b>${s.title}</b></li>`)}</ol>
     </section>
     <div class="two">
       <section class="card">
@@ -266,7 +279,7 @@ async function homePage() {
             <span style="min-width:0;flex:1"><b class="proj-name" style="display:block">${p.brief.name || p.name}</b>
               <span class="muted small">${p.brief.industry || 'Brand job'} · updated ${when(p.updated)}</span>
               <span class="steps-dots" aria-label="${approvedCount(p)} of 7 steps approved">${STEPS.map((s) => html`<i class="${p.steps[s.key].status}"></i>`)}</span></span>
-          </a>`) : html`<p class="empty">Start your first brand job on the left.</p>`}</div>
+          </a>`) : html`<p class="empty">No brand jobs yet. Start one with a website link or a PDF.</p>`}</div>
       </section>
     </div>
     <p class="muted small" style="margin-top:32px">Each client's files are kept privately in this browser and never used for another brand. Back up a job (from its menu) to move it to another computer. Free tools work today; paid tools plug in under <a href="#/settings">Tools &amp; keys</a>.</p>`);
@@ -299,7 +312,8 @@ function settingsPage() {
     : html`<label class="field"><span>${f.label}</span><input type="${f.secret ? 'password' : 'text'}" name="${f.k}" value="${s[f.k] || ''}" autocomplete="off" spellcheck="false"></label>`;
   main.innerHTML = String(html`
     <div class="page-h"><div><p class="eyebrow">Settings</p><h1>Tools &amp; keys</h1>
-      <p class="lead">Each job has a free tool that works today. Paid tools plug in with your own key; keys stay in this browser and go straight to that provider, never to our server.</p></div></div>
+      <p class="lead">Each job has a free tool that works today. Paid tools plug in with your own key; keys stay in this browser and go straight to that provider, never to our server.</p>
+      <p class="muted small" id="setState" aria-live="polite" style="margin-top:8px">Changes are saved on this device as you make them.</p></div></div>
     <form id="settings" class="stack-lg">
       <section class="card"><h2 class="h2">Reviewer</h2><p class="muted small" style="margin-bottom:12px">Recorded on every approval.</p>
         <label class="field" style="max-width:360px"><span>Your name</span><input type="text" name="reviewer" value="${s.reviewer}" autocomplete="name"></label></section>
@@ -307,7 +321,7 @@ function settingsPage() {
         <section class="card"><h2 class="h2">${T.label}</h2>
           <fieldset class="stack" style="border:0;padding:0;margin:12px 0 0"><legend class="sr">${T.label}</legend>
           ${T.options.map((o) => html`
-            <div class="card flat" style="padding:16px">
+            <div class="card flat opt" style="padding:16px">
               <label class="check"><input type="radio" name="${cap}" value="${o.id}"${s[cap] === o.id ? raw(' checked') : ''}>
                 <span><b>${o.name}</b> <span class="tag ${/free/i.test(o.tag) ? 'free' : 'paid'}">${o.tag}</span><br><span class="muted small">${o.note}</span></span></label>
               ${o.fields ? html`<div class="fields" style="margin:12px 0 0 30px">${o.fields.map(field)}</div>` : ''}
@@ -316,17 +330,22 @@ function settingsPage() {
           </fieldset>
           ${T.planned ? html`<p class="muted small" style="margin-top:12px"><b>Planned slots:</b> ${T.planned.join(' · ')}. Each one plugs in here when we pick the vendor.</p>` : ''}
         </section>`)}
-      <div class="row"><button class="btn primary" type="submit">Save</button><button class="btn danger" type="button" id="forget">Forget all keys on this device</button></div>
+      <section class="card flat"><h2 class="h3">Studio access</h2><p class="muted small" style="margin:4px 0 12px">This device is signed in with the studio key. Lock it on a shared computer; the brand jobs stay here for the next sign-in.</p>
+        <div class="row"><button class="btn" type="button" data-act="lock-here">${raw(ICON.lock)} Lock the studio</button><button class="btn danger" type="button" id="forget">Forget all API keys on this device</button></div></section>
       <section class="card flat"><h2 class="h3">Storage</h2><p class="muted small" id="storage">Checking…</p>
         <button class="btn sm" type="button" id="persist" style="margin-top:12px">Ask the browser to keep this data</button></section>
     </form>`);
-  $('#settings').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target), n = getSettings();
+  const form = $('#settings');
+  const persist = () => {
+    const fd = new FormData(form), n = getSettings();
     for (const [k, v] of fd.entries()) n[k] = String(v).trim();
     saveSettings(n);
-    toast('Saved', 'good');
-  });
+    $('#setState').textContent = `Saved on this device at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
+  };
+  form.addEventListener('change', persist);
+  form.addEventListener('input', debounce(persist, 600));
+  form.addEventListener('submit', (e) => { e.preventDefault(); persist(); });
+  form.querySelector('[data-act="lock-here"]').addEventListener('click', () => lock('The studio is locked on this device.'));
   $('#forget').addEventListener('click', async () => { if (await confirmDialog('Forget all keys?', 'Every API key saved on this device will be removed.', 'Forget keys', true)) { forgetKeys(); settingsPage(); toast('Keys removed'); } });
   $('#persist').addEventListener('click', async () => { const ok = navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; toast(ok ? 'The browser will keep this data' : 'The browser did not agree; back up important jobs'); });
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((x) => { $('#storage').textContent = `Using ${(x.usage / 1e6).toFixed(1)} MB of about ${(x.quota / 1e9).toFixed(1)} GB available to this site.`; });
@@ -379,4 +398,43 @@ async function exportAll() {
   toast('Downloaded', 'good');
 }
 
-route();
+// ---------- the studio key (like the trade desk: kept on this device; a link with #k=… signs in) ----------
+const gate = $('#gate');
+let started = false;
+function keyFromLink() {
+  const m = /^#k=([^&]+)/.exec(location.hash);
+  if (!m) return false;
+  setStudioKey(decodeURIComponent(m[1]));
+  history.replaceState(null, '', `${location.pathname}#/`);
+  return true;
+}
+keyFromLink();
+// the sign-in link pasted into a tab that is already open
+window.addEventListener('hashchange', () => { if (keyFromLink()) { const first = !started; openStudio(); if (!first) route(); api('/api/brand?op=check', { cache: 'no-store' }).then((r) => r.text()).catch(() => {}); } });
+function openStudio() {
+  gate.hidden = true; app.hidden = false;
+  if (!started) { started = true; route(); }
+}
+function lock(msg) {
+  setStudioKey('');
+  app.hidden = true; gate.hidden = false; menu(false);
+  $('#gateMsg').textContent = msg || '';
+  $('#gateKey').value = '';
+  $('#gateKey').focus();
+}
+window.addEventListener('studio:locked', () => lock('That studio key no longer works. Enter it again.'));
+$('#gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = $('#gateKey').value.trim(), btn = $('#gateBtn'), msg = $('#gateMsg');
+  if (!key) { msg.textContent = 'Enter the studio key.'; $('#gateKey').focus(); return; }
+  btn.disabled = true; btn.textContent = 'Checking…'; msg.textContent = '';
+  try {
+    const r = await fetch('/api/brand?op=check', { headers: { Authorization: `Bearer ${key}` }, cache: 'no-store' });
+    if (r.ok) { setStudioKey(key); openStudio(); return; }
+    msg.textContent = r.status === 401 ? 'That key did not work. Check it and try again.' : r.status === 503 ? 'The studio key is not set up on the server yet.' : `The studio server answered ${r.status}. Try again in a minute.`;
+  } catch (err) {
+    msg.textContent = 'The studio server could not be reached. Check the connection and try again.';
+  } finally { btn.disabled = false; btn.textContent = 'Open the studio'; }
+  $('#gateKey').select();
+});
+if (studioKey()) { openStudio(); api('/api/brand?op=check', { cache: 'no-store' }).then((r) => r.text()).catch(() => {}); } else lock('');

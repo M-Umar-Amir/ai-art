@@ -13,7 +13,19 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="app" id="app">
+<div class="gate" id="gate" hidden>
+  <form class="gate-card" id="gateForm" novalidate>
+    <span class="wordmark"><span class="wm-mark" aria-hidden="true"></span><span>Brand Studio</span></span>
+    <h1>Sign in to the studio</h1>
+    <p class="muted">Epical's internal brand studio. Enter the studio key you were given.</p>
+    <input type="text" name="username" value="Brand Studio" autocomplete="username" hidden>
+    <label class="field"><span>Studio key</span><input id="gateKey" name="key" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="gateMsg"></label>
+    <p class="gate-msg" id="gateMsg" role="alert"></p>
+    <button class="btn primary" id="gateBtn" type="submit">Open the studio</button>
+    <p class="muted small">The key stays on this device until someone presses "Lock the studio". Ask the studio lead if you do not have one.</p>
+  </form>
+</div>
+<div class="app" id="app" hidden>
   <aside class="side" id="side" aria-label="Brand job">
     <div class="side-top">
       <a class="wordmark" href="#/"><span class="wm-mark" aria-hidden="true"></span><span>Brand Studio</span></a>

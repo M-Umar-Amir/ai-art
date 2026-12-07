@@ -113,18 +113,31 @@ export function newCanvas(w, h) {
   c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
   return c;
 }
+// ---- the studio key: every call to our server carries it; a refused key locks the studio ----
+const KEY = 'epical.brandstudio.key';
+export const studioKey = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+export const setStudioKey = (k) => { try { if (k) localStorage.setItem(KEY, k); else localStorage.removeItem(KEY); } catch (e) { /* private mode */ } };
+export async function api(url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${studioKey()}` } });
+  if (r.status === 401) window.dispatchEvent(new CustomEvent('studio:locked'));
+  return r;
+}
+
 // A remote picture, read straight if its site allows it, else through our reader (/api/brand?op=img).
 export async function fetchRemoteImage(url, { direct = false } = {}) {
   if (direct) try {
     const r = await fetch(url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
     if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) return await r.blob();
   } catch (e) { /* fall through to the reader */ }
-  const r = await fetch(`/api/brand?op=img&url=${encodeURIComponent(url)}`);
+  const r = await api(`/api/brand?op=img&url=${encodeURIComponent(url)}`);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Image could not be read');
   return r.blob();
 }
 
 export const ICON = {
+  jobs: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  next: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12h13m0 0l-5-5m5 5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   x: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   check: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   down: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',

@@ -1,6 +1,6 @@
 // Reading what the client sent: a website (through /api/brand) or a PDF (pdf.js, in this browser).
 // Each fact keeps where it came from, so the reviewer can check it.
-import { newCanvas } from './util.js';
+import { newCanvas, api } from './util.js';
 import { paletteOf, cssColor } from './kit.js';
 import { fontMeta, isGeneric } from './fonts.js';
 
@@ -11,13 +11,13 @@ const SOCIAL = [
 const NOT_OFFERS = /^(home|about|about us|contact|contact us|blog|news|login|log in|sign in|sign up|register|cart|shop|faq|faqs|careers|search|menu|privacy|terms|more|gallery|team|our team|testimonials|reviews|portfolio|book now|get started|learn more|read more|see all|view all|\d+)$/i;
 
 async function getPage(url) {
-  const r = await fetch(`/api/brand?op=page&url=${encodeURIComponent(url)}`);
+  const r = await api(`/api/brand?op=page&url=${encodeURIComponent(url)}`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `The website could not be read (${r.status})`);
   return j;
 }
 async function getCSS(url) {
-  const r = await fetch(`/api/brand?op=css&url=${encodeURIComponent(url)}`);
+  const r = await api(`/api/brand?op=css&url=${encodeURIComponent(url)}`);
   return r.ok ? r.text() : '';
 }
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
