@@ -68,7 +68,7 @@ test('each bot judges by its own learner, after the spread', () => {
   assert.equal(experiment.edgeOf('model', { ...c, ml: { why: 'model not trained yet' } }, 3).edge, null);
 });
 
-test('a run: the learned-points bot takes the trade, the model passes, nothing of the desk is written', async () => {
+test('a run: the learned-points bot takes the trade, the model bot no longer reads Tradepedia, nothing of the desk is written', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   // first run starts the experiment: cards from before it are never picked up
   addCard({ ...card('OLD'), created_at: new Date(U(9)).toISOString() });
@@ -92,8 +92,9 @@ test('a run: the learned-points bot takes the trade, the model passes, nothing o
   assert.equal(p.volume, 0.1);                     // 1% of $1,000 on a 103-point stop: 0.1 lot = $10.30
   assert.equal(p.risk_amount, 10.3);
   assert.equal(lp.log[0].act, 'took');
-  assert.equal(model.log[0].act, 'passed');
-  assert.deepEqual([lp.stats.seen, lp.stats.taken, model.stats.passed], [1, 1, 1]);
+  assert.ok(!model.log.some((e) => e.id === 'tp-A1'), 'the model bot finds its own trades since 7 Dec night');
+  assert.deepEqual([lp.stats.seen, lp.stats.taken, model.stats.seen], [1, 1, 0]);
+  assert.ok(s.meta.model_own && s.meta.lp_rules);
 
   // the same card is never judged twice
   const again = await experiment.run({ now: new Date(U(10, 20)), fetchDetail });
@@ -115,12 +116,16 @@ test('a trade closes on Tradepedia\'s record, at the moment it happened', async 
   assert.equal(c.reason, 'stop-loss');
   assert.equal(c.closed_at, new Date(U(10, 40)).toISOString());
   assert.equal(s.bots.lp.balance, 989.7);
-  assert.equal(s.bots.model.balance, 1000);
+  assert.equal(s.bots.model.balance, 5000, 'its own-trade account starts with $5,000');
   assert.equal(s.bots.lp.open.length, 0);
 });
 
-test('money freed by a close counts before a later signal is judged, not before an earlier one', async () => {
+test('money freed by a close counts before a later signal is judged, not before an earlier one', async (t) => {
   mem.clear(); writes.length = 0; record = new Map();
+  // 17 ETH buys: the learned points' limit of 2 crypto trades the same way is lifted for this test
+  const limit = experiment.LP.maxSameWayCrypto;
+  experiment.LP.maxSameWayCrypto = Infinity;
+  t.after(() => { experiment.LP.maxSameWayCrypto = limit; });
   const mk = (id, act) => { const c = card(id, { act }); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; return c; };
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
   // 0.1 lot of ETH needs $60 of margin (+20% buffer): 16 trades fit in $1,000, the 17th does not
@@ -360,4 +365,165 @@ test('the page shows the dollar profit of a GBPJPY trade, and "unknown" (not $0)
     p = (await experiment.state()).bots.ta.open[0];
     assert.ok(Math.abs(p.pnl - (208.815 - 208.925) * 51000 / 160) < 0.01, `about -$35, got ${p.pnl}`);
   } finally { market.usdRate = realRate; }
+});
+
+// ---- 7 Dec night: the learned points' two limits, sells sized with the spread, the model bot's own trades ----
+test('the learned-points bot skips a signal whose spread eats over a quarter of the stop, and a third crypto trade the same way', async () => {
+  const acct = { balance: 1000, positions: [] };
+  const c = card('L1');
+  assert.equal(experiment.lpLimit(acct, c, 3), null, 'a 3-point spread on a 100-point stop is fine');
+  assert.match(experiment.lpLimit(acct, { ...c, tp_raw: { ...c.tp_raw, s2: 2990 } }, 3), /spread is 30% of the stop/);
+  const two = { balance: 1000, positions: [{ symbol: 'ETHUSD', direction: 'BUY' }, { symbol: 'ETHUSD', direction: 'BUY' }] };
+  assert.match(experiment.lpLimit(two, c, 3), /already 2 crypto buys open/);
+  const sell = { ...c, signal: { ...c.signal, direction: 'SELL' } };
+  assert.equal(experiment.lpLimit(two, sell, 3), null, 'the other way is a different bet');
+
+  mem.clear(); writes.length = 0; record = new Map();
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
+  for (const id of ['E1', 'E2', 'E3']) { const k = card(id); k.tp_raw.uid = `U${id}`; addCard(k); }
+  await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  const lp = (await experiment.state()).bots.lp;
+  assert.equal(lp.open.length, 2);
+  assert.match(lp.log.find((e) => e.act === 'passed').why, /already 2 crypto buys open/);
+});
+
+test('a sell is sized with the spread it pays at the stop; a buy and the chart reader\'s sizing are unchanged', () => {
+  const acct = { balance: 1000, positions: [] }, now = new Date(U(10));
+  const sell = { sym: 'GOLD', direction: 'SELL', en: 3800, sl: 3808, tp: 3770, spread: 0.35 };
+  const a = experiment.sizeCore(acct, {}, sell, now), b = experiment.sizeCore(acct, {}, { ...sell, sellSpreadInRisk: false }, now);
+  assert.ok(a.ok && b.ok);
+  assert.equal(a.volume, b.volume);
+  assert.ok(Math.abs(a.riskAmount - b.riskAmount - 0.35 * 100 * a.volume) < 1e-6, `the spread is now part of the risk: ${a.riskAmount} vs ${b.riskAmount}`);
+  const buy = { sym: 'GOLD', direction: 'BUY', en: 3800, sl: 3792, tp: 3830, spread: 0.35 };
+  assert.equal(experiment.sizeCore(acct, {}, buy, now).riskAmount, experiment.sizeCore(acct, {}, { ...buy, sellSpreadInRisk: false }, now).riskAmount);
+});
+
+const ownmodel = require('./ownmodel');
+// a stand-in model: no readings matter, the intercept sets the chance (+5: about 99%, -5: about 1%)
+const fixedModel = (z) => ({ ready: true, kind: ownmodel.KIND, trained_at: new Date(U(9)).toISOString(), n: 1000, from: '', to: '',
+  mu: new Array(30).fill(0), sd: new Array(30).fill(1), miss: [], w: [z, ...new Array(30).fill(0)] });
+
+test('the model bot finds its own wave setup on gold when its model expects enough, with the chart reader\'s Elliott stop and target', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const last = candles[candles.length - 1][4];
+  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  mem.set(experiment.X.ownModel, fixedModel(5));
+  const c = card('MG1'); c.broker_symbol = 'GOLD'; c.signal.symbol = 'GOLD'; c.tp_raw.symbol = 'GOLD'; addCard(c);
+  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  const s = await experiment.state();
+  const model = s.bots.model, ta = s.bots.ta;
+  assert.equal(model.stats.seen, 1);
+  assert.equal(model.open.length, 1, JSON.stringify(model.log.slice(0, 3)));
+  assert.equal(s.starts.model, 5000);
+  const p = model.open[0];
+  assert.equal(p.id, `mdl-GOLD-H1-${U(10)}`);
+  assert.equal(p.direction, 'BUY');
+  assert.equal(p.own.wave, 2);
+  assert.ok(p.edge >= 0.15 && p.p > 0.9);
+  assert.ok(p.risk_amount >= 40 && p.risk_amount <= 60, `1% of $5,000, got ${p.risk_amount}`);
+  assert.equal(ta.open.length, 1, 'the chart reader takes the same candle on its own account');
+  assert.equal(p.sl, ta.open[0].sl);
+  assert.equal(p.tp, ta.open[0].tp);
+  assert.ok(!model.log.some((e) => e.id === 'tp-MG1'), 'no Tradepedia signal');
+  assert.equal(s.learners.model.own, true);
+  assert.equal(s.learners.model.lab.trades, 306);
+
+  // a model that expects little passes, and says what it expected
+  mem.clear(); writes.length = 0;
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  mem.set(experiment.X.ownModel, fixedModel(-5));
+  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  const m2 = (await experiment.state()).bots.model;
+  assert.equal(m2.open.length, 0);
+  assert.equal(m2.log[0].act, 'passed');
+  assert.ok(m2.log[0].edge < 0.15);
+
+  // no model yet (and no prices to train on): it says so and waits
+  mem.clear(); writes.length = 0;
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  const m3 = (await experiment.state()).bots.model;
+  assert.equal(m3.log[0].act, 'no-score');
+  assert.match(m3.log[0].why, /not trained/);
+});
+
+test('the model is a ridge logistic regression that learns which readings win', () => {
+  // 600 past setups: the stronger the trend, the more often it won
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const rows = Array.from({ length: 600 }, (_, i) => {
+    const trend = 1 + (i % 2), x = [i % 5, 60, 1, trend, 0, 1, i % 2, 0.5, i % 24, i % 7, 0.3, 0.5, 1, 2, 0.6, 12, 1.5, 2, 0.02, 0.01];
+    return { t: i, x, r: rnd() < (trend === 2 ? 0.6 : 0.3) ? 1.5 : -1 };
+  });
+  const m = ownmodel.train(rows, { now: U(10) });
+  assert.equal(m.ready, true);
+  assert.equal(m.w.length, 1 + 30);
+  const strong = ownmodel.expectR(m, rows[1].x), mild = ownmodel.expectR(m, rows[0].x);
+  assert.ok(strong.p > mild.p, `a strong trend should win more often: ${strong.p} vs ${mild.p}`);
+  assert.equal(ownmodel.train(rows.slice(0, 100)).ready, false, 'too few setups to train');
+});
+
+test('"Why this trade?" redraws the chart the chart reader read: the waves it counted, its levels and what came after', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const last = candles[candles.length - 1][4];
+  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
+  const p = (await experiment.state()).bots.ta.open[0];
+  const x = await experiment.explain({ bot: 'ta', id: p.id, fetchChart: yahoo(feeds), nowMs: U(10, 30) });
+  assert.equal(x.kind, 2);
+  assert.deepEqual(x.waves.map((w) => w.label), ['0', '1', '2']);
+  assert.ok(x.waves.every((w) => w.i >= 0 && w.i <= x.decision.index));
+  assert.ok(x.waves[1].p > x.waves[0].p && x.waves[2].p < x.waves[1].p, 'up to the top of wave 1, then the pullback');
+  assert.ok(x.candles.length >= 48);
+  assert.equal(x.candles[x.decision.index][0] + HOUR, U(10), 'the decision candle closed at 10:00');
+  assert.equal(x.ema20.length, x.decision.index + 1);
+  assert.equal(x.replay.same, true, 'the same reading as when it traded');
+  assert.equal(x.sl, p.sl);
+  assert.ok(x.wave1 > 0);
+  assert.equal((await experiment.explain({ bot: 'ta', id: 'nope' })).status, 404);
+  mem.set(experiment.X.pos('ta'), { 'tp-OLD': { id: 'tp-OLD', symbol: 'GBPJPY', direction: 'BUY', ta: { trend: 'strong uptrend' } } });
+  assert.equal((await experiment.explain({ bot: 'ta', id: 'tp-OLD' })).legacy, true);
+});
+
+test('the switch: the model bot\'s Tradepedia trades still open close at the latest price, then its own account starts at $5,000', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  // an experiment from before the switch: the model bot has $863.32 and one ETH trade open
+  mem.set(experiment.X.meta, { started_at: new Date(U(8)).toISOString(), start_balance: 1000, rules: {}, ta_own: { from: new Date(U(8)).toISOString() }, bots_started: { usd: new Date(U(8)).toISOString(), ta: new Date(U(8)).toISOString() } });
+  mem.set(experiment.X.bal('model'), 863.32);
+  const pos = { id: 'tp-OPEN', symbol: 'ETHUSD', direction: 'BUY', volume: 0.1, entry: 3003, sl: 2900, tp: 3300, target: 't1', risk_amount: 10.3, opened_at: new Date(U(9)).toISOString(), uid: 'UOPEN', tf: 'M30' };
+  mem.set(experiment.X.pos('model'), { 'tp-OPEN': pos });
+  record.set('UOPEN', { uid: 'UOPEN', at: U(10), tfSec: 1800, candles: [[U(9, 30), 3000, 3030, 2995, 3020]], raw: { en: 3000, s2: 2900, t1: 3300, currentStatus: 'Activated' } });
+  await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  const s = await experiment.state();
+  const m = s.bots.model;
+  assert.equal(m.open.length, 0);
+  assert.equal(m.closed[0].reason, 'switched to its own trades');
+  assert.equal(m.closed[0].exit, 3020);
+  assert.equal(m.closed[0].pnl, 1.7);
+  assert.equal(m.balance, 5000);
+  assert.equal(s.meta.model_own.before.end, 865.02);
+  assert.equal(s.meta.bots_started.model, s.meta.model_own.from);
+  assert.equal(s.starts.model, 5000);
+  // the next run changes nothing more
+  await experiment.run({ now: new Date(U(10, 20)), fetchDetail });
+  assert.equal((await experiment.state()).bots.model.balance, 5000);
+});
+
+test('the model bot waits 15 minutes after a candle closes (Yahoo\'s futures prices run about 10 minutes late); the chart reader does not', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const last = candles[candles.length - 1][4];
+  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  mem.set(experiment.X.ownModel, fixedModel(5));
+  const r1 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.deepEqual([r1.own_checked, r1.model_checked], [1, 0]);
+  const r2 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.deepEqual([r2.own_checked, r2.model_checked], [0, 1]);
+  const r3 = await experiment.run({ now: new Date(U(10, 40)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.equal(r3.model_checked, 0, 'judged once');
+  assert.equal((await experiment.state()).bots.model.open.length, 1);
 });

@@ -121,7 +121,13 @@ function priceAndSize(ctx, rules, d) {
     }
   }
   d.entryUsed = Math.abs(ref - sl) >= Math.abs(fill - sl) ? ref : fill;   // never understate risk
-  const s = sizePosition({ equity: ctx.equity, entry: d.entryUsed, stopLoss: sl, spec: ctx.spec, rules });
+  // A sell's stop is reached on the bid chart but closes at the ask, one spread past the level (how the
+  // paper accounts book it), so the spread is part of a sell's risk, as the fill already is for a buy
+  // (7 Dec 2026: sells lost up to 2x the planned risk on wide-spread coins). On MT5 this only makes a
+  // sell a little smaller. ctx.sellStopPaysSpread === false keeps the old sizing (the chart reader).
+  const sellSpread = side < 0 && ctx.sellStopPaysSpread !== false && q.ask > q.bid ? q.ask - q.bid : 0;
+  d.stopUsed = sl + sellSpread;
+  const s = sizePosition({ equity: ctx.equity, entry: d.entryUsed, stopLoss: d.stopUsed, spec: ctx.spec, rules });
   d.sizing = s;
   if (!s.ok) { d.rejects.push(s.reason); return; }
 

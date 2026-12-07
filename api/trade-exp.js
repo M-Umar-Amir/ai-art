@@ -1,7 +1,8 @@
 // /api/trade-exp — backend for epical.art/trade/experiment (two test bots on their own paper accounts).
 // Separate from /api/trade: it reads the desk's signal cards and writes only exp:* keys
 // (api/_lib/experiment.js). The 15-minute job is api/trade-exp-poll.mjs.
-//   TRADE_APPROVER_KEY  GET op=state (everything the page shows), POST op=run (check now)
+//   TRADE_APPROVER_KEY  GET op=state (everything the page shows), GET op=explain&bot=&id= (one own trade
+//                       redrawn: "Why this trade?"), POST op=run (check now)
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
@@ -21,6 +22,10 @@ module.exports = async (req, res) => {
   const started = Date.now();
   try {
     if (req.method === 'GET' && op === 'state') return res.status(200).json(await experiment.state());
+    if (req.method === 'GET' && op === 'explain') {
+      const out = await experiment.explain({ bot: String(req.query.bot || ''), id: String(req.query.id || '') });
+      return res.status(out.status || (out.error ? 502 : 200)).json(out);
+    }
     if (req.method === 'POST' && op === 'run') {
       const run = await experiment.run();
       metric('trade.exp.run', 1, { trigger: 'page', outcome: run.skipped ? 'busy' : 'ok' });
