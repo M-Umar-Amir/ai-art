@@ -2,7 +2,7 @@
 // Runs fully in the cloud: signals are sized against the 1-2% rule book and
 // approvals fill on the internal $1,000 paper account. The 15-minute job lives
 // in api/trade-poll.mjs.
-//   TRADE_APPROVER_KEY  phone/browser: state, decide, signal, close, scan, kill, chart,
+//   TRADE_APPROVER_KEY  phone/browser: state, decide, signal, close, scan, kill, view, chart,
 //                       insights, settings, retrain, harvest, relabel, profile
 //   TRADE_AGENT_TOKEN   MT5 Expert Advisor: ea-sync, ea-report  (older PC agent: sync, report)
 const crypto = require('crypto');
@@ -18,6 +18,7 @@ const rulebook = require('./_lib/rulebook');
 const settings = require('./_lib/settings');
 const rules = require('./_lib/rules');
 const lessons = require('./_lib/lessons');
+const views = require('./_lib/views');
 const { INSTRUMENTS } = require('./_lib/instruments');
 const { RULES } = require('./_lib/risk');
 
@@ -50,19 +51,41 @@ const modelSummary = (m) => (m ? { trained_at: m.trained_at, target: m.target, n
 // run after the reply so neither the page nor the MT5 EA waits for it.
 const quickPollLater = () => waitUntil(engine.quickPoll().catch((e) => console.error('quick poll', e.message)));
 
+// The kill switches (api/_lib/views.js) with how far each market has moved the view's way since it
+// was set. Prices are kept a minute, so an open page costs at most one price check per view a minute.
+const viewPx = new Map();
+async function viewPrice(sym) {
+  const hit = viewPx.get(sym);
+  if (hit && Date.now() - hit.at < 60000) return hit.price;
+  const price = await Promise.race([engine.priceNow(sym).catch(() => null), new Promise((r) => setTimeout(() => r(null), 3000))]);
+  viewPx.set(sym, { at: Date.now(), price });
+  return price;
+}
+async function viewsState() {
+  const [active, log] = await Promise.all([views.list({ priceOf: viewPrice }), views.history(40)]);
+  const live = await Promise.all(active.map(async (v, i) => {
+    if (i >= 8) return v;
+    const p = await viewPrice(v.symbol);
+    return { ...v, now_price: p, move: views.moveOf(v, p) };
+  }));
+  return { active: live, log, durations: views.DURATIONS };
+}
+
 async function state(res) {
   quickPollLater();
   await engine.manageThrottled();
-  const [items, account, closed, misc] = await Promise.all([
+  const [items, account, closed, misc, viewsNow] = await Promise.all([
     recentItems(80), paper.snapshot(), db().lrange(K.closed, 0, 99),
-    db().mget(K.kill, K.scan, K.agent, tradepedia.PROFILE_KEY, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox, K.rulebookBrief)]);
+    db().mget(K.kill, K.scan, K.agent, tradepedia.PROFILE_KEY, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox, K.rulebookBrief),
+    viewsState().catch(() => null)]);
   const [kill, lastscan, agent, profile, st, model, ea, harvest, inbox, book] = misc || [];
   res.status(200).json({ now: new Date().toISOString(), mode: 'paper', kill: !!kill, lastscan: lastscan || null,
     rules: { min: RULES.minPct, max: RULES.maxPct, window: RULES.approvalWindowMinutes, daily: RULES.maxDailyLossPct },
     settings: settings.clean(st), profile: slimProfile(profile), model: modelSummary(model), rulebook: book || null,
     mt5: { status: ea || null, queued: (inbox && inbox.orders || []).length },
     harvest: harvest ? { done: harvest.done, oldest: harvest.oldest, queued: (harvest.queue || []).length, added: harvest.added } : null,
-    account, closed: closed || [], items: items.map(slim), agent: agent || null });
+    account, closed: closed || [], items: items.map(slim), agent: agent || null,
+    views: viewsNow, markets: Object.keys(INSTRUMENTS).sort() });
 }
 
 // A profile like "ALL INSTRUMENTS" lists 1,500 symbols: the page only needs a sample and the count.
@@ -153,6 +176,15 @@ async function scanNow(res) {
   if (!lock) return res.status(429).json({ error: 'a check ran less than 2 minutes ago' });
   const summary = await engine.hourly({ manual: true });
   res.status(200).json({ ok: true, summary });
+}
+
+// Kill switch per market: { symbol, side: 'BUY' | 'SELL' | null (clear), hours: 4|24|168|0, close }
+async function setViewOp(res, b) {
+  const side = b.side === 'BUY' || b.side === 'SELL' ? b.side : null;
+  const out = await engine.setView({ symbol: b.symbol, side, hours: Number(b.hours), closeOpposite: !!b.close });
+  if (out.error) return res.status(400).json(out);
+  metric('trade.view', 1, { outcome: side ? side.toLowerCase() : 'clear', closed: String((out.closed || []).length) });
+  res.status(200).json({ ok: true, ...out, views: await viewsState().catch(() => null) });
 }
 
 async function setKill(res, b) {
@@ -462,6 +494,7 @@ module.exports = async (req, res) => {
         if (op === 'reopen') return await reopenTrade(res, b);
         if (op === 'scan') return await scanNow(res);
         if (op === 'kill') return await setKill(res, b);
+        if (op === 'view') return await setViewOp(res, b);
         if (op === 'settings') return await saveSettings(res, b);
         if (op === 'retrain') return await retrain(res);
         if (op === 'harvest') return await harvestNow(res, b);

@@ -1,8 +1,10 @@
-// The experiment (epical.art/trade/experiment): two test bots, each on its own $1,000 paper account,
+// The experiment (epical.art/trade/experiment): three test bots, each on its own $1,000 paper account,
 // pick from the same Tradepedia signals the desk sees and trade them by themselves.
 //   - "lp"    follows the learned points (api/_lib/rulebook.js weights, the guess stored on the card)
 //   - "model" follows the model (api/_lib/learn.js, the chance stored on the card)
-// Each takes a signal when it expects a profit after XM's spread of at least MIN_EDGE of the risk.
+//   - "usd"   follows the US dollar (api/_lib/dollar.js, added 7 Dec): only gold, silver, Bitcoin and
+//             Nasdaq 100 signals, and only when the dollar's move points the same way as the signal
+// lp and model take a signal when they expect a profit after XM's spread of at least MIN_EDGE of the risk.
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
 // signal detail (the shared tp:det cache, refreshed the same way the desk refreshes it), and it writes
@@ -20,8 +22,9 @@ const paper = require('./paper');
 const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const learn = require('./learn');
+const dollar = require('./dollar');
 
-const BOTS = ['lp', 'model'];
+const BOTS = ['lp', 'model', 'usd'];
 const START_BALANCE = 1000;
 const MIN_EDGE = 0.15;             // expected profit after the spread, as a share of the risk (0.15 = $1.50 on $10)
 const RISK_PCT = 1;                // the stop-loss loses 1% of the balance (lot steps: 0.8-1.2%)
@@ -32,11 +35,12 @@ const KEEP_CLOSED = 1000, KEEP_LOG = 400;
 const ENDED = /stop|clos|expir|exit|cancel|invalid|target 3/i;
 
 const X = {
-  meta: 'exp:meta',                // { started_at, rules }
+  meta: 'exp:meta',                // { started_at, rules, bots_started: { usd } }
   lock: 'exp:lock',
   done: 'exp:done',                // zset: card ids already judged (score = when)
   snap: 'exp:snap',                // last run: summary, latest price of every open trade
   stats: 'exp:stats',              // per bot: signals seen, taken, passed on, blocked by the risk limits
+                                   // (usd: seen = signals on its four markets; other = the rest)
   bal: (b) => `exp:${b}:balance`,
   pos: (b) => `exp:${b}:pos`,      // hash id -> open trade
   closed: (b) => `exp:${b}:closed`,// list, newest first
@@ -65,6 +69,20 @@ function edgeOf(bot, item, sp) {
   const ml = item.ml || {};
   if (ml.p == null || ml.rr == null) return { edge: null, why: ml.why ? 'the model was not trained yet' : 'the model had no score for it' };
   return { edge: round(ml.p * learn.netR(ml.rr, risk, sp) - (1 - ml.p), 3), p: ml.p };
+}
+
+// The dollar bot: a signal on gold, silver, Bitcoin or the Nasdaq 100 is taken when the dollar's
+// 24-hour move, as of the signal's activation, points the same way (dollar.leanAt). Other markets
+// are not its business. snap = the latest dollar reading (null when Yahoo could not be read).
+function dollarJudge(item, snap) {
+  const mk = dollar.marketOf(item.broker_symbol || (item.tp_raw && item.tp_raw.symbol));
+  if (!mk) return { mk: null };
+  const L = snap ? dollar.leanAt(snap, mk, item._act) : null;
+  if (!L) return { mk, none: 'the dollar prices could not be read' };
+  const info = { mk, side: L.side, points: L.points, usd24: L.usd24, r30: L.r30 };
+  if (!L.side) return { mk, info, pass: L.why };
+  if (L.side !== item.signal.direction) return { mk, info, pass: `the dollar points the other way (${dollar.MARKETS[mk].name} ${L.points > 0 ? '+' : ''}${L.points}%)` };
+  return { mk, info, take: true };
 }
 
 // ---- accounts --------------------------------------------------------------------------------
@@ -172,7 +190,8 @@ async function newCards(startedMs, nowMs) {
 // ---- one run ---------------------------------------------------------------------------------
 // Opens and closes are replayed in time order, so a trade Tradepedia closed before a new signal
 // activated frees its money before that signal is judged.
-async function run({ now = new Date(), fetchDetail } = {}) {
+async function run(opts = {}) {
+  const { now = new Date(), fetchDetail } = opts;
   if (!(await db().set(X.lock, 1, { nx: true, ex: 280 }))) return { skipped: 'another run is in progress' };
   const nowMs = now.getTime();
   try {
@@ -182,9 +201,18 @@ async function run({ now = new Date(), fetchDetail } = {}) {
         rules: { min_edge: MIN_EDGE, risk_pct: RISK_PCT, max_open_risk: MAX_OPEN_RISK, target: 'desk target (t1)' } };
       await db().set(X.meta, meta);
     }
+    // a bot added later (the dollar bot, 7 Dec) starts its own clock at its first run
+    const late = BOTS.filter((b) => b === 'usd' && !(meta.bots_started && meta.bots_started[b]));
+    if (late.length) {
+      meta = { ...meta, bots_started: { ...(meta.bots_started || {}), ...Object.fromEntries(late.map((b) => [b, isoOf(nowMs)])) } };
+      await db().set(X.meta, meta);
+    }
     const accts = await loadAccounts();
     const stats = (await db().get(X.stats)) || {};
-    for (const b of BOTS) stats[b] = { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0, ...(stats[b] || {}) };
+    for (const b of BOTS) stats[b] = { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0, ...(b === 'usd' ? { other: 0 } : {}), ...(stats[b] || {}) };
+    // The dollar reading (Yahoo, refreshed at most every 30 minutes; the page shows it too)
+    let usdSnap = null;
+    try { usdSnap = await (opts.dollarLoad || dollar.load)(); } catch (e) { usdSnap = null; }
 
     // 1. Tradepedia's record for every open trade (one read per signal, shared by both bots)
     const open = BOTS.flatMap((b) => accts[b].positions.map((p) => ({ b, p })));
@@ -213,7 +241,7 @@ async function run({ now = new Date(), fetchDetail } = {}) {
     events.sort((a, b) => a.t - b.t || a.kind - b.kind);
 
     // 3. replay
-    const writes = { closes: [], opens: [], logs: { lp: [], model: [] } };
+    const writes = { closes: [], opens: [], logs: Object.fromEntries(BOTS.map((b) => [b, []])) };
     for (const e of events) {
       if (e.kind === 0) {
         const acct = accts[e.b];
@@ -231,21 +259,30 @@ async function run({ now = new Date(), fetchDetail } = {}) {
       }
       const it = e.it, raw = it.tp_raw;
       const sp = spreadOf({ s: raw.symbol, raw, cls: (INSTRUMENTS[it.broker_symbol] || {}).cls }) || 0;
+      const dj = dollarJudge(it, usdSnap);
+      // what the dollar said, on every bot's record of a signal on its four markets (for later study)
+      const usdTag = dj.info ? { usd: { ...dj.info, agrees: dj.info.side ? dj.info.side === it.signal.direction : null } } : {};
       for (const b of BOTS) {
         const acct = accts[b];
-        const j = edgeOf(b, it, sp);
+        if (b === 'usd' && !dj.mk) { stats[b].other = (stats[b].other || 0) + 1; continue; }
+        const j = b === 'usd' ? { edge: null } : edgeOf(b, it, sp);
         const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
         const entry = { id: it.id, at: isoOf(it._act), sym: it.broker_symbol || raw.symbol, side: it.signal.direction, tf: raw.timeframe,
-          edge: j.edge, risk_usd: riskUsd, ...(j.p != null ? { p: j.p } : {}) };
+          edge: j.edge, risk_usd: riskUsd, ...(j.p != null ? { p: j.p } : {}), ...usdTag };
         stats[b].seen++;
-        if (j.edge == null) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: j.why }); continue; }
-        if (j.edge < MIN_EDGE) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed' }); continue; }
+        if (b === 'usd') {
+          if (dj.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: dj.none }); continue; }
+          if (!dj.take) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: dj.pass }); continue; }
+        } else {
+          if (j.edge == null) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: j.why }); continue; }
+          if (j.edge < MIN_EDGE) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed' }); continue; }
+        }
         const size = sizeFor(acct, marks, it, now);
         if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); continue; }
         const p = { id: it.id, symbol: it.broker_symbol, direction: it.signal.direction, volume: size.volume,
           entry: round(size.fill, (INSTRUMENTS[it.broker_symbol] || {}).digits ?? 5), sl: Number(raw.s2), tp: it.signal.tp != null ? Number(it.signal.tp) : null,
           target: it.signal.target || 't1', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(it._act), uid: raw.uid,
-          tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}) };
+          tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}), ...(b === 'usd' && dj.info ? { usd: dj.info } : {}) };
         acct.positions.push(p);
         stats[b].taken++;
         writes.opens.push({ b, p });
@@ -281,8 +318,8 @@ async function run({ now = new Date(), fetchDetail } = {}) {
 
 // ---- for the page ----------------------------------------------------------------------------
 async function state({ closedN = 300, logN = 150 } = {}) {
-  const [meta, snap, stats, model, brief, ...rest] = await Promise.all([
-    db().get(X.meta), db().get(X.snap), db().get(X.stats), db().get(K.mlModel), db().get(K.rulebookBrief),
+  const [meta, snap, stats, model, brief, usd, ...rest] = await Promise.all([
+    db().get(X.meta), db().get(X.snap), db().get(X.stats), db().get(K.mlModel), db().get(K.rulebookBrief), dollar.peek(),
     ...BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, closedN - 1), db().lrange(X.log(b), 0, logN - 1)]),
   ]);
   const marks = (snap && snap.marks) || {};
@@ -303,7 +340,8 @@ async function state({ closedN = 300, logN = 150 } = {}) {
       test: m.metrics ? { all: m.metrics.all_avg_r, picked: m.metrics.picked_avg_r, picked_n: m.metrics.picked_n, n: m.metrics.test } : null } : null,
     lp: brief ? { ready: !!brief.ready, why: brief.why || null, built_at: brief.built_at, picked: brief.picked, all: brief.all } : null,
   };
-  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, start_balance: START_BALANCE };
+  const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
+  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE };
 }
 
-module.exports = { BOTS, START_BALANCE, MIN_EDGE, X, edgeOf, sizeFor, exitOf, run, state };
+module.exports = { BOTS, START_BALANCE, MIN_EDGE, X, edgeOf, dollarJudge, sizeFor, exitOf, run, state };

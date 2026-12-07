@@ -14,6 +14,8 @@ const learn = require('./learn');
 const rulebook = require('./rulebook');
 const settings = require('./settings');
 const deskRules = require('./rules');
+const deskViews = require('./views');
+const { resolve: resolveSymbol } = require('./instruments');
 
 const DAY = 86400;
 const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
@@ -32,6 +34,14 @@ function tpState(raw, target = 't1') {
   return { act, ended: true, at, how };
 }
 const endedNote = (ts, when) => `Tradepedia ${ts.how}${ts.at ? ` at ${hhmm(ts.at)} UTC` : ''}, before ${when}, so it was not traded (no trades after the fact)`;
+
+const viewNote = (v) => `your kill switch on ${v.symbol} says ${deskViews.sideWord(v.side)}`;
+async function opposingView(item) {
+  try {
+    const v = deskViews.match(await deskViews.list(), item, item.broker_symbol);
+    return deskViews.against(v, item.signal && item.signal.direction) ? v : null;
+  } catch (e) { return null; }
+}
 
 function fingerprint(s) {
   const key = s.provider_id ? `id:${s.provider_id}` : [String(s.symbol).toUpperCase(), s.direction, s.entry, s.sl, s.tp].join('|');
@@ -178,6 +188,11 @@ async function assess(item) {
   const d = evaluate(ctx, { rules });
   if (!symbol && reason) d.rejects.splice(0, d.rejects.length, ...d.rejects.map((x) => (/not in the registry/.test(x) ? reason : x)));
   Object.assign(item, fields(d, symbol));
+  // The user's kill switch on this market (api/_lib/views.js). The card records it either way, and the
+  // model reads it as an input (agrees +1 / against -1).
+  let view = null;
+  try { view = deskViews.match(await deskViews.list(), item, symbol); } catch (e) { view = null; }
+  if (view) item.view = { id: view.id, symbol: view.symbol, side: view.side, agrees: view.side === item.signal.direction };
   try { item.ml = await learn.score(item, { cls: symbol && INSTRUMENTS[symbol] && INSTRUMENTS[symbol].cls }); } catch (e) { item.ml = null; }
   item.rb = await rulebookScore(item, symbol);
   const now = new Date();
@@ -186,6 +201,15 @@ async function assess(item) {
   if (ts.ended && (d.action === 'EXECUTE' || d.action === 'NEEDS_APPROVAL')) {
     item.status = 'finished';
     item.finish_note = endedNote(ts, 'the desk saw it');
+    item.status_at = now.toISOString();
+    await addItem(item);
+    return item;
+  }
+  // Kill switch: a signal the other way from the user's view on this market is not traded at all.
+  if (d.action !== 'SUSPEND' && deskViews.against(view, item.signal.direction)) {
+    item.status = 'skipped';
+    item.skip_by = 'view';
+    item.skip_reason = viewNote(view);
     item.status_at = now.toISOString();
     await addItem(item);
     return item;
@@ -253,6 +277,8 @@ async function assess(item) {
 
 // Phone approval: re-check every hard limit on a fresh price, then fill.
 async function approve(item) {
+  const v = await opposingView(item);
+  if (v) return { conflict: `${viewNote(v)}: clear it first to take this ${item.signal.direction === 'BUY' ? 'buy' : 'sell'}` };
   const locked = await db().set(`trade:exec:${item.id}`, 1, { nx: true, ex: 30 * DAY });
   if (!locked) return { conflict: 'this signal is already being executed' };
   try {
@@ -307,6 +333,8 @@ async function reopenPlan(id, wantTarget) {
   let newId = null;
   for (let n = 1; n <= REOPEN_MAX && !newId; n++) if (!(await getItem(`ro${n}-${root}`))) newId = `ro${n}-${root}`;
   if (!newId) problems.push(`this signal has been re-opened ${REOPEN_MAX} times already`);
+  const ov = await opposingView(orig);
+  if (ov) problems.push(viewNote(ov));
 
   const s = orig.signal || {};
   const uid = uidOf(orig);
@@ -381,13 +409,52 @@ async function reopen(id, wantTarget, seenRr) {
 }
 const publicPlan = (p) => { const { _draft, _d, _ctx, _st, ...rest } = p; return rest; };
 
-async function closePosition(id) {
+async function closePosition(id, reason = 'closed manually') {
   const p = (await paper.positions()).find((x) => x.id === id);
   if (!p) return null;
   const q = await market.quote(p.symbol, p.uid ? { uid: p.uid } : {});
-  const rec = await paper.close(p, p.direction === 'BUY' ? q.bid : q.ask, 'closed manually');
+  const rec = await paper.close(p, p.direction === 'BUY' ? q.bid : q.ask, reason);
   if (rec) await mirrorCloses([rec]);
   return rec;
+}
+
+// ---- Kill switch per market (api/_lib/views.js) ----
+// The market's price now, for the view's own record: XM's live price from Tradepedia first, then
+// the desk's usual feed.
+async function priceNow(symbol) {
+  try { const q = await tradepedia.currentPrice(symbol); if (q && q.bid > 0 && q.ask >= q.bid) return (q.bid + q.ask) / 2; } catch (e) { /* next */ }
+  try { await registry.ready([symbol]); const q = await market.quote(symbol); return q && q.mid > 0 ? q.mid : null; } catch (e) { return null; }
+}
+
+// Set the user's view on a market (side BUY/SELL), or clear it (side null). Setting it withdraws the
+// cards waiting for an OK the other way and, when asked, closes open trades the other way (and on MT5).
+async function setView({ symbol, side, hours, closeOpposite = false }) {
+  const name = String(symbol || '').trim();
+  if (!deskViews.validSymbol(name)) return { error: 'pick a market first' };
+  const r = resolveSymbol(name);
+  const sym = r.symbol || name;
+  const price = await priceNow(sym);
+  if (!side) {
+    const ended = await deskViews.clear(sym, { price });
+    return ended ? { cleared: ended } : { error: `there is no kill switch on ${sym}` };
+  }
+  const view = await deskViews.set({ symbol: sym, side, hours, price });
+  const out = { view, withdrawn: [], closed: [], failed: [] };
+  for (const it of (await recentItems(80)).filter((i) => i.status === 'pending')) {
+    if (!deskViews.against(deskViews.match([view], it), it.signal && it.signal.direction)) continue;
+    Object.assign(it, { status: 'skipped', skip_by: 'view', skip_reason: viewNote(view), status_at: new Date().toISOString(),
+      view: { id: view.id, symbol: view.symbol, side: view.side, agrees: false } });
+    await putItem(it);
+    out.withdrawn.push(it.id);
+  }
+  if (closeOpposite) {
+    const open = (await paper.positions()).filter((p) => deskViews.norm(p.symbol) === deskViews.norm(view.symbol) && p.direction !== view.side);
+    for (const p of open) {
+      try { const rec = await closePosition(p.id, 'closed by your kill switch'); if (rec) out.closed.push({ id: p.id, pnl: rec.pnl }); }
+      catch (e) { out.failed.push({ id: p.id, error: String(e.message || e).slice(0, 120) }); }
+    }
+  }
+  return out;
 }
 
 // Rule 4: a signal Tradepedia cancels is cancelled on the desk. A card waiting for an OK is
@@ -604,5 +671,5 @@ async function hourly({ manual = false, now = new Date() } = {}) {
   return summary;
 }
 
-module.exports = { assess, approve, closePosition, cancelSignals, sweepPending, manageThrottled, quickPoll, mirrorCloses, settle, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
+module.exports = { assess, approve, closePosition, setView, priceNow, cancelSignals, sweepPending, manageThrottled, quickPoll, mirrorCloses, settle, hourly, upkeep, refreshShadows, fingerprint, toSignal, uidOf,
   tpState, activationFill, reopenPlan: async (id, t) => { const p = await reopenPlan(id, t); return p.error ? p : publicPlan(p); }, reopen };

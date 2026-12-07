@@ -19,8 +19,10 @@
   --red:#D70015; --red-soft:#FDECEC; --amber:#B25000; --amber-soft:#FFF3E0;
   --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
   --bar:rgba(245,245,247,.78); --grid:rgba(0,0,0,.07); --base:rgba(0,0,0,.35);
-  /* the two bots (validated pair: CVD and contrast checks pass on both surfaces) */
-  --c-lp:#e2621c; --c-model:#257de0;
+  /* the three bots (validated: CVD checks pass on both surfaces; light aqua needs its direct label) */
+  --c-lp:#e2621c; --c-model:#257de0; --c-usd:#00b894;
+  /* the four markets on the dollar chart (validated in this order, adjacent pairs, both modes) */
+  --c-gold:#f2a600; --c-silver:#ee7fac; --c-btc:#008a17; --c-nasdaq:#6a4ce2;
   --r:18px;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI",Roboto,system-ui,sans-serif;
 }
@@ -31,7 +33,8 @@
     --green:#30D158; --green-ui:#27A957; --green-soft:#12301C;
     --red:#FF6961; --red-soft:#3A1715; --amber:#FFB340; --amber-soft:#33250F;
     --shadow:none; --bar:rgba(11,11,12,.78); --grid:rgba(255,255,255,.08); --base:rgba(255,255,255,.4);
-    --c-lp:#e76624; --c-model:#338ced;
+    --c-lp:#e76624; --c-model:#338ced; --c-usd:#00a888;
+    --c-gold:#d28e05; --c-silver:#e24d8b; --c-btc:#0aac23; --c-nasdaq:#9887ef;
   }
 }
 *{box-sizing:border-box}
@@ -92,7 +95,8 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 
 /* bots */
 .bots{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:900px){.bots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (min-width:760px){.bots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bots>.bot:nth-child(3){grid-column:1 / -1}}
+@media (min-width:1140px){.bots{grid-template-columns:repeat(3,minmax(0,1fr))}.bots>.bot:nth-child(3){grid-column:auto}.bots .big{font-size:36px}}
 .bot{display:grid;gap:16px;align-content:start;border-top:4px solid var(--c)}
 .bot-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .bot-name{display:flex;align-items:center;gap:8px}
@@ -124,6 +128,28 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .chart .tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--text);border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.18);padding:8px 12px;font-size:13px;line-height:1.5;white-space:nowrap;transform:translate(-50%,-100%);border:1px solid var(--sep)}
 .chart .tip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
 .chart-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--text-2);font-size:14px;text-align:center;padding:0 24px}
+
+/* the dollar and four markets */
+.usd-now{font-size:14px;color:var(--text-2);text-align:right}
+.usd-now b{display:block;font-size:24px;color:var(--text);font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+@media (max-width:640px){.usd-now{text-align:left}}
+.lk{display:inline-block;position:relative;width:72px;height:8px;border-radius:4px;background:var(--fill);vertical-align:middle;margin-right:8px}
+.lk::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--base)}
+.lk i{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--c)}
+.lk-n{font-variant-numeric:tabular-nums;font-weight:600}
+.lk-w{display:block;font-size:13px;color:var(--text-2)}
+.lean{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.lean.buy{background:var(--green-soft);color:var(--green)}
+.lean.sell{background:var(--red-soft);color:var(--red)}
+#usdTable td.mkt{min-width:170px}
+#usdTable td.mkt span{white-space:nowrap}
+#usdTable td.mkt span span{display:inline}
+#usdTable td.mkt .mk-dot{display:inline-block}
+#usdTable td.w{min-width:150px}
+.mk-dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:8px;vertical-align:baseline}
+h3.mini{font-size:17px;font-weight:700;margin:0;letter-spacing:-.01em}
+.read{font-size:14px;color:var(--text-2);margin:16px 0 0;max-width:90ch}
+.usd-note{font-size:14px;margin:16px 0 0;background:var(--fill-2);border-radius:12px;padding:12px 16px}
 
 /* trades */
 .seg{display:inline-flex;background:var(--fill);border-radius:999px;padding:4px;gap:4px;flex-wrap:wrap}
@@ -210,12 +236,12 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   <main class="layout">
     <section class="card intro" aria-labelledby="introTitle">
       <div>
-        <h2 id="introTitle">Two test bots, $1,000 each</h2>
+        <h2 id="introTitle">Three test bots, $1,000 each</h2>
         <p class="sub" id="started">Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
       </div>
-      <p>Both bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, the other follows the <b>model</b>. The point is to see which one would actually make money.</p>
+      <p>All three bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, one follows the <b>model</b>, and one follows the <b>US dollar</b>. The point is to see which one would actually make money.</p>
       <ul class="rules">
-        <li><b>When it buys or sells</b>Only when it expects a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk).</li>
+        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin and Nasdaq signals, when the dollar's move points the same way.</li>
         <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
         <li><b>When it closes</b>On Tradepedia's own record: target 1, the stop, or Tradepedia closing early. The same as the desk's paper account.</li>
       </ul>
@@ -232,10 +258,37 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         <div class="legend" id="legend">
           <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
           <span style="--c:var(--c-model)"><i></i>Model bot</span>
+          <span style="--c:var(--c-usd)"><i></i>Dollar bot</span>
           <span><i class="dash"></i>Start ($1,000)</span>
         </div>
       </div>
-      <div class="chart" id="chart" role="img" aria-label="Balance of both bots over time"></div>
+      <div class="chart" id="chart" role="img" aria-label="Balance of the three bots over time"></div>
+    </section>
+
+    <section class="card" aria-labelledby="usdTitle">
+      <div class="chart-head">
+        <div>
+          <h2 id="usdTitle">The dollar and four markets</h2>
+          <p class="sub" id="usdSub">How gold, silver, Bitcoin and the Nasdaq 100 have moved against the US dollar, hour by hour. From Yahoo Finance, read every 30 minutes.</p>
+        </div>
+        <div class="usd-now" id="usdNow"></div>
+      </div>
+      <div id="usdTable"></div>
+      <p class="usd-note" id="usdNote" hidden></p>
+      <div class="chart-head" style="margin-top:32px">
+        <div>
+          <h3 class="mini">The link over the last 60 days</h3>
+          <p class="sub">Each point is the link over the 7 days before it.</p>
+        </div>
+        <div class="legend" id="usdLegend">
+          <span style="--c:var(--c-gold)"><i></i>Gold</span>
+          <span style="--c:var(--c-silver)"><i></i>Silver</span>
+          <span style="--c:var(--c-btc)"><i></i>Bitcoin</span>
+          <span style="--c:var(--c-nasdaq)"><i></i>Nasdaq 100</span>
+        </div>
+      </div>
+      <div class="chart" id="usdChart" role="img" aria-label="Link of each market with the US dollar over the last 60 days"></div>
+      <p class="read"><b>How to read the link:</b> +1 means the market always moves the same way as the dollar, −1 always the opposite way, 0 no link at all. Under 0.3 either way is weak: the dollar explains less than a tenth of the market's moves. The dollar bot trades a market only when its link is at least 0.3 either way over 30 days, still pointing the same way over the last 7 days, and the dollar has moved at least 0.1% in 24 hours.</p>
     </section>
 
     <section class="card" aria-labelledby="tradesTitle">
@@ -244,6 +297,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         <div class="seg" role="group" aria-label="Which bot">
           <button type="button" data-bot="lp" aria-pressed="true"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
           <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
+          <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
         </div>
       </div>
       <div class="seg tabs" role="tablist" aria-label="List">
@@ -263,6 +317,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
           <li>Trades open at Tradepedia's entry price at the moment of activation. A buy pays XM's spread on the way in, a sell on the way out, exactly like the desk's paper account.</li>
           <li>Both bots use the same bar (15% of the risk, after the spread), so the difference between them comes only from how well each one judges signals.</li>
           <li>The bots ignore the client's rulebook (1:2 risk-to-reward). That is on purpose: this tests the learners on their own.</li>
+          <li>The dollar bot (added 7 Dec, with its own start date) uses the dollar's 24-hour move as it stood when each signal activated. It judges only gold, silver, Bitcoin and Nasdaq 100 signals; the other bots' records also note what the dollar said on those markets, for later study.</li>
           <li>A check runs every 15 to 30 minutes. Trades that closed in between are booked at the moment Tradepedia records, not when the check runs.</li>
         </ul>
       </details>
@@ -275,9 +330,21 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
 (() => {
   const API = '/api/trade-exp';
   const $ = (id) => document.getElementById(id);
-  const NAMES = { lp: 'Learned points bot', model: 'Model bot' };
-  const FOLLOWS = { lp: 'Follows the learned points', model: 'Follows the model' };
-  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)' };
+  const BOTS = ['lp', 'model', 'usd'];
+  const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot' };
+  const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar' };
+  const FOLLOWS = { lp: 'Follows the learned points', model: 'Follows the model', usd: 'Follows the US dollar' };
+  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)' };
+  const MK = ['gold', 'silver', 'btc', 'nasdaq'];
+  const MKNAME = { gold: 'Gold', silver: 'Silver', btc: 'Bitcoin', nasdaq: 'Nasdaq 100' };
+  const MKCOLOR = { gold: 'var(--c-gold)', silver: 'var(--c-silver)', btc: 'var(--c-btc)', nasdaq: 'var(--c-nasdaq)' };
+  const startOf = (b) => Date.parse((S.meta && S.meta.bots_started && S.meta.bots_started[b]) || (S.meta && S.meta.started_at));
+  const pctS = (v, d = 2) => (v == null || !Number.isFinite(v) ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
+  const rTxt = (r) => (r == null ? '–' : `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)}`);
+  const linkWord = (r) => { if (r == null) return 'not enough prices'; const a = Math.abs(r);
+    if (a < 0.1) return 'no link'; return `${a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong'}, ${r < 0 ? 'opposite' : 'same way'}`; };
+  const leanChip = (side, pts) => `<span class="lean ${side === 'BUY' ? 'buy' : 'sell'}">${side === 'BUY' ? '↑ Buy' : '↓ Sell'}${pts != null ? ` · ${pctS(pts)}` : ''}</span>`;
+  const whyShort = (w) => (/too weak/.test(w || '') ? 'link too weak' : /hardly moved/.test(w || '') ? 'dollar hardly moved' : w || 'no view');
   let key = null, S = null, bot = 'lp', tab = 'open', shown = 25, timer = null;
 
   // ---- login (same key and storage as the desk) ----
@@ -335,18 +402,19 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       if (b === 'lp' && L.picked && L.all) check = `In its own test (its last 100 signals) the ones it liked made <b class="${tone(L.picked.avg)}">${per10(L.picked.avg)}</b> each against <b class="${tone(L.all.avg)}">${per10(L.all.avg)}</b> for all signals, per $10 at risk, after the spread.`;
       if (b === 'model' && L.test) check = `In its own test (${L.test.n} signals it had not seen) its picks made <b class="${tone(L.test.picked)}">${per10(L.test.picked)}</b> each against <b class="${tone(L.test.all)}">${per10(L.test.all)}</b> for all signals, per $10 at risk, after the spread. Its test uses a stricter bar (a 55% chance), which is why the bot here trades more often.`;
     }
+    if (b === 'usd') check = dollarCheck();
     return `<article class="card bot" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
       <div class="bot-head">
         <div>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${NAMES[b]}</h2></div>
           <p class="sub">${FOLLOWS[b]}</p>
         </div>
-        ${L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : ''}
+        ${L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : ''}
       </div>
       <div>
         <div class="label">Balance</div>
         <div class="big">${usd(d.balance)}</div>
-        <div class="big-sub"><span class="${tone(net)}">${usd(net, true)}</span> since the start (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}</div>
+        <div class="big-sub"><span class="${tone(net)}">${usd(net, true)}</span> since ${b === 'usd' && S.meta && S.meta.bots_started && S.meta.bots_started.usd ? `it started ${when(S.meta.bots_started.usd)}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}</div>
       </div>
       <dl class="stats">
         <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
@@ -354,14 +422,109 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         <div><dt>Open now</dt><dd>${d.open.length}</dd></div>
         <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
       </dl>
-      <p class="funnel">Saw <b>${st.seen}</b> signals · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · no score <b>${st.no_score}</b>` : ''}</p>
+      <p class="funnel">${b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin or Nasdaq signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · no score <b>${st.no_score}</b>` : ''}</p>
       ${check ? `<p class="check">${check}</p>` : ''}
     </article>`;
   }
 
-  // ---- chart: both balances over time, one axis, step lines ----
+  // ---- the dollar bot's own state, from the latest dollar reading ----
+  function dollarPill() {
+    const D = S.dollar;
+    if (!D) return '<span class="pill">No dollar reading yet</span>';
+    const on = MK.filter((k) => D.markets[k] && D.markets[k].side);
+    return on.length ? `<span class="pill ok">Has a view on ${on.length} market${on.length > 1 ? 's' : ''}</span>` : '<span class="pill no">Waiting: no clear link now</span>';
+  }
+  function dollarCheck() {
+    const D = S.dollar;
+    if (!D) return 'The first dollar reading comes with the next check.';
+    const on = MK.filter((k) => D.markets[k] && D.markets[k].side);
+    if (on.length) return `Right now the dollar (${pctS(D.usd.ch24)} in 24 h) points to ${on.map((k) => `<b>${MKNAME[k]} ${pctS(D.markets[k].points)}</b> (would ${D.markets[k].side === 'BUY' ? 'buy' : 'sell'})`).join(', ')}. It takes those signals the same way and passes on the rest.`;
+    const strongest = MK.filter((k) => D.markets[k] && D.markets[k].r30 != null).sort((a, b) => Math.abs(D.markets[b].r30) - Math.abs(D.markets[a].r30))[0];
+    return `Right now no market has a clear enough link with the dollar${strongest ? ` (the strongest is ${MKNAME[strongest]} at ${rTxt(D.markets[strongest].r30)} over 30 days; it needs 0.3 either way)` : ''}${Math.abs(D.usd.ch24 || 0) < 0.1 ? ', and the dollar has hardly moved in 24 hours' : ''}. It passes on every signal until that changes.`;
+  }
+
+  // ---- the dollar panel: table + 60-day link chart ----
+  function renderUsd() {
+    const D = S.dollar;
+    if (!D) {
+      $('usdNow').innerHTML = '';
+      $('usdTable').innerHTML = '<p class="empty">The first dollar reading comes with the next check (every 15–30 min).</p>';
+      $('usdChart').innerHTML = '<div class="chart-empty">No dollar reading yet.</div>';
+      return;
+    }
+    $('usdNow').innerHTML = `US dollar index<b>${D.usd.price != null ? D.usd.price.toFixed(2) : '–'}</b><span class="${tone(D.usd.ch24)}">${pctS(D.usd.ch24)}</span> in 24 h · ${pctS(D.usd.ch4)} in 4 h`;
+    $('usdSub').textContent = `How gold, silver, Bitcoin and the Nasdaq 100 have moved against the US dollar, hour by hour. From Yahoo Finance, read ${clock(D.at)}.`;
+    const bar = (r, c) => { if (r == null) return '<span class="lk" aria-hidden="true"></span>'; const left = 50 + Math.min(0, r) * 50, w = Math.abs(r) * 50;
+      return `<span class="lk" aria-hidden="true" style="--c:${c}"><i style="left:${left.toFixed(1)}%;width:${w.toFixed(1)}%"></i></span>`; };
+    const rows = MK.map((k) => {
+      const m = D.markets[k] || {};
+      const px = m.price == null ? '–' : m.price.toLocaleString('en-US', { maximumFractionDigits: m.price > 1000 ? 0 : 2 });
+      const lean = m.side ? leanChip(m.side, m.points) : `<span class="muted">No view · ${esc(whyShort(m.why))}</span>`;
+      return `<tr><td class="mkt"><b><span class="mk-dot" style="--c:${MKCOLOR[k]}" aria-hidden="true"></span>${MKNAME[k]}</b><span class="num">${px} · <span class="${tone(m.ch24)}">${pctS(m.ch24)}</span> in 24 h</span></td>
+        <td class="w">${bar(m.r30, MKCOLOR[k])}<span class="lk-n">${rTxt(m.r30)}</span><span class="lk-w">${linkWord(m.r30)}</span></td>
+        <td class="w hide-s">${bar(m.r7, MKCOLOR[k])}<span class="lk-n">${rTxt(m.r7)}</span><span class="lk-w">${linkWord(m.r7)}</span></td>
+        <td class="r">${lean}</td></tr>`;
+    }).join('');
+    $('usdTable').innerHTML = `<table class="resp"><caption class="sr">Link of each market with the US dollar</caption><thead><tr><th scope="col">Market</th><th scope="col">Link, 30 days</th><th scope="col">Link, 7 days</th><th scope="col" class="r">The dollar points to</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const on = MK.filter((k) => D.markets[k] && D.markets[k].side);
+    $('usdNote').hidden = false;
+    $('usdNote').innerHTML = on.length
+      ? `The dollar moved ${pctS(D.usd.ch24)} in 24 hours. With each market's link, that points to ${on.map((k) => `${MKNAME[k]} ${pctS(D.markets[k].points)}`).join(', ')}. The dollar bot takes signals on ${on.length > 1 ? 'those markets' : 'that market'} only the same way.`
+      : 'None of the four markets has a clear link with the dollar right now, so the dollar bot is waiting. Signals on these markets still show what the dollar said in every bot\'s list, so we can check later whether it would have helped.';
+    drawUsd();
+  }
+  function drawUsd() {
+    const D = S.dollar, box = $('usdChart');
+    if (!D || !D.rolling) return;
+    const W = Math.max(280, box.clientWidth), Hh = box.clientHeight, small = W < 560;
+    const pad = { l: 40, r: small ? 12 : 104, t: 12, b: 28 };
+    const lines = MK.map((k) => [k, (D.rolling[k] || []).filter((p) => p[1] != null)]).filter(([, l]) => l.length > 1);
+    if (!lines.length) { box.innerHTML = '<div class="chart-empty">Not enough prices yet.</div>'; return; }
+    const t0 = Math.min(...lines.map(([, l]) => l[0][0])), t1 = Math.max(...lines.map(([, l]) => l.at(-1)[0]));
+    const x = (t) => pad.l + (t - t0) / Math.max(1, t1 - t0) * (W - pad.l - pad.r);
+    const y = (v) => pad.t + (1 - v) / 2 * (Hh - pad.t - pad.b);
+    let grid = '';
+    for (const v of [1, 0.5, 0, -0.5, -1]) {
+      grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? 'var(--base)' : 'var(--grid)'}" stroke-width="1"/>
+        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${v > 0 ? '+' + v : v < 0 ? '−' + Math.abs(v) : '0'}</text>`;
+    }
+    const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const ticks = [t0, (t0 + t1) / 2, t1].map((t, i) => (i === 1 && small ? '' : `<text x="${x(t)}" y="${Hh - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : day(t)}</text>`)).join('');
+    const path = (l) => l.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+    // end labels: in value order, at least 16 px apart
+    const ends = lines.map(([k, l]) => ({ k, v: l.at(-1)[1], y: y(l.at(-1)[1]) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 16) ends[i].y = ends[i - 1].y + 16;
+    const over = ends.length ? ends.at(-1).y - (Hh - pad.b) : 0;
+    if (over > 0) ends.forEach((e) => { e.y -= over; });
+    const labels = small ? '' : ends.map((e) => `<text x="${W - pad.r + 10}" y="${e.y + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${MKNAME[e.k].replace(' 100', '')}</tspan> ${rTxt(e.v)}</text>`).join('');
+    const dots = lines.map(([k, l]) => `<circle cx="${x(l.at(-1)[0])}" cy="${y(l.at(-1)[1])}" r="4" fill="${MKCOLOR[k]}" stroke="var(--surface)" stroke-width="2"/>`).join('');
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true">${grid}
+      ${lines.map(([k, l]) => `<path d="${path(l)}" fill="none" stroke="${MKCOLOR[k]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+      ${dots}${labels}${ticks}
+      <line id="uxh" y1="${pad.t}" y2="${Hh - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
+      <rect id="uhit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${Hh}" fill="transparent"/></svg><div class="tip" id="utip" hidden></div>`;
+    const hit = box.querySelector('#uhit'), xh = box.querySelector('#uxh'), tip = box.querySelector('#utip');
+    const near = (l, t) => l.reduce((b, p) => (Math.abs(p[0] - t) < Math.abs(b[0] - t) ? p : b), l[0]);
+    const move = (ev) => {
+      const r = box.getBoundingClientRect();
+      const px = Math.min(Math.max((ev.clientX - r.left) * (W / r.width), pad.l), W - pad.r);
+      const t = t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
+      const snap = near(lines[0][1], t)[0];
+      xh.setAttribute('x1', x(snap)); xh.setAttribute('x2', x(snap)); xh.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<b>${day(snap)}</b> · link over the 7 days before` + lines.map(([k, l]) => `<br><span style="--c:${MKCOLOR[k]}"><i></i></span>${MKNAME[k]} <b>${rTxt(near(l, snap)[1])}</b>`).join('');
+      tip.hidden = false;
+      tip.style.left = `${Math.min(Math.max(x(snap) * r.width / W, 110), r.width - 110)}px`;
+      tip.style.top = '8px'; tip.style.transform = 'translate(-50%,0)';
+    };
+    hit.addEventListener('pointermove', move);
+    hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+    box.setAttribute('aria-label', `Link of each market with the US dollar over the last 60 days. Now: ${lines.map(([k, l]) => `${MKNAME[k]} ${rTxt(l.at(-1)[1])}`).join(', ')}.`);
+  }
+
+  // ---- chart: every bot's balance over time, one axis, step lines ----
   function series(b) {
-    const t0 = Date.parse(S.meta.started_at), start = S.start_balance;
+    const t0 = startOf(b), start = S.start_balance;
     const cl = [...(S.bots[b].closed || [])].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
     const pts = [[t0, start]];
     let bal = start;
@@ -373,10 +536,10 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     if (!S.meta) { box.innerHTML = '<div class="chart-empty">The experiment starts at the first check.</div>'; return; }
     const W = Math.max(280, box.clientWidth), H = box.clientHeight;
     const pad = { l: 64, r: W < 560 ? 16 : 150, t: 12, b: 28 };
-    const lines = { lp: series('lp'), model: series('model') };
+    const lines = Object.fromEntries(BOTS.map((b) => [b, series(b)]));
     const now = Date.now(), t0 = Date.parse(S.meta.started_at);
     const t1 = Math.max(now, t0 + 3600000);
-    const vals = [S.start_balance, ...lines.lp.map((p) => p[1]), ...lines.model.map((p) => p[1])];
+    const vals = [S.start_balance, ...BOTS.flatMap((b) => lines[b].map((p) => p[1]))];
     let lo = Math.min(...vals), hi = Math.max(...vals);
     const span = Math.max(20, hi - lo); lo -= span * 0.15; hi += span * 0.15;
     const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
@@ -390,18 +553,18 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     }
     const ticks = [t0, t0 + (t1 - t0) / 2, t1].map((t, i) => (i === 1 && W < 560 ? '' : `<text x="${x(t)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : when(new Date(t).toISOString())}</text>`)).join('');
     const path = (pts) => { let d = `M${x(pts[0][0])},${y(pts[0][1])}`; for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0])}V${y(pts[i][1])}`; return d + `H${x(now)}`; };
-    const endY = { lp: y(lines.lp.at(-1)[1]), model: y(lines.model.at(-1)[1]) };
-    // keep the two end labels apart
-    if (Math.abs(endY.lp - endY.model) < 18) { const mid = (endY.lp + endY.model) / 2, up = endY.lp <= endY.model ? 'lp' : 'model'; endY[up] = mid - 9; endY[up === 'lp' ? 'model' : 'lp'] = mid + 9; }
+    // end labels: in value order, at least 18 px apart
+    const order = BOTS.map((b) => ({ b, y: y(lines[b].at(-1)[1]) })).sort((p, q) => p.y - q.y);
+    for (let i = 1; i < order.length; i++) if (order[i].y - order[i - 1].y < 18) order[i].y = order[i - 1].y + 18;
+    const endY = Object.fromEntries(order.map((o) => [o.b, o.y]));
     const label = (b) => (W < 560 ? '' : `<circle cx="${x(now)}" cy="${y(lines[b].at(-1)[1])}" r="4" fill="${COLOR[b]}" stroke="var(--surface)" stroke-width="2"/>
-      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${b === 'lp' ? 'Learned points' : 'Model'}</tspan> ${usd(lines[b].at(-1)[1]).replace(/\.\d\d$/, '')}</text>`);
-    const any = lines.lp.length + lines.model.length > 2;
+      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${SHORT[b]}</tspan> ${usd(lines[b].at(-1)[1]).replace(/\.\d\d$/, '')}</text>`);
+    const any = BOTS.some((b) => lines[b].length > 1);
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
       ${grid}
       <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(S.start_balance)}" y2="${y(S.start_balance)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
-      <path d="${path(lines.model)}" fill="none" stroke="${COLOR.model}" stroke-width="2" stroke-linejoin="round"/>
-      <path d="${path(lines.lp)}" fill="none" stroke="${COLOR.lp}" stroke-width="2" stroke-linejoin="round"/>
-      ${label('model')}${label('lp')}${ticks}
+      ${[...BOTS].reverse().map((b) => `<path d="${path(lines[b])}" fill="none" stroke="${COLOR[b]}" stroke-width="2" stroke-linejoin="round"/>`).join('')}
+      ${BOTS.map(label).join('')}${ticks}
       <line id="xh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
       <rect id="hit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/>
     </svg>${any ? '' : '<div class="chart-empty">No closed trades yet. The lines move when the first trades close.</div>'}<div class="tip" id="tip" hidden></div>`;
@@ -413,7 +576,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       const t = t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
       if (t > now) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; return; }
       xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b><br><span style="--c:${COLOR.lp}"><i></i></span>Learned points ${usd(at(lines.lp, t))}<br><span style="--c:${COLOR.model}"><i></i></span>Model ${usd(at(lines.model, t))}`;
+      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b>` + BOTS.map((b) => `<br><span style="--c:${COLOR[b]}"><i></i></span>${SHORT[b]} ${t < startOf(b) ? 'not started' : usd(at(lines[b], t))}`).join('');
       tip.hidden = false;
       tip.style.left = `${Math.min(Math.max(px * r.width / W, 90), r.width - 90)}px`;
       tip.style.top = '8px'; tip.style.transform = 'translate(-50%,0)';
@@ -421,7 +584,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     hit.addEventListener('pointermove', move);
     hit.addEventListener('pointerdown', move);
     hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
-    box.setAttribute('aria-label', `Balance over time. Learned points bot ${usd(lines.lp.at(-1)[1])}, model bot ${usd(lines.model.at(-1)[1])}, from ${usd(S.start_balance)} at the start.`);
+    box.setAttribute('aria-label', `Balance over time. ${BOTS.map((b) => `${NAMES[b]} ${usd(lines[b].at(-1)[1])}`).join(', ')}, from ${usd(S.start_balance)} at the start.`);
   }
 
   // ---- lists ----
@@ -432,7 +595,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     if (tab === 'open') {
       if (!d.open.length) return '<p class="empty">No open trades.</p>';
       return `<table class="resp"><caption class="sr">Open trades, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Opened</th><th scope="col" class="r">At risk</th><th scope="col" class="r">Now</th></tr></thead><tbody>
-        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread</span></td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
+        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">${bot === 'usd' && p.usd ? `The dollar pointed to ${pctS(p.usd.points)}` : `Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread`}</span></td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
       </tbody></table>${more(d.open.length)}`;
     }
     if (tab === 'closed') {
@@ -441,13 +604,17 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         ${d.closed.slice(0, shown).map((c) => `<tr>${mkt(c.symbol, c.direction, c.tf)}<td class="w"><span class="chip ${c.pnl > 0 ? 'win' : c.pnl < 0 ? 'loss' : ''}">${esc(ENDS[c.reason] || c.reason)}</span></td><td class="w muted">${when(c.opened_at)} → ${when(c.closed_at)}</td><td class="r num ${tone(c.pnl)}">${usd(c.pnl, true)}</td></tr>`).join('')}
       </tbody></table>${more(d.closed.length)}`;
     }
-    if (!d.log.length) return '<p class="empty">No signals judged yet. They appear here after the next check.</p>';
+    if (!d.log.length) return `<p class="empty">${bot === 'usd' ? 'No gold, silver, Bitcoin or Nasdaq signal judged yet. They appear here after the next check.' : 'No signals judged yet. They appear here after the next check.'}</p>`;
     const word = { took: ['took', 'Took it'], passed: ['', 'Passed'], blocked: ['block', "Couldn't take it"], 'no-score': ['', 'No score'] };
-    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">It expected</th></tr></thead><tbody>
+    // what the dollar said on gold, silver, Bitcoin and Nasdaq signals (every bot notes it)
+    const usdLine = (e) => (e.usd && bot !== 'usd' ? `<span class="why">Dollar: ${e.usd.side ? (e.usd.agrees ? 'agreed' : 'pointed the other way') : 'no view'}</span>` : '');
+    const usdCell = (e) => (!e.usd ? '–' : e.usd.side ? leanChip(e.usd.side, e.usd.points) : `<span class="muted">${esc(whyShort(e.why))}</span>`);
+    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : 'It expected'}</th></tr></thead><tbody>
       ${d.log.slice(0, shown).map((e) => { const wd = word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
-        return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${e.why ? `<span class="why">${esc(plainWhy(e.why))}</span>` : ''}</td><td class="r num ${tone(exp)}">${exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
+        const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : e.why;
+        return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
     </tbody></table>
-    <p class="sub" style="margin-top:12px">"It expected" is the profit the bot expected after XM's spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.</p>${more(d.log.length)}`;
+    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin and Nasdaq 100 signals. It takes one when the dollar\'s move points the same way as the signal.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
   }
   function renderList() {
     $('list').innerHTML = listHTML();
@@ -472,8 +639,9 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
-    $('bots').innerHTML = ['lp', 'model'].map(botCard).join('');
+    $('bots').innerHTML = BOTS.map(botCard).join('');
     drawChart();
+    renderUsd();
     renderList();
   }
   let toastT = null;
@@ -499,7 +667,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   }
   let rT = null;
-  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) drawChart(); }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) { drawChart(); drawUsd(); } }, 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
   if (key) start(); else lock('');
 })();

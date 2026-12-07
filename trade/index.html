@@ -25,6 +25,7 @@
   --r:18px; --r-sm:12px;
   --o-t:#1757ac; --o-u:#6aabf1; --o-d:#f0857c; --o-s:#c62828; --o-ink-t:#fff; --o-ink-u:#0b0b0b; --o-ink-d:#0b0b0b; --o-ink-s:#fff;
   --s-gross:#f47230; --s-net:#257de0; --eq:#0071E3;
+  --ks-buy:#1A7F37; --ks-buy-ink:#FFFFFF; --ks-sell:#D70015; --ks-sell-ink:#FFFFFF;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI",Roboto,system-ui,sans-serif;
   --mono:"SF Mono",ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;
 }
@@ -40,6 +41,7 @@
     --shadow:none; --bar:rgba(11,11,12,.78);
     --o-t:#4a9af5; --o-u:#2b5fa8; --o-d:#a8423c; --o-s:#f26b63; --o-ink-t:#0b0b0b; --o-ink-u:#fff; --o-ink-d:#fff; --o-ink-s:#0b0b0b;
     --s-gross:#e76624; --s-net:#338ced; --eq:#0A84FF;
+    --ks-buy:#30D158; --ks-buy-ink:#0B0B0C; --ks-sell:#FF6961; --ks-sell-ink:#0B0B0C;
   }
 }
 *{box-sizing:border-box}
@@ -439,6 +441,36 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 .flash-up{animation:flashUp 1.6s ease-out} .flash-down{animation:flashDown 1.6s ease-out}
 
 /* ---------- find a market (Every signal) ---------- */
+/* ---------- kill switch per market (Trades tab) ---------- */
+.ks{margin-top:16px;display:grid;gap:16px}
+.ks-form{display:grid;grid-template-columns:minmax(160px,1fr) minmax(140px,180px) auto;gap:12px 16px;align-items:end}
+.ks-field{display:grid;gap:4px;font-size:13px;color:var(--text-2);font-weight:500;min-width:0}
+.ks-field input,.ks-field select{min-height:44px;border:0;border-radius:10px;background:var(--fill-2);padding:0 12px;font-size:16px;color:var(--text);width:100%}
+.ks-field input{font-family:var(--mono);text-transform:uppercase}
+.ks-field input::placeholder{text-transform:none;font-family:var(--font);color:var(--text-2)}
+.ks-btns{display:flex;gap:8px}
+.btn.ks-buy{background:var(--ks-buy);color:var(--ks-buy-ink)}
+.btn.ks-sell{background:var(--ks-sell);color:var(--ks-sell-ink)}
+.btn.ks-buy svg,.btn.ks-sell svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
+.ks-check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--text-2);cursor:pointer;width:fit-content}
+.ks-check input{width:18px;height:18px;accent-color:var(--blue);margin:0}
+.ks-hint{font-size:13px;color:var(--text-2);margin:0;min-height:1.5em}
+@media (max-width:760px){.ks-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ks-btns{grid-column:1/-1}.ks-btns .btn{flex:1;padding:0 12px}}
+.ks-rows{border-top:1px solid var(--sep)}
+.ks-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--sep)}
+.ks-side{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.ks-side.buy{background:var(--green-soft);color:var(--green)}
+.ks-side.sell{background:var(--red-soft);color:var(--red)}
+.ks-row .m{min-width:0}
+.ks-row .m b{font-family:var(--mono);font-weight:600}
+.ks-row .m span{display:block;font-size:13px;color:var(--text-2)}
+.ks-row .mv{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.ks-row .mv small{display:block;font-size:12px;color:var(--text-2);font-weight:400}
+@media (max-width:600px){.ks-row{grid-template-columns:auto minmax(0,1fr) auto}.ks-row .mv{grid-column:2;grid-row:2;text-align:left}.ks-row .mv small{display:inline;margin-left:6px}}
+.ks-empty{font-size:14px;color:var(--text-2);margin:0}
+.ks-rec{font-size:13px;color:var(--text-2);margin:0}
+.ks-rec b{color:var(--text);font-variant-numeric:tabular-nums}
+
 .find{display:block;position:relative;margin:0 0 8px 2px;max-width:280px}
 .find svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--text-2);pointer-events:none}
 .find input{width:100%;min-height:40px;border:0;border-radius:999px;background:var(--surface);box-shadow:var(--shadow);padding:0 14px 0 36px;font-size:15px}
@@ -588,6 +620,26 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           <button class="btn" id="resumeBtn" type="button">Resume</button>
         </div>
       </div>
+
+      <section class="card ks" id="ksCard" aria-labelledby="ksTitle">
+        <div>
+          <h2 class="section-title" id="ksTitle">Kill switch per market</h2>
+          <p class="section-sub">Pick a market and say which way you see it. Signals the other way on that market are not traded, by autopilot or by you, until it ends. The model learns from your calls.</p>
+        </div>
+        <form class="ks-form" id="ksForm" novalidate>
+          <label class="ks-field">Market<input id="ksSym" list="ksMarkets" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="e.g. GOLD" aria-describedby="ksHint"></label>
+          <datalist id="ksMarkets"></datalist>
+          <label class="ks-field">For<select id="ksHours"><option value="4">4 hours</option><option value="24" selected>1 day</option><option value="168">1 week</option><option value="0">Until I clear it</option></select></label>
+          <div class="ks-btns">
+            <button type="button" class="btn ks-buy" data-ks="BUY"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Consider buying</button>
+            <button type="button" class="btn ks-sell" data-ks="SELL"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>Consider selling</button>
+          </div>
+        </form>
+        <label class="ks-check"><input type="checkbox" id="ksClose" checked>Also close open trades the other way on that market</label>
+        <p class="ks-hint" id="ksHint" aria-live="polite"></p>
+        <div id="ksActive"></div>
+        <p class="ks-rec" id="ksRecord"></p>
+      </section>
 
       <div class="trades-grid">
         <div class="col">
@@ -907,6 +959,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       + (s.closed.length > 6 ? `<button class="btn link small more-btn" type="button" id="closedMore">${allClosed ? 'Show fewer' : every.length > s.closed.length ? `Show the latest ${s.closed.length}` : `Show all ${s.closed.length}`}</button>` : '')
       : '<p class="empty">No closed trades yet.</p>';
     renderHistory();
+    renderKillSwitch();
     renderSettings();
     renderEquity();
     if (tab === 'performance') renderPerformance();
@@ -1097,7 +1150,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const tpTone = (w) => (/^Target/.test(w) ? 'ok' : w === 'Stop' ? 'bad' : w === 'Waiting' ? 'wait' : w === 'Activated' ? 'live' : '');
   // How a desk trade ended, in Tradepedia's words (the target is the one the desk aimed for).
   const exitWord = (reason, target) => (reason === 'take-profit' ? `Target ${String(target || 't1').slice(1)}` : reason === 'stop-loss' ? 'Stop'
-    : reason === 'closed by Tradepedia' ? 'Closed' : reason === 'cancelled by Tradepedia' ? 'Cancelled' : reason === 'closed manually' ? 'Closed by you' : reason || '');
+    : reason === 'closed by Tradepedia' ? 'Closed' : reason === 'cancelled by Tradepedia' ? 'Cancelled' : reason === 'closed manually' ? 'Closed by you'
+    : reason === 'closed by your kill switch' ? 'Closed by your kill switch' : reason || '');
   // Tradepedia's status for the signal, and what following it to the desk's target came to.
   function tpTxt(i) {
     const w = tpWord(i); if (!w) return '';
@@ -1117,7 +1171,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     switch (i.status) {
       case 'executed': return `<b>Taken</b> · ${esc(res.volume ?? i.volume)} lot at ${esc(fmtP(res.price))}${res.opened_at ? ' · opened ' + esc(hm(res.opened_at)) : ''}${i.rr1 != null ? ' · Target 1 pays 1:' + esc(i.rr1) : ''}`
         + `${i.reopen_of ? ' · re-opened by you' : i.auto ? ' · by autopilot' + (i.auto_by === 'rulebook' ? ' (rulebook' : ' (model') + (i.auto_early ? ', before its test)' : ')') : ' · approved by you'}${i.mt5 ? ' · MT5 ' + esc(i.mt5.status) : ''}`;
-      case 'skipped': return i.skip_by === 'rr' ? `<b>Not taken: below the rulebook</b> · ${esc(plain(i.skip_reason || ''))}` : `<b>Skipped by autopilot</b> · ${esc(plain(i.skip_reason || ''))}`;
+      case 'skipped': return i.skip_by === 'rr' ? `<b>Not taken: below the rulebook</b> · ${esc(plain(i.skip_reason || ''))}`
+        : i.skip_by === 'view' ? `<b>Not taken: your kill switch</b> · ${esc(i.skip_reason || '')}` : `<b>Skipped by autopilot</b> · ${esc(plain(i.skip_reason || ''))}`;
       case 'cancelled': return `<b>Cancelled</b> · ${esc(i.finish_note || 'Tradepedia cancelled this signal')}`;
       case 'denied': return `<b>Denied by you</b> · stop ${esc(fmtP(sig.sl))} · target ${esc(fmtP(sig.tp))}`;
       case 'expired': return '<b>Not taken</b> · not approved in time';
@@ -1519,6 +1574,94 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       waiting: n((i) => i.status === 'pending'), closed: done.length, won: done.filter((c) => c.pnl > 0).length, lost: done.filter((c) => c.pnl < 0).length, net: sumPl(done) };
   }
   const bestTrack = (I) => { const a = trackNow(), b = I && I.rules_track; return b && (!a || b.signals > a.signals) ? b : a; };
+
+  // ---- Kill switch per market: your view on one market (api/_lib/views.js) ----
+  const ksNorm = (v) => String(v || '').trim().toUpperCase();
+  const ksWord = (side) => (side === 'BUY' ? 'Consider buying' : 'Consider selling');
+  const ksChip = (side) => `<span class="ks-side ${side === 'BUY' ? 'buy' : 'sell'}">${side === 'BUY' ? '↑ Buy' : '↓ Sell'}</span>`;
+  const pctTxt = (v) => (typeof v === 'number' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%` : '–');
+  const leftTxt = (iso) => { if (!iso) return 'until you clear it'; const h = (Date.parse(iso) - Date.now()) / 3600000;
+    return h <= 0 ? 'ending now' : h < 1 ? `ends in ${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `ends in ${Math.round(h)} h` : `ends in ${Math.round(h / 24)} days`; };
+  let ksMarketsKey = '';
+  function ksMarkets() {
+    if (!S) return [];
+    const set = new Set([...(S.markets || []), ...((S.profile && S.profile.symbols) || []), ...S.account.positions.map((p) => p.symbol),
+      ...S.items.map((i) => i.broker_symbol || (i.signal && i.signal.symbol))].filter(Boolean));
+    return [...set].sort();
+  }
+  // What a view on this market would touch right now: open trades and cards waiting for an OK.
+  function ksTouches(sym) {
+    const k = ksNorm(sym);
+    const pos = S.account.positions.filter((p) => ksNorm(p.symbol) === k);
+    const wait = S.items.filter((i) => i.status === 'pending' && [i.broker_symbol, i.signal && i.signal.symbol].some((x) => ksNorm(x) === k));
+    return { pos, wait };
+  }
+  function ksHint() {
+    const sym = $('ksSym').value.trim();
+    if (!S || !sym) { $('ksHint').textContent = ''; return; }
+    const v = ((S.views && S.views.active) || []).find((x) => ksNorm(x.symbol) === ksNorm(sym));
+    const { pos, wait } = ksTouches(sym);
+    const buys = pos.filter((p) => p.direction === 'BUY').length, sells = pos.length - buys;
+    const bits = [];
+    if (v) bits.push(`On now: ${ksWord(v.side).toLowerCase()} (pressing again replaces it)`);
+    bits.push(pos.length ? `Open on ${ksNorm(sym)}: ${buys ? `${buys} buy${buys > 1 ? 's' : ''}` : ''}${buys && sells ? ', ' : ''}${sells ? `${sells} sell${sells > 1 ? 's' : ''}` : ''}` : `No open trades on ${ksNorm(sym)}`);
+    if (wait.length) bits.push(`${wait.length} waiting for your OK`);
+    $('ksHint').textContent = bits.join(' · ');
+  }
+  function renderKillSwitch() {
+    if (!S) return;
+    const list = ksMarkets(), key = list.join(',');
+    if (key !== ksMarketsKey) { $('ksMarkets').innerHTML = list.map((m) => `<option value="${esc(m)}"></option>`).join(''); ksMarketsKey = key; }
+    const V = S.views || { active: [], log: [] };
+    const rows = (V.active || []).map((v) => {
+      const mine = S.items.filter((i) => i.view && i.view.id === v.id);
+      const stopped = mine.filter((i) => i.status === 'skipped' && i.skip_by === 'view').length;
+      const along = mine.filter((i) => i.status === 'executed').length;
+      const other = v.side === 'BUY' ? 'sell' : 'buy';
+      const detail = [`since ${whenShort(v.at)}`, leftTxt(v.until), v.price ? `price ${fmtP(v.price)}${v.now_price ? ' → ' + fmtP(v.now_price) : ''}` : null,
+        stopped ? `stopped ${stopped} ${other} signal${stopped > 1 ? 's' : ''}` : null, along ? `${along} taken its way` : null].filter(Boolean).join(' · ');
+      return `<div class="ks-row">${ksChip(v.side)}<div class="m"><b>${esc(v.symbol)}</b> · ${esc(ksWord(v.side).toLowerCase())}<span>${esc(detail)}</span></div>
+        <div class="mv ${tone(v.move)}">${typeof v.move === 'number' ? pctTxt(v.move) : '–'}<small>${typeof v.move === 'number' ? (v.move >= 0 ? 'your way' : 'against you') : 'no price yet'}</small></div>
+        <button class="btn small" type="button" data-ks-clear="${esc(v.symbol)}" aria-label="Clear the kill switch on ${esc(v.symbol)}">Clear</button></div>`;
+    });
+    $('ksActive').innerHTML = rows.length ? `<div class="ks-rows">${rows.join('')}</div>` : '<p class="ks-empty">No kill switch is on. Every market follows the rulebook.</p>';
+    const done = (V.log || []).filter((v) => typeof v.move === 'number');
+    if (done.length) {
+      const right = done.filter((v) => v.move > 0).length, avg = done.reduce((a, v) => a + v.move, 0) / done.length;
+      $('ksRecord').innerHTML = `Your past calls: <b>${done.length}</b> · <b>${right}</b> went your way · average move <b class="${tone(avg)}">${pctTxt(avg)}</b> from when you set it to when it ended.`;
+    } else $('ksRecord').textContent = (V.active || []).length ? 'Your calls are scored when they end: how far the price went your way.' : '';
+    ksHint();
+  }
+  async function ksSet(side) {
+    const sym = $('ksSym').value.trim();
+    if (!sym) { $('ksSym').focus(); $('ksHint').textContent = 'Pick a market first.'; return; }
+    const btns = document.querySelectorAll('[data-ks]'); btns.forEach((b) => { b.disabled = true; });
+    try {
+      const out = await call('view', {symbol: sym, side, hours: Number($('ksHours').value), close: $('ksClose').checked});
+      if (out.views) S.views = out.views;
+      const v = out.view, bits = [`${v.symbol}: ${ksWord(side).toLowerCase()}, ${v.hours ? (v.hours === 4 ? 'for 4 hours' : v.hours === 24 ? 'for 1 day' : 'for 1 week') : 'until you clear it'}`];
+      if (out.withdrawn && out.withdrawn.length) bits.push(`${out.withdrawn.length} waiting card${out.withdrawn.length > 1 ? 's' : ''} withdrawn`);
+      if (out.closed && out.closed.length) bits.push(`${out.closed.length} trade${out.closed.length > 1 ? 's' : ''} closed (${signed(out.closed.reduce((a, c) => a + (c.pnl || 0), 0))})`);
+      if (out.failed && out.failed.length) bits.push(`${out.failed.length} could not be closed now`);
+      toast(bits.join(' · '));
+      refresh();
+    } catch (err) { if (err.message !== 'locked') toast(plain(err.message), 'err'); }
+    finally { btns.forEach((b) => { b.disabled = false; }); }
+  }
+  document.querySelectorAll('[data-ks]').forEach((b) => b.addEventListener('click', () => ksSet(b.dataset.ks)));
+  $('ksForm').addEventListener('submit', (e) => e.preventDefault());
+  $('ksSym').addEventListener('input', ksHint);
+  $('ksActive').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ks-clear]'); if (!b) return;
+    b.disabled = true;
+    try {
+      const out = await call('view', {symbol: b.dataset.ksClear, side: null});
+      if (out.views) S.views = out.views;
+      const c = out.cleared;
+      toast(`${c.symbol}: kill switch cleared${typeof c.move === 'number' ? ` · ${pctTxt(c.move)} ${c.move >= 0 ? 'your way' : 'against you'}` : ''}`);
+      refresh();
+    } catch (err) { b.disabled = false; if (err.message !== 'locked') toast(plain(err.message), 'err'); }
+  });
 
   // ---- Needs your OK, when nothing does: what autopilot is doing, live ----
   function autoStrip(deciding, byRules, st) {

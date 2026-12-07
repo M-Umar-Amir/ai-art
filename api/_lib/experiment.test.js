@@ -1,4 +1,4 @@
-// node --test api/_lib/experiment.test.js — the two test bots of epical.art/trade/experiment
+// node --test api/_lib/experiment.test.js — the test bots of epical.art/trade/experiment
 // (in-memory Redis, stand-in Tradepedia record; the real risk checks, sizing and exit rules).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -36,6 +36,9 @@ require.cache[require.resolve('./store')].exports = { ...store, db: () => redis 
 
 const experiment = require('./experiment');
 const { K } = store;
+// No network in tests: the dollar reading is passed in (none unless a test gives one).
+const runBots = experiment.run;
+experiment.run = (o = {}) => runBots({ dollarLoad: async () => null, ...o });
 
 // Tradepedia writes its dates in server time (EU, +2 in winter): 12:00 there = 10:00 UTC.
 const T = (h, m = 0) => `2026.12.06 ${String(h + 2).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
@@ -150,4 +153,72 @@ test('a sell closes one spread above the level', () => {
   assert.equal(ex.price, 2703);
   assert.equal(ex.reason, 'take-profit');
   assert.equal(ex.at, U(11));
+});
+
+// ---- the dollar bot (7 Dec) ----
+const dollar = require('./dollar');
+// A dollar reading: gold moves opposite the dollar (clear link), Bitcoin has none; the dollar fell
+// 0.4% in the 24 hours before 10:00 UTC.
+function usdSnap() {
+  const recent = [];
+  for (let h = 40; h >= 0; h--) recent.push([U(10) - h * 3600000, h >= 24 ? 100.4 : 100]);
+  return { at: new Date(U(10)).toISOString(), recent,
+    markets: { gold: { r30: -0.6, r7: -0.5, beta: -1.5 }, silver: { r30: -0.4, r7: -0.3, beta: -2 },
+      btc: { r30: 0.02, r7: 0.1, beta: 0.1 }, nasdaq: { r30: 0.1, r7: 0.2, beta: 0.5 } } };
+}
+function goldCard(id, dir = 'BUY') {
+  const buy = dir === 'BUY';
+  const raw = { uid: `U${id}`, symbol: 'GOLD', timeframe: 'H1', name: 'Breakout', en: 3800, s2: buy ? 3792 : 3808, t1: buy ? 3830 : 3770,
+    score: 7, trendQuality: 6, activationDate: T(10), currentStatus: 'Activated' };
+  return { id: `tp-${id}`, source: 'tradepedia', created_at: new Date(U(10, 1)).toISOString(), status: 'skipped', broker_symbol: 'GOLD',
+    signal: { symbol: 'GOLD', direction: dir, entry: 3800, sl: raw.s2, tp: raw.t1, target: 't1', provider_id: raw.uid },
+    tp_raw: raw, ml: { p: 0.1, rr: 3.75, ev: 0 }, rb: { ev: -1 } };
+}
+
+test('which markets the dollar bot follows', () => {
+  assert.equal(dollar.marketOf('GOLD'), 'gold');
+  assert.equal(dollar.marketOf('XAUUSD'), 'gold');
+  assert.equal(dollar.marketOf('SILVER'), 'silver');
+  assert.equal(dollar.marketOf('BTCUSD'), 'btc');
+  assert.equal(dollar.marketOf('US100Cash'), 'nasdaq');
+  assert.equal(dollar.marketOf('ETHUSD'), null);
+  assert.equal(dollar.marketOf('BTCJPY'), null);
+});
+
+test('the dollar bot buys gold when the dollar has fallen, passes on a sell, and ignores other markets', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, dollarLoad: async () => usdSnap() });
+  addCard(goldCard('G1', 'BUY'));
+  addCard({ ...goldCard('G2', 'SELL'), created_at: new Date(U(10, 2)).toISOString() });
+  addCard(card('E1'));
+  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, dollarLoad: async () => usdSnap() });
+  assert.equal(r.signals, 3);
+  const s = await experiment.state();
+  const usd = s.bots.usd;
+  assert.equal(usd.open.length, 1);
+  assert.equal(usd.open[0].symbol, 'GOLD');
+  assert.equal(usd.open[0].direction, 'BUY');
+  assert.equal(usd.open[0].usd.side, 'BUY');
+  assert.equal(usd.open[0].usd.points, 0.6);      // -1.5 x -0.4%
+  const sell = usd.log.find((x) => x.id === 'tp-G2');
+  assert.equal(sell.act, 'passed');
+  assert.match(sell.why, /points the other way/);
+  assert.equal(usd.log.find((x) => x.id === 'tp-E1'), undefined, 'ETH is not one of its markets');
+  assert.deepEqual([usd.stats.seen, usd.stats.taken, usd.stats.passed, usd.stats.other], [2, 1, 1, 1]);
+  // the other bots record what the dollar said on gold signals, for later study
+  assert.equal(s.bots.lp.log.find((x) => x.id === 'tp-G1').usd.agrees, true);
+  assert.equal(s.bots.lp.log.find((x) => x.id === 'tp-G2').usd.agrees, false);
+  assert.ok(s.meta.bots_started.usd);
+  assert.deepEqual([...new Set(writes)].filter((k) => !k.startsWith('exp:')), []);
+});
+
+test('no clear link or no dollar move: the dollar bot waits', () => {
+  const snap = usdSnap();
+  const flat = { ...snap, recent: snap.recent.map(([t]) => [t, 100]) };
+  const it = { ...goldCard('G3'), _act: U(10) };
+  assert.match(experiment.dollarJudge(it, flat).pass, /hardly moved/);
+  const weak = { ...snap, markets: { ...snap.markets, gold: { r30: -0.2, r7: -0.5, beta: -1 } } };
+  assert.match(experiment.dollarJudge(it, weak).pass, /too weak/);
+  assert.equal(experiment.dollarJudge(it, null).none, 'the dollar prices could not be read');
+  assert.equal(experiment.dollarJudge({ ...card('E2'), _act: U(10) }, snap).mk, null);
 });

@@ -133,10 +133,14 @@ const NUMERIC = ['score', 'trendQuality', 'rr1', 'stopPct', 'buy', 'aligned', 'w
 // It learns the chance of a PROFIT AFTER XM'S SPREAD, not of Tradepedia's target: on M5 crypto the spread
 // is often bigger than the stop, and such a signal loses even when Tradepedia marks a win.
 // features() above stays for the rule finder and the learned points.
-const MODEL_KIND = 'compact-v1';
-const MODEL_INPUTS = ['spread_vs_stop', 'target_after_spread', 'target_rr', 'tf_minutes', 'score', 'trendQuality'];
+// 7 Dec: a seventh input, your_view: the user's kill switch on the market when the signal activated
+// (api/_lib/views.js): +1 it agreed with the signal, -1 it was against it, 0 no view. Until the user has
+// set some views it is 0 everywhere and changes nothing; as views pile up, the model learns how much
+// the user's calls are worth. MODEL_KIND moved to v2, so the stored model is re-learned once.
+const MODEL_KIND = 'compact-v2';
+const MODEL_INPUTS = ['spread_vs_stop', 'target_after_spread', 'target_rr', 'tf_minutes', 'score', 'trendQuality', 'your_view'];
 const TF_MIN = { M1: 1, M5: 5, M10: 10, M12: 12, M15: 15, M20: 20, M30: 30, H1: 60, H2: 120, H3: 180, H4: 240, D1: 1440, W1: 10080 };
-function modelFeatures(row, t = 't1', sp = 0) {
+function modelFeatures(row, t = 't1', sp = 0, view = 0) {
   const raw = row.raw, en = Number(raw.en), risk = Math.abs(en - Number(raw.s2)) || 1e-9;
   const rr = Math.abs(Number(raw[t]) - en) / risk, cost = Math.max(0, Number(sp) || 0);
   return {
@@ -146,6 +150,7 @@ function modelFeatures(row, t = 't1', sp = 0) {
     tf_minutes: Math.log(TF_MIN[raw.timeframe] || 15),
     score: (Number(raw.score) || 0) / 10,
     trendQuality: (Number(raw.trendQuality) || 0) / 10,
+    your_view: view > 0 ? 1 : view < 0 ? -1 : 0,
   };
 }
 // The input list a set of samples was built with (the model's six, or the older Tradepedia fields).
@@ -250,7 +255,8 @@ function auc(scores, labels) {
 const SETTLE_MS = 6 * 3600e3;
 // Each sample also carries its stop distance and XM's spread (spreadOf(row), in price), so the test
 // can judge results the way the account gets them: after the spread.
-function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS, spreadOf = null } = {}) {
+// viewOf(row) -> +1 / -1 / 0: the user's kill switch on that market when the signal activated.
+function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS, spreadOf = null, viewOf = null } = {}) {
   const out = [];
   for (const row of rows) {
     const o = outcome(row.raw);
@@ -259,14 +265,14 @@ function samplesFor(rows, t = 't1', { now = Date.now(), settleMs = SETTLE_MS, sp
     const risk = Math.abs(Number(row.raw.en) - Number(row.raw.s2));
     const sp = spreadOf ? spreadOf(row) || 0 : 0;
     const rNet = netR(o.r[t], risk, sp);
-    out.push({ f: modelFeatures(row, t, sp), y: rNet > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], rNet, risk, sp,
+    out.push({ f: modelFeatures(row, t, sp, viewOf ? viewOf(row) : 0), y: rNet > 0 ? 1 : 0, r: o.r[t], rr: o.rr[t], rNet, risk, sp,
       act: o.act || row.act || 0, row });
   }
   return out.sort((a, b) => a.act - b.act);
 }
 
 const LABELS = { score: 'Tradepedia score', trendQuality: "Tradepedia's trend quality", rr1: 'target size compared with stop size', target_rr: 'target size compared with stop size',
-  spread_vs_stop: "XM's spread compared with the stop", target_after_spread: "what the target pays after XM's spread", tf_minutes: 'longer timeframe',
+  spread_vs_stop: "XM's spread compared with the stop", your_view: 'your kill switch agrees with the signal', target_after_spread: "what the target pays after XM's spread", tf_minutes: 'longer timeframe',
   stopPct: 'how far away the stop-loss is', buy: 'buy signal (not sell)', aligned: 'indicators agree with the trade', weekend: 'weekend', al_iMACDDir: 'MACD agrees', al_iEMA55Dir: 'EMA55 trend agrees',
   al_iEMA20Dir: 'EMA20 trend agrees', al_iLNRRDir: 'regression line agrees', al_iMACDSmaDir: 'MACD slope agrees',
   al_iRSISmaDir: 'RSI slope agrees', al_iIMISmaDir: 'IMI slope agrees', al_iROCSmaDir: 'momentum agrees' };
@@ -522,7 +528,13 @@ async function loadModel() {
 async function retrain(target = 't1', opts = {}) {
   const rows = opts.rows || (await allRows());
   const spreadOf = await costs(rows);
-  const { meta, model } = trainModel(rows, target, { ...opts, spreadOf });
+  let viewOf = null;
+  try {
+    const views = require('./views');
+    const tl = views.timeline(await views.list(), await views.history(500));
+    if (Object.keys(tl).length) viewOf = (row) => views.signAt(tl, [row.s, row.raw && row.raw.symbol], row.act, row.d || dirOf(row.raw));
+  } catch (e) { viewOf = null; }
+  const { meta, model } = trainModel(rows, target, { ...opts, spreadOf, viewOf });
   const value = { ...meta, rows: rows.length, model };
   await db().set(K.mlModel, value);
   modelMem = { loaded: Date.now(), value };
@@ -542,7 +554,8 @@ async function score(item, { cls } = {}) {
   if (!m || !m.model) return { ready: false, why: (m && m.why) || 'model not trained yet', rr };
   let sp = 0;
   try { const r2 = { ...row, s: raw.symbol }; sp = (await costs([r2]))(r2) || 0; } catch (e) { sp = 0; }
-  const f = modelFeatures(row, t, sp);
+  const view = item.view ? (item.view.agrees ? 1 : -1) : 0;
+  const f = modelFeatures(row, t, sp, view);
   const p = predict(m.model, f);
   // The engine turns ev into "after XM's spread" itself, so ev is the before-spread figure that becomes
   // p x (target after the spread) - (1 - p) once the spread is taken off.
@@ -642,6 +655,7 @@ function decisions(items) {
     if (it.source !== 'tradepedia' || !it.tp_raw || it.reopen_of) continue;   // a re-open is the same signal again
     const o = it.shadow || outcome(it.tp_raw); if (!o || !o.r || o.r.t1 == null) continue;
     const k = it.status === 'skipped' && it.skip_by === 'rr' ? 'Below the risk-to-reward rule'
+      : it.status === 'skipped' && it.skip_by === 'view' ? 'Stopped by your kill switch'
       : { executed: 'Taken', denied: 'Denied by you', expired: 'Missed (expired)', skipped: 'Skipped by autopilot',
         rejected: 'Blocked by the risk limits', blocked: 'Blocked by the risk limits', suspended: 'Blocked by the risk limits' }[it.status];
     if (!k) continue;
