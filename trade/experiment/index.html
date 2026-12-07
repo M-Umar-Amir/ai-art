@@ -243,7 +243,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       </div>
       <p>All four bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, one follows the <b>model</b> and one follows the <b>US dollar</b>, with $1,000 each. The <b>chart reader</b> has $5,000: it does not follow a signal blindly but reads its chart first (trend, candles, Elliott waves). The point is to see which one would actually make money.</p>
       <ul class="rules">
-        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin and Nasdaq signals, when the dollar's move points the same way. Chart reader: when the trend goes the signal's way, the candles and Elliott waves back it up, and XM's spread is under 35% of the stop.</li>
+        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin and Nasdaq signals, when the dollar's move points the same way. Chart reader: when the trend goes the signal's way, the candles and Elliott waves back it up, and XM's spread is under 35% of the stop. On crypto it uses settings trained on 60 days of Binance prices: a chart of 20 minutes or more, no bad wave position, and a spread of at most 15% of the stop.</li>
         <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
         <li><b>When it closes</b>On Tradepedia's own record: target 1, the stop, or Tradepedia closing early. The same as the desk's paper account.</li>
       </ul>
@@ -455,14 +455,16 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   const cap = (w) => String(w || '').replace(/^./, (c) => c.toUpperCase());
   function chartCheck(d) {
     const passed = (d.log || []).filter((e) => e.act === 'passed');
-    if (!(d.log || []).length) return 'It reads the first signals at the next check: the chart as it stood when each signal activated.';
+    const trained = 'On crypto it uses settings trained on 60 days of Binance prices (1.6 million practice trades): on 20 days the training never saw they came out near break-even, <b>−$0.25</b> per $10 at risk, where taking every trade lost <b>$3.78</b>. The trend and candles made no difference on crypto; XM\'s spread against the stop decided almost everything.';
+    if (!(d.log || []).length) return `It reads the first signals at the next check: the chart as it stood when each signal activated. ${trained}`;
     const n = (re) => passed.filter((e) => re.test(e.why || '')).length;
     const parts = [[n(/trend is against/), 'the trend was against the signal'], [n(/no clear trend/), 'there was no clear trend'],
-      [n(/do not back it up/), 'the candles and waves did not back it up'], [n(/spread is/), "XM's spread was too wide for the stop"]].filter(([k]) => k);
-    return parts.length ? `Of the last ${passed.length} it passed on: ${parts.map(([k, w]) => `<b>${k}</b> because ${w}`).join(', ')}. A signal can have more than one reason.` : '';
+      [n(/do not back it up/), 'the candles and waves did not back it up'], [n(/wave position is against/), 'the wave position was against it'],
+      [n(/too short/), 'the chart was too short (crypto under 20 minutes)'], [n(/spread is/), "XM's spread was too wide for the stop"]].filter(([k]) => k);
+    return `${parts.length ? `Of the last ${passed.length} it passed on: ${parts.map(([k, w]) => `<b>${k}</b> because ${w}`).join(', ')}. A signal can have more than one reason. ` : ''}${trained}`;
   }
   const taWhy = (i) => (!i ? '' : [cap(i.trend), i.k ? i.candle : '', i.wave].filter(Boolean).join(' · '));
-  const taCell = (e) => (!e.ta ? '–' : `<b>${signed(e.ta.score)}</b><span class="why">trend ${signed(e.ta.t)} · candle ${signed(e.ta.k)} · wave ${signed(e.ta.w)}</span>`);
+  const taCell = (e) => (!e.ta ? '–' : `<b>${signed(e.ta.score)}</b><span class="why">trend ${signed(e.ta.t)} · candle ${signed(e.ta.k)} · wave ${signed(e.ta.w)}${e.ta.trained ? ' · crypto rule' : ''}</span>`);
 
   // ---- the dollar panel: table + 60-day link chart ----
   function renderUsd() {
@@ -633,11 +635,11 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     const usdLine = (e) => (e.usd && bot !== 'usd' ? `<span class="why">Dollar: ${e.usd.side ? (e.usd.agrees ? 'agreed' : 'pointed the other way') : 'no view'}</span>` : '');
     const usdCell = (e) => (!e.usd ? '–' : e.usd.side ? leanChip(e.usd.side, e.usd.points) : `<span class="muted">${esc(whyShort(e.why))}</span>`);
     return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : bot === 'ta' ? 'Chart score' : 'It expected'}</th></tr></thead><tbody>
-      ${d.log.slice(0, shown).map((e) => { const wd = bot === 'ta' && e.act === 'no-score' ? ['', 'Chart too short'] : word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
+      ${d.log.slice(0, shown).map((e) => { const wd = bot === 'ta' && e.act === 'no-score' ? ['', 'Too few candles'] : word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
         const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : bot === 'ta' && e.act === 'took' ? taWhy(e.ta) : e.why;
         return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' || bot === 'ta' ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : bot === 'ta' ? taCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
     </tbody></table>
-    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin and Nasdaq 100 signals. It takes one when the dollar\'s move points the same way as the signal.' : bot === 'ta' ? 'The chart reader scores each signal on its chart as it stood when the signal activated: the trend (−2 to +2), the last candle (−1 to +1) and the Elliott wave position (−1 to +1; catching wave 3 or 5 is good, chasing a finished five-wave move is bad). It takes a signal when the trend goes its way, the total is +2 or more, and XM\'s spread is under 35% of the stop. Stop and target stay Tradepedia\'s.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
+    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin and Nasdaq 100 signals. It takes one when the dollar\'s move points the same way as the signal.' : bot === 'ta' ? 'The chart reader scores each signal on its chart as it stood when the signal activated: the trend (−2 to +2), the last candle (−1 to +1) and the Elliott wave position (−1 to +1; catching wave 3 or 5 is good, chasing a finished five-wave move is bad). It takes a signal when the trend goes its way, the total is +2 or more, and XM\'s spread is under 35% of the stop. On crypto it uses settings trained on 60 days of Binance prices, where the trend and candles made no difference: a chart of 20 minutes or more, no bad wave position (a failed move or a late wave), and XM\'s spread at most 15% of the stop. Stop and target stay Tradepedia\'s.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
   }
   function renderList() {
     $('list').innerHTML = listHTML();

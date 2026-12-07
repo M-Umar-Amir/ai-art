@@ -19,7 +19,23 @@
 const round = (v, d = 3) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
 // Tradepedia sends about 49 candles before a crypto signal (110+ for gold, indices, FX): 45 is the floor.
 const MIN_CANDLES = 45;
-const MAX_SPREAD_VS_STOP = 0.35;
+// The rule's settings. trend: 'with1' (the trend goes the signal's way), 'with2' (strongly), 'any', 'counter'
+// (against the trend); wave: 'any', 'notBad' (no bad wave position), 'good' (wave 2 or wave 4 only).
+const SETTINGS = { minTfMin: 0, trend: 'with1', minTotal: 2, wave: 'any', maxCost: 0.35 };
+const MAX_SPREAD_VS_STOP = SETTINGS.maxCost;
+// Crypto settings TRAINED on 7 Dec 2026 on 60 days of Binance 5-minute prices (7 Oct - 6 Dec, 48 coins):
+// 1.58 million practice trades, each with the stop / target-1 distances of real Tradepedia signals on that
+// coin and timeframe and XM's spread, read by this file on the 50 closed candles Tradepedia sends live
+// (D:/ai-art/trading-automation/ml-lab/scripts/chartread_train.js). Picked on the first 40 days as the best
+// rule that still uses the chart reading and does not bet against the trend. On the unseen last 20 days:
+// -$0.25 per $10 at risk (every trade -$3.78, the starting rules -$0.69); on the 33 real Tradepedia crypto
+// signals it would have taken (2-6 Dec): +$4.33 per $10 at risk, too few to trust yet. What the training
+// showed: XM's spread against the stop decides almost everything; trend and candle made no difference on
+// crypto; a bad wave position (failed move, late wave) was slightly worse. Other markets: starting rules.
+const TRAINED = { crypto: { minTfMin: 20, trend: 'any', minTotal: -9, wave: 'notBad', maxCost: 0.15 } };
+const settingsFor = (cls) => ({ ...SETTINGS, ...(TRAINED[cls] || {}) });
+const TREND_OK = { any: () => true, with1: (t) => t >= 1, with2: (t) => t >= 2, counter: (t) => t <= -1 };
+const WAVE_OK = { any: () => true, notBad: (w) => w >= 0, good: (w) => w >= 1 };
 
 function ema(xs, n) {
   const k = 2 / (n + 1), out = [];
@@ -146,7 +162,8 @@ function waveOf(c, zz, sign) {
 
 // candles: [[tMs, o, h, l, c], ...]; act: activation time (ms); tfSec: candle length; side: 'BUY' | 'SELL';
 // en / sl: Tradepedia's entry and stop; spread: XM's spread in price.
-function assess({ candles, tfSec, act, side, en, sl, spread = 0 }) {
+function assess({ candles, tfSec, act, side, en, sl, spread = 0, settings = SETTINGS }) {
+  const S = { ...SETTINGS, ...settings };
   const c = (candles || []).filter((b) => b && b[0] + (tfSec || 0) * 1000 <= act && b[2] >= b[3]);
   if (c.length < MIN_CANDLES) return { none: `only ${c.length} closed candles before the signal (needs ${MIN_CANDLES})` };
   const sign = side === 'BUY' ? 1 : -1;
@@ -155,12 +172,16 @@ function assess({ candles, tfSec, act, side, en, sl, spread = 0 }) {
   const t = tr.s * sign, k = cd.s * sign, w = wv.s;
   const risk = Math.abs(Number(en) - Number(sl));
   const cost = risk > 0 ? spread / risk : null;
-  const costOk = cost != null && cost <= MAX_SPREAD_VS_STOP;
+  const costOk = cost != null && cost <= S.maxCost;
+  const tfMin = (tfSec || 0) / 60, tfOk = tfMin >= S.minTfMin;
+  const trendOk = TREND_OK[S.trend](t), waveOk = WAVE_OK[S.wave](w);
   const total = t + k + w;
-  const take = t >= 1 && total >= 2 && costOk;
+  const take = tfOk && trendOk && waveOk && total >= S.minTotal && costOk;
   const reasons = [];
-  if (t < 1) reasons.push(t < 0 ? `the trend is against it (${tr.word})` : 'no clear trend its way');
-  if (t >= 1 && total < 2) reasons.push('candles and waves do not back it up');
+  if (!tfOk) reasons.push(`a ${Math.round(tfMin)}-minute chart is too short (needs ${S.minTfMin} minutes or more)`);
+  if (!trendOk) reasons.push(S.trend === 'counter' ? `it goes with the trend (${tr.word}): this rule fades trends` : t < 0 ? `the trend is against it (${tr.word})` : S.trend === 'with2' && t === 1 ? 'the trend its way is only mild' : 'no clear trend its way');
+  if (trendOk && !waveOk) reasons.push(`the wave position is against it (${wv.word})`);
+  if (trendOk && waveOk && total < S.minTotal) reasons.push('candles and waves do not back it up');
   if (!costOk) reasons.push(cost == null ? 'no stop distance' : `XM's spread is ${Math.round(cost * 100)}% of the stop`);
   return {
     take, score: total,
@@ -169,4 +190,4 @@ function assess({ candles, tfSec, act, side, en, sl, spread = 0 }) {
   };
 }
 
-module.exports = { MIN_CANDLES, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess };
+module.exports = { MIN_CANDLES, SETTINGS, TRAINED, settingsFor, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess };

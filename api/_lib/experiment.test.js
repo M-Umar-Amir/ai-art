@@ -224,26 +224,33 @@ test('no clear link or no dollar move: the dollar bot waits', () => {
 });
 
 // ---- the chart reader (7 Dec): $5,000, judges each signal on its own chart ----
-test('the chart reader takes a buy on a wave 2 pullback, passes on a sell against the trend, on its own $5,000', async () => {
+// A quiet range, a first move up, then a half pullback (a likely wave 2); the last candle closes at 10:00 UTC.
+function wave2Candles(tfMs, p0, unit) {
+  const candles = [];
+  let p = p0, t = U(10) - 70 * tfMs;
+  const segs = [...Array.from({ length: 25 }, (_, k) => [2, k % 2 ? -4 * unit : 4 * unit]), [12, 80 * unit], [8, -40 * unit]];
+  for (const [bars, move] of segs) for (let k = 0; k < bars; k++) {
+    const o = p, cl = p + move / bars, w = Math.abs(move / bars) * 0.3 + 0.2 * unit;
+    candles.push([t, o, Math.max(o, cl) + w, Math.min(o, cl) - w, cl]); p = cl; t += tfMs;
+  }
+  return { candles, last: p };
+}
+function chartCard(id, { sym, tf, tfSec, dir, candles, en, stop, created = U(10, 1) }) {
+  const c = card(id); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; c.signal.direction = dir;
+  c.broker_symbol = sym; c.signal.symbol = sym; c.tp_raw.symbol = sym; c.tp_raw.timeframe = tf;
+  c.tp_raw.en = en; c.tp_raw.s2 = dir === 'BUY' ? en - stop : en + stop; c.tp_raw.t1 = dir === 'BUY' ? en + 3 * stop : en - 3 * stop;
+  Object.assign(c.signal, { entry: en, sl: c.tp_raw.s2, tp: c.tp_raw.t1 });
+  c.created_at = new Date(created).toISOString();
+  record.set(`U${id}`, { uid: `U${id}`, at: U(10, 5), tfSec, candles, raw: { ...c.tp_raw } });
+  return c;
+}
+
+test('the chart reader on gold (starting rules): takes a buy on a wave 2 pullback, passes on a sell against the trend, on its own $5,000', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
-  // ETH: a quiet range, a first move up, then a half pullback; the signal activates at 10:00 UTC
-  const candles = [];
-  let p = 2900, t = U(10) - 70 * 900000;
-  const segs = [...Array.from({ length: 25 }, (_, k) => [2, k % 2 ? -4 : 4]), [12, 80], [8, -40]];
-  for (const [bars, move] of segs) for (let k = 0; k < bars; k++) {
-    const o = p, cl = p + move / bars, w = Math.abs(move / bars) * 0.3 + 0.2;
-    candles.push([t, o, Math.max(o, cl) + w, Math.min(o, cl) - w, cl]); p = cl; t += 900000;
-  }
-  const en = Math.round(p), mk = (id, dir) => {
-    const c = card(id); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; c.signal.direction = dir;
-    c.tp_raw.en = en; c.tp_raw.s2 = dir === 'BUY' ? en - 100 : en + 100; c.tp_raw.t1 = dir === 'BUY' ? en + 300 : en - 300;
-    Object.assign(c.signal, { entry: en, sl: c.tp_raw.s2, tp: c.tp_raw.t1 });
-    record.set(`U${id}`, { uid: `U${id}`, at: U(10, 5), tfSec: 900, candles, raw: { ...c.tp_raw } });
-    return c;
-  };
-  addCard(mk('TA1', 'BUY'));
-  addCard({ ...mk('TA2', 'SELL'), created_at: new Date(U(10, 2)).toISOString() });
+  const { candles, last } = wave2Candles(900000, 2900, 1), en = Math.round(last * 100) / 100;
+  addCard(chartCard('TA1', { sym: 'GOLD', tf: 'M15', tfSec: 900, dir: 'BUY', candles, en, stop: 10 }));
+  addCard(chartCard('TA2', { sym: 'GOLD', tf: 'M15', tfSec: 900, dir: 'SELL', candles, en, stop: 10, created: U(10, 2) }));
   const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
   assert.equal(r.signals, 2);
   const s = await experiment.state();
@@ -252,10 +259,28 @@ test('the chart reader takes a buy on a wave 2 pullback, passes on a sell agains
   assert.equal(ta.open.length, 1);
   assert.equal(ta.open[0].direction, 'BUY');
   assert.match(ta.open[0].ta.wave, /wave 2/);
+  assert.equal(ta.open[0].ta.trained, undefined);
   assert.ok(ta.open[0].risk_amount >= 40 && ta.open[0].risk_amount <= 60, `1% of $5,000, got ${ta.open[0].risk_amount}`);
   const sell = ta.log.find((x) => x.id === 'tp-TA2');
   assert.equal(sell.act, 'passed');
   assert.match(sell.why, /trend is against it/);
   assert.equal(ta.balance, 5000);
   assert.ok(s.meta.bots_started.ta);
+});
+
+test('the chart reader on crypto uses the settings trained on Binance: a 15-minute chart is too short, a 30-minute wave 2 is taken', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
+  const m15 = wave2Candles(900000, 2900, 1), m30 = wave2Candles(1800000, 2900, 1);
+  addCard(chartCard('TC1', { sym: 'ETHUSD', tf: 'M15', tfSec: 900, dir: 'BUY', candles: m15.candles, en: Math.round(m15.last), stop: 100 }));
+  addCard(chartCard('TC2', { sym: 'ETHUSD', tf: 'M30', tfSec: 1800, dir: 'BUY', candles: m30.candles, en: Math.round(m30.last), stop: 100, created: U(10, 2) }));
+  await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  const ta = (await experiment.state()).bots.ta;
+  const short = ta.log.find((x) => x.id === 'tp-TC1');
+  assert.equal(short.act, 'passed');
+  assert.match(short.why, /15-minute chart is too short \(needs 20 minutes or more\)/);
+  assert.equal(short.ta.trained, 'crypto');
+  assert.equal(ta.open.length, 1);
+  assert.equal(ta.open[0].id, 'tp-TC2');
+  assert.equal(ta.open[0].ta.trained, 'crypto');
 });

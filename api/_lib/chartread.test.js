@@ -72,3 +72,33 @@ test('only candles that closed before activation are read', () => {
   const a = cr.assess({ candles: c, tfSec: 900, act: c[30][0], side: 'BUY', en: 100, sl: 98, spread: 0.05 });
   assert.match(a.none, /only 30 closed candles/);
 });
+
+test('settings: a chart shorter than the timeframe limit is not taken, with the reason', () => {
+  const c = build([...flat, [12, 8], [8, -4]]), en = c.at(-1)[4];
+  const a = cr.assess({ candles: c, tfSec: 900, act: c.at(-1)[0] + 900000, side: 'BUY', en, sl: en - 2, spread: 0.05, settings: { minTfMin: 30 } });
+  assert.equal(a.take, false);
+  assert.match(a.why, /15-minute chart is too short \(needs 30 minutes or more\)/);
+});
+
+test('settings: wave "good" needs a wave 2 or 4; trend "with2" needs a strong trend', () => {
+  const late = build([[40, 4], [10, 6], [6, -2], [10, 7], [6, -2.5], [10, 6], [6, -2]]);
+  const en = late.at(-1)[4], args = { candles: late, tfSec: 900, act: late.at(-1)[0] + 900000, side: 'BUY', en, sl: en - 2, spread: 0.05 };
+  const a = cr.assess({ ...args, settings: { wave: 'good', minTotal: -9 } });
+  assert.equal(a.take, false);
+  assert.match(a.why, /wave position is against it/);
+  const b = cr.assess({ ...args, settings: { trend: 'with2', minTotal: -9 } });
+  assert.equal(b.take, true, b.why);
+  const w2 = build([...flat, [12, 8], [8, -4]]), e2 = w2.at(-1)[4];
+  const c2 = cr.assess({ candles: w2, tfSec: 900, act: w2.at(-1)[0] + 900000, side: 'BUY', en: e2, sl: e2 - 2, spread: 0.05, settings: { trend: 'with2' } });
+  assert.equal(c2.take, false);
+  assert.match(c2.why, /only mild/);
+});
+
+test('trained crypto settings: 20-minute charts or more, no bad wave, spread at most 15% of the stop; other markets keep the starting rules', () => {
+  assert.deepEqual(cr.settingsFor('crypto'), { minTfMin: 20, trend: 'any', minTotal: -9, wave: 'notBad', maxCost: 0.15 });
+  assert.deepEqual(cr.settingsFor('metal'), cr.SETTINGS);
+  const c = build([...flat, [12, 8], [8, -4]]), en = c.at(-1)[4];
+  const a = cr.assess({ candles: c, tfSec: 1800, act: c.at(-1)[0] + 1800000, side: 'BUY', en, sl: en - 2, spread: 0.4, settings: cr.settingsFor('crypto') });
+  assert.equal(a.take, false);
+  assert.match(a.why, /spread is 20% of the stop/);
+});

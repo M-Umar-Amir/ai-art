@@ -93,13 +93,14 @@ function dollarJudge(item, snap) {
 
 // The chart reader: the signal's own chart, candles closed before activation only (chartread.assess).
 // det = Tradepedia's detail of the signal (candles on its timeframe); sp = XM's spread in price.
-function chartJudge(item, det, sp) {
+// Crypto uses the settings trained on Binance history (chartread.TRAINED); other markets the starting rules.
+function chartJudge(item, det, sp, cls = (INSTRUMENTS[item.broker_symbol] || {}).cls) {
   if (!det || !Array.isArray(det.candles) || !det.candles.length) return { none: "couldn't read the signal's chart" };
   const raw = item.tp_raw;
   const a = chartread.assess({ candles: det.candles, tfSec: det.tfSec, act: item._act, side: item.signal.direction,
-    en: Number(raw.en), sl: Number(raw.s2), spread: sp });
+    en: Number(raw.en), sl: Number(raw.s2), spread: sp, settings: chartread.settingsFor(cls) });
   if (a.none) return { none: a.none };
-  return { take: a.take, info: { ...a.info, score: a.score }, why: a.why };
+  return { take: a.take, info: { ...a.info, score: a.score, ...(chartread.TRAINED[cls] ? { trained: cls } : {}) }, why: a.why };
 }
 
 // ---- accounts --------------------------------------------------------------------------------
