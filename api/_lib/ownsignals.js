@@ -1,0 +1,158 @@
+// The chart reader's OWN trades (7 Dec 2026, user: "update the chart reader to the textbook Elliott rule").
+// No Tradepedia input. At every closed 1-hour and 4-hour candle of gold, silver, the Nasdaq 100, crude oil
+// (WTI) and Bitcoin (Yahoo prices), it applies the textbook Elliott rule that was fixed BEFORE it was tested
+// (ml-lab/scripts/chartread_own.js), with the live chartread.js readings:
+//   - side: the trend's direction (mild or strong, chartread.trendOf); no clear trend, no trade;
+//   - entry: only on a likely wave 2 or wave 4 pullback (chartread.waveOf says good);
+//   - the last candle must not be against it (chartread.candleOf);
+//   - stop: where the wave count would be proven wrong, a tenth of an average candle beyond it (the start
+//     of wave 1 for a wave-2 entry, the top of wave 1 for a wave-4 entry);
+//   - target: the Elliott projection (wave 3 = 1.618 x wave 1 from the wave-2 low; wave 5 = wave 1's
+//     length from the wave-4 low);
+//   - one trade at a time per market and chart; it closes at its stop or target (both inside one bar =
+//     stop) or, failing both, at the price 48 candles after it opened.
+// Tested on 3 Jun - 6 Dec 2026, six months the rule never saw: +$0.43 per $10 at risk after XM's spread over
+// 486 trades. Following the trend alone, without the waves: -$0.14.
+// Prices are Yahoo's (futures for gold, silver, Nasdaq and oil; delayed about 10 minutes). Entry, stop,
+// target and exit all use that one price feed, so the account is consistent; XM's own prices differ by a
+// little basis.
+const chartread = require('./chartread');
+
+const MARKETS = {
+  GOLD: { name: 'Gold', yahoo: 'GC=F', symbol: 'GOLD', spread: 0.35 },
+  SILVER: { name: 'Silver', yahoo: 'SI=F', symbol: 'SILVER', spread: 0.035 },
+  NASDAQ: { name: 'Nasdaq 100', yahoo: 'NQ=F', symbol: 'US100Cash', spread: 5.45 },
+  OIL: { name: 'Crude oil (WTI)', yahoo: 'CL=F', symbol: 'OILCash', spread: 0.05 },
+  BTC: { name: 'Bitcoin', yahoo: 'BTC-USD', symbol: 'BTCUSD', spread: 40 },
+};
+// spreads: the median XM quoted on each market (what the test paid)
+const TFS = { H1: 60, H4: 240 };
+const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
+const FRESH_MS = 30 * 60000;     // a candle that closed longer ago than this is too late to enter
+
+// What the page shows: the test of the rule, per $10 at risk after XM's spread, on six unseen months.
+const BACKTEST = {
+  at: '2026-12-07', from: '2026-06-03', to: '2026-12-06', per10: 0.43, trades: 486, trendOnly: -0.14,
+  markets: [
+    { key: 'GOLD', name: 'Gold', per10: 1.12, trades: 86 },
+    { key: 'SILVER', name: 'Silver', per10: -0.77, trades: 94 },
+    { key: 'NASDAQ', name: 'Nasdaq 100', per10: -1.12, trades: 92 },
+    { key: 'OIL', name: 'Crude oil (WTI)', per10: 3.21, trades: 76 },
+    { key: 'BTC', name: 'Bitcoin', per10: 0.33, trades: 138 },
+  ],
+};
+
+const round = (v, d) => Number(Number(v).toFixed(d));
+
+// hourly [[t, o, h, l, c]] -> chart candles in UTC buckets (as the test built them)
+function resample(k, tfMin) {
+  const ms = tfMin * 60000, out = [];
+  let cur = null;
+  for (const b of k) {
+    const s = Math.floor(b[0] / ms) * ms;
+    if (!cur || cur[0] !== s) { if (cur) out.push(cur); cur = [s, b[1], b[2], b[3], b[4]]; }
+    else { if (b[2] > cur[2]) cur[2] = b[2]; if (b[3] < cur[3]) cur[3] = b[3]; cur[4] = b[4]; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// The newest closed candle of a chart: { t: its closing time, window: the last 120 candles } or { t, none }.
+// hourly: closed hourly bars only. A chart candle counts only when the hourly bar that ends it exists (a
+// session break leaves it out, as in the test).
+function latestCandle(hourly, tfMin, nowMs) {
+  if (!hourly || !hourly.length) return null;
+  const cs = resample(hourly, tfMin), ends = new Set(hourly.map((b) => b[0] + HOUR));
+  let j = cs.length - 1;
+  while (j >= 0 && cs[j][0] + tfMin * 60000 > nowMs) j--;
+  if (j < 0) return null;
+  const t = cs[j][0] + tfMin * 60000;
+  if (!ends.has(t)) return null;
+  if (j < WIN - 1) return { t, none: `only ${j + 1} closed candles (needs ${WIN})` };
+  return { t, window: cs.slice(j - WIN + 1, j + 1) };
+}
+
+// The textbook rule on one chart window. Returns { none } or { take, side, why, info } and, when it takes,
+// { stop, target, atr, close } in prices.
+function judge(c) {
+  const atr = chartread.atr(c);
+  if (!(atr > 0)) return { none: 'the candles have no range' };
+  const zz = chartread.zigzag(c, 1.5 * atr), tr = chartread.trendOf(c, zz.pivots), cd = chartread.candleOf(c);
+  if (!tr.s) return { take: false, side: null, why: `no clear trend (${tr.why})`, info: { trend: tr.word, t: 0, candle: cd.word, k: 0, wave: '–', w: 0, score: 0 } };
+  const side = Math.sign(tr.s), dir = side > 0 ? 'BUY' : 'SELL';
+  const wv = chartread.waveOf(c, zz, side), k = cd.s * side;
+  const info = { trend: tr.word, t: Math.abs(tr.s), candle: cd.word, k, wave: wv.word, w: wv.s, fib: wv.fib, score: Math.abs(tr.s) + k + wv.s };
+  if (wv.s !== 1) return { take: false, side: dir, info, why: `no wave 2 or wave 4 pullback (${wv.word})` };
+  if (k < 0) return { take: false, side: dir, info, why: `the last candle is against it (${cd.word})` };
+  // the structure in the trade's direction (prices flipped for a sell, as in waveOf)
+  const P = zz.pivots.map((p) => ({ v: p.p * side, top: (p.type === 'H') === (side > 0) }));
+  const n = P.length - 1, close = c[c.length - 1][4], pv = close * side;
+  const low = Math.min(zz.open ? zz.open.p * side : pv, pv);
+  const wave4 = /wave 4/.test(wv.word) && n >= 3;
+  const stopV = (wave4 ? P[n - 2].v : P[n - 1].v) - BUF * atr;
+  const tgtV = wave4 ? low + (P[n - 2].v - P[n - 3].v) : low + 1.618 * (P[n].v - P[n - 1].v);
+  const bad = geometry(pv, stopV, tgtV, atr);
+  if (bad) return { take: false, side: dir, info, why: bad };
+  return { take: true, side: dir, info, why: `${tr.word}, ${cd.word}, ${wv.word}`, stop: stopV * side, target: tgtV * side, atr, close, wave: wave4 ? 4 : 2 };
+}
+// the limits the test used: a stop 0.3-5 average candles away, a target 0.5-8 times the stop
+function geometry(pv, stopV, tgtV, atr) {
+  const sd = pv - stopV, td = tgtV - pv;
+  if (!(sd >= 0.3 * atr)) return 'the stop would be too close';
+  if (!(sd <= 5 * atr)) return 'the stop would be too far';
+  if (!(td >= 0.5 * sd)) return 'the target is too close for the stop';
+  if (!(td <= 8 * sd)) return 'the target is too far for the stop';
+  return null;
+}
+// The same limits from the live price, which has moved on a little since the candle closed.
+function recheck(j, price) {
+  const side = j.side === 'BUY' ? 1 : -1;
+  const bad = geometry(price * side, j.stop * side, j.target * side, j.atr);
+  return bad ? `the price moved on since the candle closed: ${bad}` : null;
+}
+
+// Yahoo prices: closed hourly bars (three months) for every market; five-minute bars (five days) for the
+// markets with an open trade, to see exactly when a stop or target was reached.
+async function load({ fetchChart, nowMs = Date.now(), fine = [] } = {}) {
+  const fc = fetchChart || require('./market').fetchChart;
+  const keys = Object.keys(MARKETS), out = {};
+  await Promise.all(keys.map(async (mk) => {
+    try {
+      const h = await fc(MARKETS[mk].yahoo, '60m', '3mo');
+      const hourly = h.candles.filter((b) => b.t + HOUR <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
+      let five = [];
+      if (fine.includes(mk)) {
+        try { five = (await fc(MARKETS[mk].yahoo, '5m', '5d')).candles.filter((b) => b.t + 300000 <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]); } catch (e) { five = []; }
+      }
+      const last = five.length ? five[five.length - 1][4] : hourly.length ? hourly[hourly.length - 1][4] : null;
+      out[mk] = { hourly, five, price: Number.isFinite(h.price) ? h.price : last };
+    } catch (e) { out[mk] = null; }
+  }));
+  return out;
+}
+
+// Exit of an open own trade: the first bar after it opened that reaches the stop (checked first) or the
+// target, up to the 48th candle of its chart; at that candle's close if neither. A sell closes one spread
+// above the level. px = load()[market].
+function exitOf(p, px, nowMs) {
+  if (!px || !p.own) return null;
+  const openMs = Date.parse(p.opened_at), side = p.direction === 'BUY' ? 1 : -1;
+  const after = px.hourly.filter((b) => b[0] >= openMs);
+  const holdBars = HOLD * p.own.tf / 60;
+  const deadline = after.length >= holdBars ? after[holdBars - 1][0] + HOUR : Infinity;
+  const fineFrom = px.five.length ? px.five[0][0] : Infinity;
+  const bars = [...after.filter((b) => b[0] + HOUR <= fineFrom).map((b) => [b[0], b[2], b[3], b[4], HOUR]),
+    ...px.five.filter((b) => b[0] >= openMs).map((b) => [b[0], b[2], b[3], b[4], 300000])];
+  const sp = p.spread || 0, close = (price, reason, at) => ({ price: side < 0 ? round(price + sp, 5) : price, reason, at: Math.min(at, nowMs) });
+  let lastBefore = null;
+  for (const [t, h, l, cl, len] of bars) {
+    if (t + len > deadline) break;
+    if (side > 0 ? l <= p.sl : h >= p.sl) return close(p.sl, 'stop-loss', t + len);
+    if (side > 0 ? h >= p.tp : l <= p.tp) return close(p.tp, 'elliott-target', t + len);
+    lastBefore = cl;
+  }
+  if (deadline <= nowMs) return close(lastBefore != null ? lastBefore : px.price, 'time-limit', deadline);
+  return null;
+}
+
+module.exports = { MARKETS, TFS, WIN, HOLD, FRESH_MS, BACKTEST, resample, latestCandle, judge, recheck, load, exitOf };

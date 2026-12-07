@@ -38,7 +38,8 @@ const experiment = require('./experiment');
 const { K } = store;
 // No network in tests: the dollar reading is passed in (none unless a test gives one).
 const runBots = experiment.run;
-experiment.run = (o = {}) => runBots({ dollarLoad: async () => null, ...o });
+// and Yahoo (the chart reader's own trades) is offline unless a test gives prices.
+experiment.run = (o = {}) => runBots({ dollarLoad: async () => null, fetchChart: async () => { throw new Error('offline'); }, ...o });
 
 // Tradepedia writes its dates in server time (EU, +2 in winter): 12:00 there = 10:00 UTC.
 const T = (h, m = 0) => `2026.12.06 ${String(h + 2).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
@@ -223,66 +224,120 @@ test('no clear link or no dollar move: the dollar bot waits', () => {
   assert.equal(experiment.dollarJudge({ ...card('E2'), _act: U(10) }, snap).mk, null);
 });
 
-// ---- the chart reader (7 Dec): $5,000, judges each signal on its own chart ----
+// ---- the chart reader (7 Dec): $5,000; since the evening of 7 Dec it finds its OWN trades ----
 // A quiet range, a first move up, then a half pullback (a likely wave 2); the last candle closes at 10:00 UTC.
-function wave2Candles(tfMs, p0, unit) {
+function wave2Candles(tfMs, p0, unit, quiet = 25) {
   const candles = [];
-  let p = p0, t = U(10) - 70 * tfMs;
-  const segs = [...Array.from({ length: 25 }, (_, k) => [2, k % 2 ? -4 * unit : 4 * unit]), [12, 80 * unit], [8, -40 * unit]];
+  const segs = [...Array.from({ length: quiet }, (_, k) => [2, k % 2 ? -4 * unit : 4 * unit]), [12, 80 * unit], [8, -40 * unit]];
+  const nBars = segs.reduce((a, x) => a + x[0], 0);
+  let p = p0, t = U(10) - nBars * tfMs;
   for (const [bars, move] of segs) for (let k = 0; k < bars; k++) {
     const o = p, cl = p + move / bars, w = Math.abs(move / bars) * 0.3 + 0.2 * unit;
     candles.push([t, o, Math.max(o, cl) + w, Math.min(o, cl) - w, cl]); p = cl; t += tfMs;
   }
   return { candles, last: p };
 }
-function chartCard(id, { sym, tf, tfSec, dir, candles, en, stop, created = U(10, 1) }) {
-  const c = card(id); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; c.signal.direction = dir;
-  c.broker_symbol = sym; c.signal.symbol = sym; c.tp_raw.symbol = sym; c.tp_raw.timeframe = tf;
-  c.tp_raw.en = en; c.tp_raw.s2 = dir === 'BUY' ? en - stop : en + stop; c.tp_raw.t1 = dir === 'BUY' ? en + 3 * stop : en - 3 * stop;
-  Object.assign(c.signal, { entry: en, sl: c.tp_raw.s2, tp: c.tp_raw.t1 });
-  c.created_at = new Date(created).toISOString();
-  record.set(`U${id}`, { uid: `U${id}`, at: U(10, 5), tfSec, candles, raw: { ...c.tp_raw } });
-  return c;
+const HOUR = 3600000;
+const own = require('./ownsignals');
+// Yahoo, offline: hourly (and five-minute) bars per Yahoo symbol; other markets fail like a dead feed.
+function yahoo(feeds) {
+  return async (sym, interval) => {
+    const f = feeds[sym];
+    if (!f) throw new Error('no prices');
+    const rows = interval === '5m' ? f.five || [] : f.hourly;
+    const candles = rows.map(([t, o, h, l, c]) => ({ t, o, h, l, c }));
+    return { price: f.price, time: U(10, 5), candles };
+  };
 }
 
-test('the chart reader on gold (starting rules): takes a buy on a wave 2 pullback, passes on a sell against the trend, on its own $5,000', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
-  const { candles, last } = wave2Candles(900000, 2900, 1), en = Math.round(last * 100) / 100;
-  addCard(chartCard('TA1', { sym: 'GOLD', tf: 'M15', tfSec: 900, dir: 'BUY', candles, en, stop: 10 }));
-  addCard(chartCard('TA2', { sym: 'GOLD', tf: 'M15', tfSec: 900, dir: 'SELL', candles, en, stop: 10, created: U(10, 2) }));
-  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
-  assert.equal(r.signals, 2);
-  const s = await experiment.state();
-  const ta = s.bots.ta;
-  assert.equal(s.starts.ta, 5000);
-  assert.equal(ta.open.length, 1);
-  assert.equal(ta.open[0].direction, 'BUY');
-  assert.match(ta.open[0].ta.wave, /wave 2/);
-  assert.equal(ta.open[0].ta.trained, 'GOLD');
-  assert.ok(ta.open[0].risk_amount >= 40 && ta.open[0].risk_amount <= 60, `1% of $5,000, got ${ta.open[0].risk_amount}`);
-  const sell = ta.log.find((x) => x.id === 'tp-TA2');
-  assert.equal(sell.act, 'passed');
-  assert.match(sell.why, /trend is against it/);
-  assert.equal(ta.balance, 5000);
-  assert.ok(s.meta.bots_started.ta);
+test('own signals: the textbook rule takes a wave 2 with the trend, with its stop below the start of wave 1 and the 1.618 target', () => {
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const j = own.judge(candles.slice(-own.WIN));
+  assert.equal(j.take, true, j.why);
+  assert.equal(j.side, 'BUY');
+  assert.match(j.info.wave, /wave 2/);
+  assert.ok(j.info.k >= 0);
+  const close = candles[candles.length - 1][4];
+  assert.ok(j.stop < close - 30 && j.stop > close - 60, `stop below the start of wave 1, got ${j.stop} from ${close}`);
+  assert.ok(j.target > close + 80, `target about 1.618 x the first move above the pullback low, got ${j.target}`);
+  // the same chart upside down: a sell on a wave 2 in a downtrend
+  const flip = candles.map(([t, o, h, l, c]) => [t, 6000 - o, 6000 - l, 6000 - h, 6000 - c]);
+  const s = own.judge(flip.slice(-own.WIN));
+  assert.equal(s.take, true, s.why);
+  assert.equal(s.side, 'SELL');
+  assert.ok(s.stop > 6000 - close && s.target < 6000 - close);
+  // a flat market: no trend, no trade
+  const flat = Array.from({ length: own.WIN }, (_, k) => [k * HOUR, 100, 100.5, 99.5, k % 2 ? 100.2 : 99.8]);
+  const f = own.judge(flat);
+  assert.equal(f.take, false);
+  // the live price ran past the target since the candle closed: not entered
+  assert.match(own.recheck(j, j.target + 1), /moved on/);
+  assert.equal(own.recheck(j, close), null);
 });
 
-test('the chart reader on crypto uses the settings trained on Binance: a 15-minute chart is too short, a 30-minute wave 2 is taken', async () => {
+test('own signals: a trade closes at the stop first when one bar reaches both, else at the price 48 candles later', () => {
+  const p = { direction: 'BUY', entry: 100, sl: 95, tp: 110, spread: 0, opened_at: new Date(U(10)).toISOString(), own: { mk: 'GOLD', tf: 60 } };
+  const hourly = Array.from({ length: 60 }, (_, k) => [U(10) + k * HOUR, 100, 101, 99, 100 + (k === 47 ? 2 : 0)]);
+  const both = { hourly, five: [[U(10, 5), 100, 111, 94, 100]], price: 100 };
+  assert.match(own.exitOf(p, both, U(20)).reason, /stop/);
+  const quiet = { hourly, five: [], price: 100 };
+  const ex = own.exitOf(p, quiet, U(10) + 60 * HOUR);
+  assert.equal(ex.reason, 'time-limit');
+  assert.equal(ex.price, 102);
+  assert.equal(ex.at, U(10) + 48 * HOUR);
+  assert.equal(own.exitOf(p, quiet, U(10) + 20 * HOUR), null, 'still open before the 48th candle');
+  // a sell closes one spread above the level
+  const sp = { ...p, direction: 'SELL', sl: 105, tp: 90, spread: 0.35 };
+  assert.equal(own.exitOf(sp, { hourly, five: [[U(10, 5), 100, 100, 89, 90]], price: 90 }, U(11)).price, 90.35);
+});
+
+test('the chart reader finds its own trade on gold, judges each candle once, ignores Tradepedia signals, and closes at its Elliott target', async () => {
   mem.clear(); writes.length = 0; record = new Map();
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
-  const m15 = wave2Candles(900000, 2900, 1), m30 = wave2Candles(1800000, 2900, 1);
-  addCard(chartCard('TC1', { sym: 'ETHUSD', tf: 'M15', tfSec: 900, dir: 'BUY', candles: m15.candles, en: Math.round(m15.last), stop: 100 }));
-  addCard(chartCard('TC2', { sym: 'ETHUSD', tf: 'M30', tfSec: 1800, dir: 'BUY', candles: m30.candles, en: Math.round(m30.last), stop: 100, created: U(10, 2) }));
-  await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
-  const ta = (await experiment.state()).bots.ta;
-  const short = ta.log.find((x) => x.id === 'tp-TC1');
-  assert.equal(short.act, 'passed');
-  assert.match(short.why, /15-minute chart is too short \(needs 20 minutes or more\)/);
-  assert.equal(short.ta.trained, 'crypto');
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const last = candles[candles.length - 1][4];
+  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  // a Tradepedia gold signal arrives too: the chart reader leaves it to the other bots now
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  const c = card('OWN1'); c.broker_symbol = 'GOLD'; c.signal.symbol = 'GOLD'; c.tp_raw.symbol = 'GOLD'; addCard(c);
+  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.equal(r.own_checked, 1, 'the 1-hour candle that closed at 10:00 (the 4-hour one closed at 08:00: too late)');
+  let s = await experiment.state();
+  const ta = s.bots.ta;
+  assert.ok(s.meta.ta_own && s.meta.ta_own.from);
   assert.equal(ta.open.length, 1);
-  assert.equal(ta.open[0].id, 'tp-TC2');
-  assert.equal(ta.open[0].ta.trained, 'crypto');
+  const p = ta.open[0];
+  assert.equal(p.symbol, 'GOLD');
+  assert.equal(p.direction, 'BUY');
+  assert.equal(p.tf, 'H1');
+  assert.equal(p.own.mk, 'GOLD');
+  assert.equal(p.target, 'elliott');
+  assert.ok(p.sl < last && p.tp > last);
+  assert.ok(p.risk_amount >= 40 && p.risk_amount <= 60, `1% of $5,000, got ${p.risk_amount}`);
+  assert.equal(p.entry, Math.round((last + 0.35) * 100) / 100, 'a buy fills one XM spread above the price');
+  assert.ok(!ta.log.some((e) => e.id === 'tp-OWN1'), 'no Tradepedia signal in its log');
+  assert.equal(ta.log[0].act, 'took');
+  assert.equal(ta.stats.seen, 1);
+  assert.ok(s.bots.lp.log.some((e) => e.id === 'tp-OWN1'), 'the other bots still see it');
+  assert.equal(s.own_rule.trades, 486);
+
+  // the next run: the same candle is not judged again, no second trade
+  const r2 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.equal(r2.own_checked, 0);
+  assert.equal((await experiment.state()).bots.ta.open.length, 1);
+
+  // the price climbs to the target in the following hours (five-minute bars after the trade opened)
+  const five = Array.from({ length: 30 }, (_, k) => { const o = last + k * 6; return [U(10, 25) + k * 300000, o, o + 6.5, o - 0.5, o + 6]; });
+  feeds['GC=F'].five = five;
+  feeds['GC=F'].price = last + 180;
+  await experiment.run({ now: new Date(U(13)), fetchDetail, fetchChart: yahoo(feeds) });
+  s = await experiment.state();
+  assert.equal(s.bots.ta.open.length, 0);
+  const done = s.bots.ta.closed[0];
+  assert.equal(done.reason, 'elliott-target');
+  assert.equal(done.exit, p.tp);
+  const want = Math.round((p.tp - p.entry) * 100 * p.volume * 100) / 100;
+  assert.equal(done.pnl, want);
+  assert.equal(s.bots.ta.balance, Math.round((5000 + want) * 100) / 100);
 });
 
 // ---- open profit on pairs not priced in dollars (7 Dec: GBPJPY showed $0 / blank on the page) ----

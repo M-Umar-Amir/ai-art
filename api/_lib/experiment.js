@@ -4,8 +4,10 @@
 //   - "model" follows the model (api/_lib/learn.js, the chance stored on the card)
 //   - "usd"   follows the US dollar (api/_lib/dollar.js, added 7 Dec): only gold, silver, Bitcoin and
 //             Nasdaq 100 and WTI crude oil signals, and only when the dollar's move points the same way
-//   - "ta"    the chart reader (api/_lib/chartread.js, added 7 Dec, $5,000): every signal, judged on its
-//             own chart as it stood at activation: trend, candles, Elliott wave position, XM's spread
+//   - "ta"    the chart reader ($5,000, added 7 Dec): since the evening of 7 Dec it no longer looks at
+//             Tradepedia at all. It finds its own trades (api/_lib/ownsignals.js): the textbook Elliott
+//             rule on 1-hour and 4-hour charts of gold, silver, Nasdaq 100, WTI crude and Bitcoin, with
+//             its own stop and target. Its last Tradepedia-based trades still close on Tradepedia's record.
 // lp and model take a signal when they expect a profit after XM's spread of at least MIN_EDGE of the risk.
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
@@ -25,7 +27,7 @@ const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const learn = require('./learn');
 const dollar = require('./dollar');
-const chartread = require('./chartread');
+const own = require('./ownsignals');
 
 const BOTS = ['lp', 'model', 'usd', 'ta'];
 const START_BALANCE = 1000;
@@ -51,6 +53,7 @@ const X = {
   pos: (b) => `exp:${b}:pos`,      // hash id -> open trade
   closed: (b) => `exp:${b}:closed`,// list, newest first
   log: (b) => `exp:${b}:log`,      // list of decisions, newest first
+  ownSeen: 'exp:ta:own_seen',      // hash "GOLD:H1" -> closing time (ms) of the last candle the chart reader judged
 };
 
 const RULES_X = { ...deskRules.riskRules(RULES, { riskPct: RISK_PCT, maxOpenRisk: MAX_OPEN_RISK }),
@@ -91,20 +94,7 @@ function dollarJudge(item, snap) {
   return { mk, info, take: true };
 }
 
-// The chart reader: the signal's own chart, candles closed before activation only (chartread.assess).
-// det = Tradepedia's detail of the signal (candles on its timeframe); sp = XM's spread in price.
-// Settings per market (chartread.TRAINED): gold, silver, Nasdaq, oil and Bitcoin trained on Yahoo history,
-// other crypto on Binance history; everything else the starting rules.
-function chartJudge(item, det, sp, cls = (INSTRUMENTS[item.broker_symbol] || {}).cls) {
-  const sym = item.broker_symbol || (item.tp_raw && item.tp_raw.symbol);
-  if (!det || !Array.isArray(det.candles) || !det.candles.length) return { none: "couldn't read the signal's chart" };
-  const raw = item.tp_raw;
-  const a = chartread.assess({ candles: det.candles, tfSec: det.tfSec, act: item._act, side: item.signal.direction,
-    en: Number(raw.en), sl: Number(raw.s2), spread: sp, settings: chartread.settingsFor(cls, sym) });
-  if (a.none) return { none: a.none };
-  const tk = chartread.trainedKey(cls, sym);
-  return { take: a.take, info: { ...a.info, score: a.score, ...(tk ? { trained: tk } : {}) }, why: a.why };
-}
+// The chart reader finds its own trades: api/_lib/ownsignals.js (judged in run(), step 4).
 
 // ---- accounts --------------------------------------------------------------------------------
 async function loadAccounts() {
@@ -120,14 +110,15 @@ async function loadAccounts() {
 }
 
 const marginOf = (p) => { try { return marginPerLot(p.symbol, p.entry) * p.volume; } catch (e) { return 0; } };
+const spreadOfPos = (p) => (p.spread != null ? p.spread : (INSTRUMENTS[p.symbol] || {}).spread || 0);
 const floatOf = (p, mark) => {
   if (mark == null) return 0;
-  const spread = (INSTRUMENTS[p.symbol] || {}).spread || 0;
+  const spread = spreadOfPos(p);
   try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mark : mark + spread); } catch (e) { return 0; }
 };
 // For the page: the open profit, or null when it can't be worked out (no currency rate), never a false $0.
 const floatOrNull = (p, mark) => {
-  const spread = (INSTRUMENTS[p.symbol] || {}).spread || 0;
+  const spread = spreadOfPos(p);
   try { return round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mark : mark + spread), 2); } catch (e) { return null; }
 };
 function accountNow(acct, marks) {
@@ -141,16 +132,22 @@ function accountNow(acct, marks) {
 // entry (a buy one spread higher), the price is the entry, so a signal that has moved on since is
 // judged as it stood when it activated (as the desk's paper account fills it).
 function sizeFor(acct, marks, item, now) {
-  const raw = item.tp_raw, s = item.signal || {}, sym = item.broker_symbol;
+  const raw = item.tp_raw, s = item.signal || {};
+  return sizeCore(acct, marks, { sym: item.broker_symbol, label: s.symbol, direction: s.direction, en: Number(raw.en), sl: Number(raw.s2),
+    tp: s.tp != null ? Number(s.tp) : null }, now);
+}
+// sym: the paper account's symbol; en: the price it opens at (a buy fills one spread higher); spread: when
+// not the instrument's own (the chart reader's own trades pay the spread they were tested with).
+function sizeCore(acct, marks, { sym, label, direction, en, sl, tp, spread: spreadIn }, now) {
   const inst = sym && INSTRUMENTS[sym];
   if (!inst) return { ok: false, why: 'the desk has no price details for this market' };
-  const en = Number(raw.en), spread = inst.spread || 0, buy = s.direction === 'BUY';
+  const spread = spreadIn != null ? spreadIn : inst.spread || 0, buy = direction === 'BUY';
   const fill = buy && spread > 0 ? Number((en + spread).toFixed(inst.digits ?? 5)) : en;
   let sp, margin;
   try { sp = spec(sym, en); margin = marginPerLot(sym, buy ? en + spread : en); } catch (e) { return { ok: false, why: 'the desk has no price details for this market' }; }
   const a = accountNow(acct, marks);
   const ctx = {
-    signal: { symbol: s.symbol, direction: s.direction, entry: en, sl: Number(raw.s2), tp: s.tp != null ? Number(s.tp) : null,
+    signal: { symbol: label || sym, direction, entry: en, sl, tp,
       issuedAt: now, expiresAt: null, parseConfident: true },
     spec: sp, mappingConfident: true, quote: { bid: en, ask: en + spread, mid: en + spread / 2, time: now },
     equity: a.equity, freeMargin: a.freeMargin, marginPerLot: margin, openRisk: a.openRisk, dailyLoss: 0,
@@ -233,8 +230,12 @@ async function run(opts = {}) {
       meta = { ...meta, bots_started: { ...(meta.bots_started || {}), ...Object.fromEntries(late.map((b) => [b, isoOf(nowMs)])) } };
       await db().set(X.meta, meta);
     }
+    // the chart reader switched to its own trades (7 Dec): its counts start again from that run
+    let taReset = false;
+    if (!meta.ta_own) { meta = { ...meta, ta_own: { from: isoOf(nowMs) } }; await db().set(X.meta, meta); taReset = true; }
     const accts = await loadAccounts();
     const stats = (await db().get(X.stats)) || {};
+    if (taReset) delete stats.ta;
     for (const b of BOTS) stats[b] = { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0, ...(b === 'usd' ? { other: 0 } : {}), ...(stats[b] || {}) };
     // The dollar reading (Yahoo, refreshed at most every 30 minutes; the page shows it too)
     let usdSnap = null;
@@ -242,10 +243,21 @@ async function run(opts = {}) {
 
     // 1. Tradepedia's record for every open trade (one read per signal, shared by both bots)
     const open = BOTS.flatMap((b) => accts[b].positions.map((p) => ({ b, p })));
-    const det = await details(open.map((x) => x.p.uid), { fetchDetail });
+    const tpOpen = open.filter((x) => !x.p.own), ownOpen = open.filter((x) => x.p.own);
+    const det = await details(tpOpen.map((x) => x.p.uid), { fetchDetail });
     const marks = {};
     const events = [];
-    for (const { b, p } of open) {
+    // the chart reader's own trades: Yahoo prices (also what it reads for new trades, step 4)
+    let ownPx = null;
+    try { ownPx = await own.load({ fetchChart: opts.fetchChart, nowMs, fine: [...new Set(ownOpen.map((x) => x.p.own.mk))] }); } catch (e) { ownPx = null; }
+    for (const { b, p } of ownOpen) {
+      const px = ownPx && ownPx[p.own.mk];
+      if (!px) continue;
+      if (px.price != null) marks[p.id] = px.price;
+      const ex = own.exitOf(p, px, nowMs);
+      if (ex) events.push({ t: ex.at, kind: 0, b, p, ex });
+    }
+    for (const { b, p } of tpOpen) {
       const d = det.get(p.uid);
       if (!d) continue;
       const last = (d.candles || [])[d.candles.length - 1];
@@ -263,8 +275,6 @@ async function run(opts = {}) {
         await registry.ready(cards.map((it) => it.broker_symbol).filter(Boolean));
       } catch (e) { /* the class figure */ }
     }
-    // the signals' own charts, for the chart reader (one read per signal, shared cache with the desk)
-    const cardDet = cards.length ? await details(cards.map((it) => it.tp_raw.uid), { fetchDetail, budgetMs: 60000 }) : new Map();
     for (const it of cards) events.push({ t: it._act, kind: 1, it });
     events.sort((a, b) => a.t - b.t || a.kind - b.kind);
 
@@ -291,20 +301,17 @@ async function run(opts = {}) {
       // what the dollar said, on every bot's record of a signal on its five markets (for later study)
       const usdTag = dj.info ? { usd: { ...dj.info, agrees: dj.info.side ? dj.info.side === it.signal.direction : null } } : {};
       for (const b of BOTS) {
+        if (b === 'ta') continue;                          // the chart reader finds its own trades (step 4)
         const acct = accts[b];
         if (b === 'usd' && !dj.mk) { stats[b].other = (stats[b].other || 0) + 1; continue; }
-        const cj = b === 'ta' ? chartJudge(it, cardDet.get(raw.uid), sp) : null;
-        const j = b === 'usd' || b === 'ta' ? { edge: null } : edgeOf(b, it, sp);
+        const j = b === 'usd' ? { edge: null } : edgeOf(b, it, sp);
         const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
         const entry = { id: it.id, at: isoOf(it._act), sym: it.broker_symbol || raw.symbol, side: it.signal.direction, tf: raw.timeframe,
-          edge: j.edge, risk_usd: riskUsd, ...(j.p != null ? { p: j.p } : {}), ...usdTag, ...(cj && cj.info ? { ta: cj.info } : {}) };
+          edge: j.edge, risk_usd: riskUsd, ...(j.p != null ? { p: j.p } : {}), ...usdTag };
         stats[b].seen++;
         if (b === 'usd') {
           if (dj.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: dj.none }); continue; }
           if (!dj.take) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: dj.pass }); continue; }
-        } else if (b === 'ta') {
-          if (cj.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: cj.none }); continue; }
-          if (!cj.take) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: cj.why }); continue; }
         } else {
           if (j.edge == null) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: j.why }); continue; }
           if (j.edge < MIN_EDGE) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed' }); continue; }
@@ -314,16 +321,57 @@ async function run(opts = {}) {
         const p = { id: it.id, symbol: it.broker_symbol, direction: it.signal.direction, volume: size.volume,
           entry: round(size.fill, (INSTRUMENTS[it.broker_symbol] || {}).digits ?? 5), sl: Number(raw.s2), tp: it.signal.tp != null ? Number(it.signal.tp) : null,
           target: it.signal.target || 't1', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(it._act), uid: raw.uid,
-          tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}), ...(b === 'usd' && dj.info ? { usd: dj.info } : {}),
-          ...(cj && cj.info ? { ta: cj.info, why: cj.why } : {}) };
+          tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}), ...(b === 'usd' && dj.info ? { usd: dj.info } : {}) };
         acct.positions.push(p);
         stats[b].taken++;
         writes.opens.push({ b, p });
-        writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount, ...(cj ? { why: cj.why } : {}) });
+        writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount });
       }
     }
 
-    // 4. save (each close is decided once: HDEL says whether this run removed it)
+    // 4. the chart reader's own trades: the newest closed 1-hour and 4-hour candle of each market, judged
+    // once, right after it closes (one that closed over 30 minutes ago, e.g. after missed runs, is too
+    // late to enter and is only marked as seen). It enters at the latest price.
+    const ownSeen = (await db().hgetall(X.ownSeen)) || {};
+    const ownSeenW = {};
+    let ownChecked = 0;
+    for (const mk of Object.keys(own.MARKETS)) {
+      const px = ownPx && ownPx[mk], m = own.MARKETS[mk];
+      if (!px) continue;
+      for (const [tfName, tf] of Object.entries(own.TFS)) {
+        const cand = own.latestCandle(px.hourly, tf, nowMs);
+        if (!cand) continue;
+        const sk = `${mk}:${tfName}`;
+        if (Number(ownSeen[sk] || 0) >= cand.t) continue;
+        ownSeenW[sk] = cand.t;
+        if (nowMs - cand.t > own.FRESH_MS) continue;
+        ownChecked++;
+        const acct = accts.ta, id = `own-${mk}-${tfName}-${cand.t}`;
+        const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
+        const jd = cand.none ? { none: cand.none } : own.judge(cand.window);
+        const entry = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName, edge: null, risk_usd: riskUsd, ...(jd.info ? { ta: jd.info } : {}) };
+        stats.ta.seen++;
+        if (jd.none) { stats.ta.no_score++; writes.logs.ta.push({ ...entry, act: 'no-score', why: jd.none }); continue; }
+        let why = jd.take ? null : jd.why;
+        if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+        if (!why) why = own.recheck(jd, px.price);
+        if (why) { stats.ta.passed++; writes.logs.ta.push({ ...entry, act: 'passed', why }); continue; }
+        try { await registry.ensure(m.symbol, { ref: px.price }); } catch (e) { /* sizeCore says so */ }
+        const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread: m.spread }, now);
+        if (!size.ok) { stats.ta.blocked++; writes.logs.ta.push({ ...entry, act: 'blocked', why: size.why }); continue; }
+        const dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5;
+        const p = { id, symbol: m.symbol, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
+          sl: round(jd.stop, dg), tp: round(jd.target, dg), target: 'elliott', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
+          tf: tfName, spread: m.spread, edge: null, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(cand.t), wave: jd.wave }, ta: jd.info, why: jd.why };
+        acct.positions.push(p);
+        marks[p.id] = px.price;
+        stats.ta.taken++;
+        writes.opens.push({ b: 'ta', p });
+        writes.logs.ta.push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: jd.why, stop: p.sl, target: p.tp });
+      }
+    }
+
+    // 5. save (each close is decided once: HDEL says whether this run removed it)
     let closed = 0;
     for (const c of writes.closes) {
       if (!(await db().hdel(X.pos(c.b), c.id))) continue;
@@ -340,8 +388,10 @@ async function run(opts = {}) {
     const judged = [...cards.map((c) => c.id), ...skip];
     if (judged.length) await db().zadd(X.done, ...judged.map((id) => ({ score: nowMs, member: id })));
     await db().zremrangebyscore(X.done, 0, nowMs - 3 * 86400000);
-    if (cards.length) await db().set(X.stats, stats);
-    const summary = { at: isoOf(nowMs), signals: cards.length, opened: writes.opens.length, closed, open_checked: det.size, open_total: open.length };
+    if (Object.keys(ownSeenW).length) await db().hset(X.ownSeen, ownSeenW);
+    if (cards.length || ownChecked || taReset) await db().set(X.stats, stats);
+    const summary = { at: isoOf(nowMs), signals: cards.length, opened: writes.opens.length, closed, open_checked: det.size + ownOpen.length, open_total: open.length,
+      own_checked: ownChecked, own_prices: ownPx ? Object.keys(ownPx).filter((k) => ownPx[k]).length : 0 };
     await db().set(X.snap, { ...summary, marks });
     return summary;
   } finally {
@@ -377,7 +427,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     lp: brief ? { ready: !!brief.ready, why: brief.why || null, built_at: brief.built_at, picked: brief.picked, all: brief.all } : null,
   };
   const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
-  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE, starts: START, chart_rules: chartread.TRAINING };
+  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE, starts: START, own_rule: own.BACKTEST };
 }
 
-module.exports = { BOTS, START, START_BALANCE, MIN_EDGE, X, edgeOf, dollarJudge, chartJudge, sizeFor, exitOf, run, state };
+module.exports = { BOTS, START, START_BALANCE, MIN_EDGE, X, edgeOf, dollarJudge, sizeFor, sizeCore, exitOf, run, state };
