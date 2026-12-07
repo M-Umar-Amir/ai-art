@@ -200,9 +200,10 @@ td.r,th.r{text-align:right}
 .why-btn:hover{background:color-mix(in srgb,var(--c-ta) 22%,transparent)}
 .why-btn::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--x-wave)}
 .bot-why{justify-self:start}
-dialog.why{width:min(920px,calc(100vw - 32px));max-height:calc(100dvh - 32px);border:0;border-radius:24px;padding:0;background:var(--surface);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.35);overflow:auto;overscroll-behavior:contain}
-dialog.why::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-@media (max-width:640px){dialog.why{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}}
+dialog.why-dlg{width:min(920px,calc(100vw - 32px));max-height:calc(100dvh - 32px);border:0;border-radius:24px;padding:0;background:var(--surface);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.35);overflow:auto;overscroll-behavior:contain}
+dialog:not([open]){display:none!important}
+dialog.why-dlg::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+@media (max-width:640px){dialog.why-dlg{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}}
 .why-in{padding:24px;display:grid;gap:24px}
 @media (max-width:640px){.why-in{padding:16px;gap:16px}}
 .why-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;position:sticky;top:-24px;background:var(--surface);margin:-24px -24px 0;padding:24px 24px 8px;z-index:2}
@@ -381,7 +382,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     </section>
   </main>
 </div>
-<dialog class="why" id="why" aria-labelledby="whyTitle">
+<dialog class="why-dlg" id="why" aria-labelledby="whyTitle">
   <div class="why-in">
     <div class="why-head">
       <div>
