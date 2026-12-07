@@ -222,3 +222,40 @@ test('no clear link or no dollar move: the dollar bot waits', () => {
   assert.equal(experiment.dollarJudge(it, null).none, 'the dollar prices could not be read');
   assert.equal(experiment.dollarJudge({ ...card('E2'), _act: U(10) }, snap).mk, null);
 });
+
+// ---- the chart reader (7 Dec): $5,000, judges each signal on its own chart ----
+test('the chart reader takes a buy on a wave 2 pullback, passes on a sell against the trend, on its own $5,000', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
+  // ETH: a quiet range, a first move up, then a half pullback; the signal activates at 10:00 UTC
+  const candles = [];
+  let p = 2900, t = U(10) - 70 * 900000;
+  const segs = [...Array.from({ length: 25 }, (_, k) => [2, k % 2 ? -4 : 4]), [12, 80], [8, -40]];
+  for (const [bars, move] of segs) for (let k = 0; k < bars; k++) {
+    const o = p, cl = p + move / bars, w = Math.abs(move / bars) * 0.3 + 0.2;
+    candles.push([t, o, Math.max(o, cl) + w, Math.min(o, cl) - w, cl]); p = cl; t += 900000;
+  }
+  const en = Math.round(p), mk = (id, dir) => {
+    const c = card(id); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; c.signal.direction = dir;
+    c.tp_raw.en = en; c.tp_raw.s2 = dir === 'BUY' ? en - 100 : en + 100; c.tp_raw.t1 = dir === 'BUY' ? en + 300 : en - 300;
+    Object.assign(c.signal, { entry: en, sl: c.tp_raw.s2, tp: c.tp_raw.t1 });
+    record.set(`U${id}`, { uid: `U${id}`, at: U(10, 5), tfSec: 900, candles, raw: { ...c.tp_raw } });
+    return c;
+  };
+  addCard(mk('TA1', 'BUY'));
+  addCard({ ...mk('TA2', 'SELL'), created_at: new Date(U(10, 2)).toISOString() });
+  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  assert.equal(r.signals, 2);
+  const s = await experiment.state();
+  const ta = s.bots.ta;
+  assert.equal(s.starts.ta, 5000);
+  assert.equal(ta.open.length, 1);
+  assert.equal(ta.open[0].direction, 'BUY');
+  assert.match(ta.open[0].ta.wave, /wave 2/);
+  assert.ok(ta.open[0].risk_amount >= 40 && ta.open[0].risk_amount <= 60, `1% of $5,000, got ${ta.open[0].risk_amount}`);
+  const sell = ta.log.find((x) => x.id === 'tp-TA2');
+  assert.equal(sell.act, 'passed');
+  assert.match(sell.why, /trend is against it/);
+  assert.equal(ta.balance, 5000);
+  assert.ok(s.meta.bots_started.ta);
+});

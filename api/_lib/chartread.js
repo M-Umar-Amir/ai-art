@@ -1,0 +1,172 @@
+// The chart reader (epical.art/trade/experiment, 4th bot, added 7 Dec 2026): it gets every Tradepedia
+// signal but does not follow it blindly. It reads the signal's own chart (Tradepedia's XM candles on the
+// signal's timeframe, only the candles that had CLOSED when the signal activated) the way a trader would:
+//   1. Trend: the 20- and 50-candle averages (EMA) and where the price sits against them, the slope of
+//      the 50, and the swing structure (higher highs and lows, or lower ones).
+//   2. Candles: the last closed candles: engulfing, hammer / shooting star, a strong close, or a doji.
+//   3. Elliott wave principle, as fixed rules on the chart's swings (zigzag of 1.5 x ATR):
+//      - after one move in the signal's direction, a pullback of 38-79% that stays above the start of
+//        that move is a likely wave 2, so the signal would catch wave 3 (the strongest): good;
+//      - after two moves (higher high, higher low), a 24-62% pullback that stays clear of the first
+//        move's top is a likely wave 4, so the signal would catch wave 5: good, but the last leg;
+//      - three or more moves already made (a five-wave move looks complete): an A-B-C correction is
+//        more likely next, so the signal comes late: bad;
+//      - a pullback deeper than 79%, or below the start of the move: the move has failed: bad.
+//   4. Cost: XM's spread against the stop. Over 35% of the stop and the trade starts a third of the way
+//      to its stop-loss (the model lab's one steady finding: this is what loses money).
+// It takes the signal only when the trend agrees (score 1 or 2), the three readings add up to 2 or more,
+// and the cost is acceptable. Stop and target stay Tradepedia's.
+const round = (v, d = 3) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
+// Tradepedia sends about 49 candles before a crypto signal (110+ for gold, indices, FX): 45 is the floor.
+const MIN_CANDLES = 45;
+const MAX_SPREAD_VS_STOP = 0.35;
+
+function ema(xs, n) {
+  const k = 2 / (n + 1), out = [];
+  let e = null;
+  for (const x of xs) { e = e == null ? x : x * k + e * (1 - k); out.push(e); }
+  return out;
+}
+
+function atr(c, n = 14) {
+  const tr = c.map((b, i) => (i ? Math.max(b[2] - b[3], Math.abs(b[2] - c[i - 1][4]), Math.abs(b[3] - c[i - 1][4])) : b[2] - b[3]));
+  const last = tr.slice(-n);
+  return last.reduce((a, v) => a + v, 0) / (last.length || 1);
+}
+
+// Swing points: a high is confirmed once the price has fallen `size` from it, a low once it has risen
+// `size`. Returns alternating pivots [{ i, p, type: 'H' | 'L' }], oldest first; the last leg (from the
+// last pivot to now) is still open.
+function zigzag(c, size) {
+  const piv = [];
+  let dir = 0, ext = { i: 0, p: c[0][4] }, hi = { i: 0, p: c[0][2] }, lo = { i: 0, p: c[0][3] };
+  for (let i = 1; i < c.length; i++) {
+    const [, , h, l] = c[i];
+    if (dir === 0) {
+      if (h > hi.p) hi = { i, p: h };
+      if (l < lo.p) lo = { i, p: l };
+      if (hi.p - lo.p >= size) {
+        if (hi.i > lo.i) { piv.push({ ...lo, type: 'L' }); dir = 1; ext = hi; } else { piv.push({ ...hi, type: 'H' }); dir = -1; ext = lo; }
+      }
+      continue;
+    }
+    if (dir === 1) {
+      if (h > ext.p) ext = { i, p: h };
+      else if (ext.p - l >= size) { piv.push({ ...ext, type: 'H' }); dir = -1; ext = { i, p: l }; }
+    } else {
+      if (l < ext.p) ext = { i, p: l };
+      else if (h - ext.p >= size) { piv.push({ ...ext, type: 'L' }); dir = 1; ext = { i, p: h }; }
+    }
+  }
+  return { pivots: piv, open: { ...ext, type: dir === 1 ? 'H' : dir === -1 ? 'L' : null } };
+}
+
+// +2 strong up ... -2 strong down
+function trendOf(c, piv) {
+  const closes = c.map((b) => b[4]);
+  const e20 = ema(closes, 20), e50 = ema(closes, 50);
+  const n = closes.length - 1, px = closes[n];
+  const slope = e50[n] - e50[Math.max(0, n - 10)];
+  let s = 0;
+  if (px > e20[n] && e20[n] > e50[n] && slope > 0) s = 2;
+  else if (px < e20[n] && e20[n] < e50[n] && slope < 0) s = -2;
+  else if (px > e50[n] && e20[n] > e50[n]) s = 1;
+  else if (px < e50[n] && e20[n] < e50[n]) s = -1;
+  const H = piv.filter((p) => p.type === 'H').slice(-2), L = piv.filter((p) => p.type === 'L').slice(-2);
+  let st = 0;
+  if (H.length === 2 && L.length === 2) {
+    if (H[1].p > H[0].p && L[1].p > L[0].p) st = 1;
+    else if (H[1].p < H[0].p && L[1].p < L[0].p) st = -1;
+  }
+  if (s === 0 && st) s = st;
+  else if (st && Math.sign(st) !== Math.sign(s)) s -= Math.sign(s);
+  const word = s >= 2 ? 'strong uptrend' : s === 1 ? 'mild uptrend' : s <= -2 ? 'strong downtrend' : s === -1 ? 'mild downtrend' : 'no clear trend';
+  const why = s ? `price ${px > e50[n] ? 'above' : 'below'} its 50-candle average, which is ${slope > 0 ? 'rising' : slope < 0 ? 'falling' : 'flat'}${st ? `; ${st > 0 ? 'higher highs and lows' : 'lower highs and lows'}` : ''}` : 'price between its averages, swings mixed';
+  return { s, word, why };
+}
+
+// +1 bullish, -1 bearish, 0 nothing to read
+function candleOf(c) {
+  const b1 = c[c.length - 1], b0 = c[c.length - 2];
+  const [, o, h, l, cl] = b1, r = h - l || 1e-12, body = Math.abs(cl - o);
+  const up = Math.min(o, cl), dn = Math.max(o, cl);
+  const lowerWick = up - l, upperWick = h - dn;
+  const prevBull = b0[4] > b0[1], prevBear = b0[4] < b0[1];
+  if (prevBear && cl > o && cl >= b0[1] && o <= b0[4]) return { s: 1, word: 'bullish engulfing candle' };
+  if (prevBull && cl < o && cl <= b0[1] && o >= b0[4]) return { s: -1, word: 'bearish engulfing candle' };
+  if (body <= 0.1 * r) return { s: 0, word: 'doji (indecision)' };
+  if (lowerWick >= 2 * body && upperWick <= body && cl >= l + 0.66 * r) return { s: 1, word: 'hammer (buyers pushed back)' };
+  if (upperWick >= 2 * body && lowerWick <= body && cl <= l + 0.34 * r) return { s: -1, word: 'shooting star (sellers pushed back)' };
+  if (body >= 0.6 * r && cl > o && cl >= h - 0.2 * r) return { s: 1, word: 'strong bullish close' };
+  if (body >= 0.6 * r && cl < o && cl <= l + 0.2 * r) return { s: -1, word: 'strong bearish close' };
+  return { s: 0, word: 'ordinary candle' };
+}
+
+// Elliott wave position for a trade in direction `sign` (+1 buy, -1 sell): +1 good, -1 bad, 0 unclear.
+// Prices are flipped for a sell, so "up" always means the trade's way, "tops" the turns its way.
+// legsTo(k): the moves the trade's way in the rising run that ends at top k (each one a higher top
+// from a higher bottom than the one before).
+function waveOf(c, zz, sign) {
+  const px = c[c.length - 1][4] * sign;
+  const P = zz.pivots.map((p) => ({ v: p.p * sign, top: (p.type === 'H') === (sign > 0) }));
+  if (P.length < 2) return { s: 0, word: 'not enough swings to count waves', fib: null };
+  const legsTo = (k) => {
+    let n = 0;
+    while (k >= 1 && P[k].top && !P[k - 1].top && P[k].v > P[k - 1].v) {
+      n++;
+      if (k >= 3 && P[k - 2].top && P[k - 2].v < P[k].v && P[k - 3].v < P[k - 1].v) k -= 2; else break;
+    }
+    return n;
+  };
+  const n = P.length - 1, last = P[n];
+  if (last.top) {
+    // a pullback from the latest top is under way
+    const start = P[n - 1];
+    if (!(last.v > start.v)) return { s: 0, word: 'no clear swing', fib: null };
+    const depth = (last.v - px) / (last.v - start.v), fib = round(depth, 3), pct = Math.round(depth * 100);
+    const legs = legsTo(n);
+    if (depth > 0.786 || px <= start.v) return { s: -1, word: `a ${pct}% pullback erased the last move: the move has failed`, fib };
+    if (legs >= 3) return { s: -1, word: 'three moves already made its way: a five-wave move looks complete, a correction is more likely', fib };
+    if (legs === 2) {
+      const wave1Top = P[n - 2].v;
+      if (depth >= 0.236 && depth <= 0.618 && px > wave1Top) return { s: 1, word: `likely wave 4 (a ${pct}% pullback): the signal would catch wave 5, the last leg`, fib };
+      if (px <= wave1Top) return { s: -1, word: 'the pullback overlaps the first wave: not a clean wave 4', fib };
+      return { s: 0, word: `a ${pct}% pullback after two moves: not a clear wave 4`, fib };
+    }
+    if (depth >= 0.382) return { s: 1, word: `likely wave 2 (a ${pct}% pullback): the signal would catch wave 3`, fib };
+    return { s: 0, word: `a shallow ${pct}% pullback: not a clear wave 2 yet`, fib };
+  }
+  // the price is moving the trade's way from the latest bottom
+  const before = n >= 1 ? legsTo(n - 1) : 0;
+  const rising = n >= 2 && last.v > P[n - 2].v;
+  if (rising && before >= 2) return { s: -1, word: 'it would chase a late wave: a five-wave move is nearly complete', fib: null };
+  if (rising && before === 1) return { s: 0, word: 'wave 3 may already be under way: entering mid-wave', fib: null };
+  return { s: 0, word: 'the price is turning its way, no wave count yet', fib: null };
+}
+
+// candles: [[tMs, o, h, l, c], ...]; act: activation time (ms); tfSec: candle length; side: 'BUY' | 'SELL';
+// en / sl: Tradepedia's entry and stop; spread: XM's spread in price.
+function assess({ candles, tfSec, act, side, en, sl, spread = 0 }) {
+  const c = (candles || []).filter((b) => b && b[0] + (tfSec || 0) * 1000 <= act && b[2] >= b[3]);
+  if (c.length < MIN_CANDLES) return { none: `only ${c.length} closed candles before the signal (needs ${MIN_CANDLES})` };
+  const sign = side === 'BUY' ? 1 : -1;
+  const zz = zigzag(c, 1.5 * atr(c));
+  const tr = trendOf(c, zz.pivots), cd = candleOf(c), wv = waveOf(c, zz, sign);
+  const t = tr.s * sign, k = cd.s * sign, w = wv.s;
+  const risk = Math.abs(Number(en) - Number(sl));
+  const cost = risk > 0 ? spread / risk : null;
+  const costOk = cost != null && cost <= MAX_SPREAD_VS_STOP;
+  const total = t + k + w;
+  const take = t >= 1 && total >= 2 && costOk;
+  const reasons = [];
+  if (t < 1) reasons.push(t < 0 ? `the trend is against it (${tr.word})` : 'no clear trend its way');
+  if (t >= 1 && total < 2) reasons.push('candles and waves do not back it up');
+  if (!costOk) reasons.push(cost == null ? 'no stop distance' : `XM's spread is ${Math.round(cost * 100)}% of the stop`);
+  return {
+    take, score: total,
+    info: { trend: tr.word, t, candle: cd.word, k, wave: wv.word, w, fib: wv.fib, cost: round(cost, 3), swings: zz.pivots.length },
+    why: take ? `${tr.word}, ${cd.word}, ${wv.word}` : reasons.join('; '),
+  };
+}
+
+module.exports = { MIN_CANDLES, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess };

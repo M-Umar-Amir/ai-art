@@ -4,6 +4,8 @@
 //   - "model" follows the model (api/_lib/learn.js, the chance stored on the card)
 //   - "usd"   follows the US dollar (api/_lib/dollar.js, added 7 Dec): only gold, silver, Bitcoin and
 //             Nasdaq 100 signals, and only when the dollar's move points the same way as the signal
+//   - "ta"    the chart reader (api/_lib/chartread.js, added 7 Dec, $5,000): every signal, judged on its
+//             own chart as it stood at activation: trend, candles, Elliott wave position, XM's spread
 // lp and model take a signal when they expect a profit after XM's spread of at least MIN_EDGE of the risk.
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
@@ -23,9 +25,13 @@ const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const learn = require('./learn');
 const dollar = require('./dollar');
+const chartread = require('./chartread');
 
-const BOTS = ['lp', 'model', 'usd'];
+const BOTS = ['lp', 'model', 'usd', 'ta'];
 const START_BALANCE = 1000;
+const START = { lp: 1000, model: 1000, usd: 1000, ta: 5000 };   // the chart reader has $5,000 (user, 7 Dec)
+const startOf = (b) => START[b] || START_BALANCE;
+const LATE_BOTS = ['usd', 'ta'];                                  // added after the start: own start time
 const MIN_EDGE = 0.15;             // expected profit after the spread, as a share of the risk (0.15 = $1.50 on $10)
 const RISK_PCT = 1;                // the stop-loss loses 1% of the balance (lot steps: 0.8-1.2%)
 const MAX_OPEN_RISK = 20;          // at most 20% of the balance at risk at once
@@ -85,9 +91,20 @@ function dollarJudge(item, snap) {
   return { mk, info, take: true };
 }
 
+// The chart reader: the signal's own chart, candles closed before activation only (chartread.assess).
+// det = Tradepedia's detail of the signal (candles on its timeframe); sp = XM's spread in price.
+function chartJudge(item, det, sp) {
+  if (!det || !Array.isArray(det.candles) || !det.candles.length) return { none: "couldn't read the signal's chart" };
+  const raw = item.tp_raw;
+  const a = chartread.assess({ candles: det.candles, tfSec: det.tfSec, act: item._act, side: item.signal.direction,
+    en: Number(raw.en), sl: Number(raw.s2), spread: sp });
+  if (a.none) return { none: a.none };
+  return { take: a.take, info: { ...a.info, score: a.score }, why: a.why };
+}
+
 // ---- accounts --------------------------------------------------------------------------------
 async function loadAccounts() {
-  await Promise.all(BOTS.map((b) => db().set(X.bal(b), START_BALANCE, { nx: true })));
+  await Promise.all(BOTS.map((b) => db().set(X.bal(b), startOf(b), { nx: true })));
   const vals = await Promise.all(BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b))]));
   const out = {};
   BOTS.forEach((b, i) => {
@@ -202,7 +219,7 @@ async function run(opts = {}) {
       await db().set(X.meta, meta);
     }
     // a bot added later (the dollar bot, 7 Dec) starts its own clock at its first run
-    const late = BOTS.filter((b) => b === 'usd' && !(meta.bots_started && meta.bots_started[b]));
+    const late = BOTS.filter((b) => LATE_BOTS.includes(b) && !(meta.bots_started && meta.bots_started[b]));
     if (late.length) {
       meta = { ...meta, bots_started: { ...(meta.bots_started || {}), ...Object.fromEntries(late.map((b) => [b, isoOf(nowMs)])) } };
       await db().set(X.meta, meta);
@@ -237,6 +254,8 @@ async function run(opts = {}) {
         await registry.ready(cards.map((it) => it.broker_symbol).filter(Boolean));
       } catch (e) { /* the class figure */ }
     }
+    // the signals' own charts, for the chart reader (one read per signal, shared cache with the desk)
+    const cardDet = cards.length ? await details(cards.map((it) => it.tp_raw.uid), { fetchDetail, budgetMs: 60000 }) : new Map();
     for (const it of cards) events.push({ t: it._act, kind: 1, it });
     events.sort((a, b) => a.t - b.t || a.kind - b.kind);
 
@@ -265,14 +284,18 @@ async function run(opts = {}) {
       for (const b of BOTS) {
         const acct = accts[b];
         if (b === 'usd' && !dj.mk) { stats[b].other = (stats[b].other || 0) + 1; continue; }
-        const j = b === 'usd' ? { edge: null } : edgeOf(b, it, sp);
+        const cj = b === 'ta' ? chartJudge(it, cardDet.get(raw.uid), sp) : null;
+        const j = b === 'usd' || b === 'ta' ? { edge: null } : edgeOf(b, it, sp);
         const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
         const entry = { id: it.id, at: isoOf(it._act), sym: it.broker_symbol || raw.symbol, side: it.signal.direction, tf: raw.timeframe,
-          edge: j.edge, risk_usd: riskUsd, ...(j.p != null ? { p: j.p } : {}), ...usdTag };
+          edge: j.edge, risk_usd: riskUsd, ...(j.p != null ? { p: j.p } : {}), ...usdTag, ...(cj && cj.info ? { ta: cj.info } : {}) };
         stats[b].seen++;
         if (b === 'usd') {
           if (dj.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: dj.none }); continue; }
           if (!dj.take) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: dj.pass }); continue; }
+        } else if (b === 'ta') {
+          if (cj.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: cj.none }); continue; }
+          if (!cj.take) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: cj.why }); continue; }
         } else {
           if (j.edge == null) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: j.why }); continue; }
           if (j.edge < MIN_EDGE) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed' }); continue; }
@@ -282,11 +305,12 @@ async function run(opts = {}) {
         const p = { id: it.id, symbol: it.broker_symbol, direction: it.signal.direction, volume: size.volume,
           entry: round(size.fill, (INSTRUMENTS[it.broker_symbol] || {}).digits ?? 5), sl: Number(raw.s2), tp: it.signal.tp != null ? Number(it.signal.tp) : null,
           target: it.signal.target || 't1', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(it._act), uid: raw.uid,
-          tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}), ...(b === 'usd' && dj.info ? { usd: dj.info } : {}) };
+          tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}), ...(b === 'usd' && dj.info ? { usd: dj.info } : {}),
+          ...(cj && cj.info ? { ta: cj.info, why: cj.why } : {}) };
         acct.positions.push(p);
         stats[b].taken++;
         writes.opens.push({ b, p });
-        writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount });
+        writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount, ...(cj ? { why: cj.why } : {}) });
       }
     }
 
@@ -326,7 +350,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
   const bots = {};
   BOTS.forEach((b, i) => {
     const [bal, h, closed, log] = rest.slice(4 * i, 4 * i + 4);
-    const balance = bal == null ? START_BALANCE : Number(bal);
+    const balance = bal == null ? startOf(b) : Number(bal);
     const positions = h ? Object.values(h).map(parse) : [];
     let floating = 0;
     const open = positions.map((p) => { const f = marks[p.id] != null ? round(floatOf(p, marks[p.id]), 2) : null; floating += f || 0; return { ...p, mark: marks[p.id] ?? null, pnl: f }; })
@@ -341,7 +365,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     lp: brief ? { ready: !!brief.ready, why: brief.why || null, built_at: brief.built_at, picked: brief.picked, all: brief.all } : null,
   };
   const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
-  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE };
+  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, learners, dollar: dollarOut, start_balance: START_BALANCE, starts: START };
 }
 
-module.exports = { BOTS, START_BALANCE, MIN_EDGE, X, edgeOf, dollarJudge, sizeFor, exitOf, run, state };
+module.exports = { BOTS, START, START_BALANCE, MIN_EDGE, X, edgeOf, dollarJudge, chartJudge, sizeFor, exitOf, run, state };

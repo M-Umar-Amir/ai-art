@@ -1,0 +1,74 @@
+// node --test api/_lib/chartread.test.js — the chart reader (4th experiment bot, 7 Dec 2026): trend,
+// candles, Elliott wave position and XM's spread, from the candles that closed before activation.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const cr = require('./chartread');
+
+// Candles from a price path: [bars, move] segments, 15-minute bars with a small wiggle.
+function build(segs, start = 100, t0 = Date.UTC(2026, 11, 7, 0)) {
+  const c = []; let p = start, i = 0;
+  for (const [bars, move] of segs) for (let k = 0; k < bars; k++) {
+    const o = p, cl = p + move / bars, w = Math.abs(move / bars) * 0.3 + 0.02;
+    c.push([t0 + i * 900000, o, Math.max(o, cl) + w, Math.min(o, cl) - w, cl]); p = cl; i++;
+  }
+  return c;
+}
+const flat = Array.from({ length: 25 }, (_, k) => [2, k % 2 ? -0.4 : 0.4]);
+const judge = (c, side, { stop = 2, spread = 0.05 } = {}) => {
+  const en = c.at(-1)[4];
+  return cr.assess({ candles: c, tfSec: 900, act: c.at(-1)[0] + 900000, side, en, sl: side === 'BUY' ? en - stop : en + stop, spread });
+};
+
+test('swings: a high counts once the price has fallen 1.5 ATR from it', () => {
+  const c = build([...flat, [12, 8], [8, -4]]);
+  const z = cr.zigzag(c, 1.5 * cr.atr(c));
+  assert.deepEqual(z.pivots.map((p) => p.type), ['L', 'H']);
+});
+
+test('a first move up and a half pullback: likely wave 2, the buy is taken', () => {
+  const a = judge(build([...flat, [12, 8], [8, -4]]), 'BUY');
+  assert.equal(a.take, true, a.why);
+  assert.equal(a.info.w, 1);
+  assert.match(a.info.wave, /wave 2/);
+  assert.ok(a.info.fib > 0.38 && a.info.fib < 0.62);
+});
+
+test('a bullish engulfing candle adds to it', () => {
+  const c = build([...flat, [12, 8], [8, -4]]);
+  const L = c.at(-1), o = L[4] - 0.05;
+  c.push([L[0] + 900000, o, o + 0.6, o - 0.1, o + 0.55]);
+  const a = judge(c, 'BUY');
+  assert.equal(a.info.candle, 'bullish engulfing candle');
+  assert.equal(a.info.k, 1);
+  assert.equal(a.score, 3);
+});
+
+test('three moves up already made: a five-wave move looks complete, the buy comes late', () => {
+  const a = judge(build([[40, 4], [10, 6], [6, -2], [10, 7], [6, -2.5], [10, 6], [6, -2]]), 'BUY');
+  assert.equal(a.take, false);
+  assert.equal(a.info.t, 2, 'strong uptrend');
+  assert.equal(a.info.w, -1);
+  assert.match(a.info.wave, /five-wave move looks complete/);
+});
+
+test('a downtrend: a sell in a wave 4 pullback is taken, a buy is against the trend', () => {
+  const c = build([[60, -8], [10, 2], [10, -4], [6, 1.5]]);
+  const sell = judge(c, 'SELL', { stop: 1 });
+  assert.equal(sell.take, true, sell.why);
+  assert.match(sell.info.wave, /wave 4/);
+  const buy = judge(c, 'BUY', { stop: 1 });
+  assert.equal(buy.take, false);
+  assert.match(buy.why, /trend is against it/);
+});
+
+test('XM\'s spread over 35% of the stop: not taken, whatever the chart says', () => {
+  const a = judge(build([...flat, [12, 8], [8, -4]]), 'BUY', { spread: 1.5 });
+  assert.equal(a.take, false);
+  assert.match(a.why, /spread is 75% of the stop/);
+});
+
+test('only candles that closed before activation are read', () => {
+  const c = build([...flat, [12, 8], [8, -4]]);
+  const a = cr.assess({ candles: c, tfSec: 900, act: c[30][0], side: 'BUY', en: 100, sl: 98, spread: 0.05 });
+  assert.match(a.none, /only 30 closed candles/);
+});

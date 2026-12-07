@@ -19,8 +19,8 @@
   --red:#D70015; --red-soft:#FDECEC; --amber:#B25000; --amber-soft:#FFF3E0;
   --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
   --bar:rgba(245,245,247,.78); --grid:rgba(0,0,0,.07); --base:rgba(0,0,0,.35);
-  /* the three bots (validated: CVD checks pass on both surfaces; light aqua needs its direct label) */
-  --c-lp:#e2621c; --c-model:#257de0; --c-usd:#00b894;
+  /* the four bots (validated in this order, adjacent pairs: CVD checks pass on both surfaces; light aqua needs its direct label) */
+  --c-lp:#e2621c; --c-model:#257de0; --c-usd:#00b894; --c-ta:#6a4ce2;
   /* the four markets on the dollar chart (validated in this order, adjacent pairs, both modes) */
   --c-gold:#f2a600; --c-silver:#ee7fac; --c-btc:#008a17; --c-nasdaq:#6a4ce2;
   --r:18px;
@@ -33,7 +33,7 @@
     --green:#30D158; --green-ui:#27A957; --green-soft:#12301C;
     --red:#FF6961; --red-soft:#3A1715; --amber:#FFB340; --amber-soft:#33250F;
     --shadow:none; --bar:rgba(11,11,12,.78); --grid:rgba(255,255,255,.08); --base:rgba(255,255,255,.4);
-    --c-lp:#e76624; --c-model:#338ced; --c-usd:#00a888;
+    --c-lp:#e76624; --c-model:#338ced; --c-usd:#00a888; --c-ta:#9887ef;
     --c-gold:#d28e05; --c-silver:#e24d8b; --c-btc:#0aac23; --c-nasdaq:#9887ef;
   }
 }
@@ -95,8 +95,10 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 
 /* bots */
 .bots{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:760px){.bots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bots>.bot:nth-child(3){grid-column:1 / -1}}
-@media (min-width:1140px){.bots{grid-template-columns:repeat(3,minmax(0,1fr))}.bots>.bot:nth-child(3){grid-column:auto}.bots .big{font-size:36px}}
+@media (min-width:760px){.bots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (min-width:1140px){.bots .big{font-size:36px}}
+.reads{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:14px;color:var(--text-2)}
+.reads b{color:var(--text);font-weight:600}
 .bot{display:grid;gap:16px;align-content:start;border-top:4px solid var(--c)}
 .bot-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .bot-name{display:flex;align-items:center;gap:8px}
@@ -236,12 +238,12 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   <main class="layout">
     <section class="card intro" aria-labelledby="introTitle">
       <div>
-        <h2 id="introTitle">Three test bots, $1,000 each</h2>
+        <h2 id="introTitle">Four test bots on paper money</h2>
         <p class="sub" id="started">Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
       </div>
-      <p>All three bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, one follows the <b>model</b>, and one follows the <b>US dollar</b>. The point is to see which one would actually make money.</p>
+      <p>All four bots see the same Tradepedia signals as the desk. Each one decides by itself whether to trade, on its own paper account. One follows the <b>learned points</b>, one follows the <b>model</b> and one follows the <b>US dollar</b>, with $1,000 each. The <b>chart reader</b> has $5,000: it does not follow a signal blindly but reads its chart first (trend, candles, Elliott waves). The point is to see which one would actually make money.</p>
       <ul class="rules">
-        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin and Nasdaq signals, when the dollar's move points the same way.</li>
+        <li><b>When it buys or sells</b>Learned points and model: only when they expect a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk). Dollar bot: only gold, silver, Bitcoin and Nasdaq signals, when the dollar's move points the same way. Chart reader: when the trend goes the signal's way, the candles and Elliott waves back it up, and XM's spread is under 35% of the stop.</li>
         <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
         <li><b>When it closes</b>On Tradepedia's own record: target 1, the stop, or Tradepedia closing early. The same as the desk's paper account.</li>
       </ul>
@@ -252,17 +254,18 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     <section class="card" aria-labelledby="chartTitle">
       <div class="chart-head">
         <div>
-          <h2 id="chartTitle">Balance since the start</h2>
-          <p class="sub">Each step is a closed trade. Open trades are not counted until they close.</p>
+          <h2 id="chartTitle">Change since the start</h2>
+          <p class="sub">In % of each bot's starting money, so the $5,000 chart reader and the $1,000 bots compare fairly. Each step is a closed trade; open trades count once they close.</p>
         </div>
         <div class="legend" id="legend">
           <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
           <span style="--c:var(--c-model)"><i></i>Model bot</span>
           <span style="--c:var(--c-usd)"><i></i>Dollar bot</span>
-          <span><i class="dash"></i>Start ($1,000)</span>
+          <span style="--c:var(--c-ta)"><i></i>Chart reader</span>
+          <span><i class="dash"></i>Start (0%)</span>
         </div>
       </div>
-      <div class="chart" id="chart" role="img" aria-label="Balance of the three bots over time"></div>
+      <div class="chart" id="chart" role="img" aria-label="Change of each bot's balance since its start, in %"></div>
     </section>
 
     <section class="card" aria-labelledby="usdTitle">
@@ -298,6 +301,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
           <button type="button" data-bot="lp" aria-pressed="true"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
           <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
           <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
+          <button type="button" data-bot="ta" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader</button>
         </div>
       </div>
       <div class="seg tabs" role="tablist" aria-label="List">
@@ -330,11 +334,13 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
 (() => {
   const API = '/api/trade-exp';
   const $ = (id) => document.getElementById(id);
-  const BOTS = ['lp', 'model', 'usd'];
-  const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot' };
-  const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar' };
-  const FOLLOWS = { lp: 'Follows the learned points', model: 'Follows the model', usd: 'Follows the US dollar' };
-  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)' };
+  const BOTS = ['lp', 'model', 'usd', 'ta'];
+  const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader' };
+  const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader' };
+  const FOLLOWS = { lp: 'Follows the learned points', model: 'Follows the model', usd: 'Follows the US dollar', ta: 'Reads each signal\'s chart: trend, candles, Elliott waves' };
+  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)' };
+  const LATE = ['usd', 'ta'];                    // added after the start: own start time
+  const startBal = (b) => (S.starts && S.starts[b]) || S.start_balance;
   const MK = ['gold', 'silver', 'btc', 'nasdaq'];
   const MKNAME = { gold: 'Gold', silver: 'Silver', btc: 'Bitcoin', nasdaq: 'Nasdaq 100' };
   const MKCOLOR = { gold: 'var(--c-gold)', silver: 'var(--c-silver)', btc: 'var(--c-btc)', nasdaq: 'var(--c-nasdaq)' };
@@ -389,7 +395,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
 
   // ---- bot cards ----
   function botCard(b) {
-    const d = S.bots[b], start = S.start_balance;
+    const d = S.bots[b], start = startBal(b);
     const closed = d.closed || [];
     const won = closed.filter((c) => c.pnl > 0).length;
     const net = d.balance - start;
@@ -403,18 +409,19 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       if (b === 'model' && L.test) check = `In its own test (${L.test.n} signals it had not seen) its picks made <b class="${tone(L.test.picked)}">${per10(L.test.picked)}</b> each against <b class="${tone(L.test.all)}">${per10(L.test.all)}</b> for all signals, per $10 at risk, after the spread. Its test uses a stricter bar (a 55% chance), which is why the bot here trades more often.`;
     }
     if (b === 'usd') check = dollarCheck();
+    if (b === 'ta') check = chartCheck(d);
     return `<article class="card bot" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
       <div class="bot-head">
         <div>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${NAMES[b]}</h2></div>
           <p class="sub">${FOLLOWS[b]}</p>
         </div>
-        ${L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : ''}
+        ${L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : b === 'ta' ? `<span class="pill">Started with ${usd(start).replace('.00', '')}</span>` : ''}
       </div>
       <div>
         <div class="label">Balance</div>
         <div class="big">${usd(d.balance)}</div>
-        <div class="big-sub"><span class="${tone(net)}">${usd(net, true)}</span> since ${b === 'usd' && S.meta && S.meta.bots_started && S.meta.bots_started.usd ? `it started ${when(S.meta.bots_started.usd)}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}</div>
+        <div class="big-sub"><span class="${tone(net)}">${usd(net, true)}</span> since ${LATE.includes(b) && S.meta && S.meta.bots_started && S.meta.bots_started[b] ? `it started ${when(S.meta.bots_started[b])}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}</div>
       </div>
       <dl class="stats">
         <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
@@ -422,7 +429,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
         <div><dt>Open now</dt><dd>${d.open.length}</dd></div>
         <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
       </dl>
-      <p class="funnel">${b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin or Nasdaq signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · no score <b>${st.no_score}</b>` : ''}</p>
+      <p class="funnel">${b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin or Nasdaq signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${b === 'ta' ? "couldn't read the chart" : 'no score'} <b>${st.no_score}</b>` : ''}</p>
       ${check ? `<p class="check">${check}</p>` : ''}
     </article>`;
   }
@@ -442,6 +449,20 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     const strongest = MK.filter((k) => D.markets[k] && D.markets[k].r30 != null).sort((a, b) => Math.abs(D.markets[b].r30) - Math.abs(D.markets[a].r30))[0];
     return `Right now no market has a clear enough link with the dollar${strongest ? ` (the strongest is ${MKNAME[strongest]} at ${rTxt(D.markets[strongest].r30)} over 30 days; it needs 0.3 either way)` : ''}${Math.abs(D.usd.ch24 || 0) < 0.1 ? ', and the dollar has hardly moved in 24 hours' : ''}. It passes on every signal until that changes.`;
   }
+
+  // ---- the chart reader: why it passed, from its own log ----
+  const signed = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
+  const cap = (w) => String(w || '').replace(/^./, (c) => c.toUpperCase());
+  function chartCheck(d) {
+    const passed = (d.log || []).filter((e) => e.act === 'passed');
+    if (!(d.log || []).length) return 'It reads the first signals at the next check: the chart as it stood when each signal activated.';
+    const n = (re) => passed.filter((e) => re.test(e.why || '')).length;
+    const parts = [[n(/trend is against/), 'the trend was against the signal'], [n(/no clear trend/), 'there was no clear trend'],
+      [n(/do not back it up/), 'the candles and waves did not back it up'], [n(/spread is/), "XM's spread was too wide for the stop"]].filter(([k]) => k);
+    return parts.length ? `Of the last ${passed.length} it passed on: ${parts.map(([k, w]) => `<b>${k}</b> because ${w}`).join(', ')}. A signal can have more than one reason.` : '';
+  }
+  const taWhy = (i) => (!i ? '' : [cap(i.trend), i.k ? i.candle : '', i.wave].filter(Boolean).join(' · '));
+  const taCell = (e) => (!e.ta ? '–' : `<b>${signed(e.ta.score)}</b><span class="why">trend ${signed(e.ta.t)} · candle ${signed(e.ta.k)} · wave ${signed(e.ta.w)}</span>`);
 
   // ---- the dollar panel: table + 60-day link chart ----
   function renderUsd() {
@@ -522,34 +543,36 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     box.setAttribute('aria-label', `Link of each market with the US dollar over the last 60 days. Now: ${lines.map(([k, l]) => `${MKNAME[k]} ${rTxt(l.at(-1)[1])}`).join(', ')}.`);
   }
 
-  // ---- chart: every bot's balance over time, one axis, step lines ----
+  // ---- chart: every bot's change since its start, in % of its starting money (the chart reader starts
+  // with $5,000, the others $1,000), one axis, step lines ----
   function series(b) {
-    const t0 = startOf(b), start = S.start_balance;
+    const t0 = startOf(b), start = startBal(b);
     const cl = [...(S.bots[b].closed || [])].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
-    const pts = [[t0, start]];
+    const pts = [[t0, 0, start]];
     let bal = start;
-    for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), Math.round(bal * 100) / 100]); }
+    for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), (bal / start - 1) * 100, Math.round(bal * 100) / 100]); }
     return pts;
   }
   function drawChart() {
     const box = $('chart');
     if (!S.meta) { box.innerHTML = '<div class="chart-empty">The experiment starts at the first check.</div>'; return; }
     const W = Math.max(280, box.clientWidth), H = box.clientHeight;
-    const pad = { l: 64, r: W < 560 ? 16 : 150, t: 12, b: 28 };
+    const pad = { l: 56, r: W < 560 ? 16 : 160, t: 12, b: 28 };
     const lines = Object.fromEntries(BOTS.map((b) => [b, series(b)]));
     const now = Date.now(), t0 = Date.parse(S.meta.started_at);
     const t1 = Math.max(now, t0 + 3600000);
-    const vals = [S.start_balance, ...BOTS.flatMap((b) => lines[b].map((p) => p[1]))];
+    const vals = [0, ...BOTS.flatMap((b) => lines[b].map((p) => p[1]))];
     let lo = Math.min(...vals), hi = Math.max(...vals);
-    const span = Math.max(20, hi - lo); lo -= span * 0.15; hi += span * 0.15;
+    const span = Math.max(2, hi - lo); lo -= span * 0.15; hi += span * 0.15;
     const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
     const y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
     // ~4 round gridlines
-    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((s) => (hi - lo) / s <= 5) || 1000;
+    const step = [0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100].find((s) => (hi - lo) / s <= 5) || 100;
     let grid = '';
-    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+      const lab = Math.abs(v) < 1e-9 ? '0%' : pctS(v, step < 1 ? 1 : 0);
       grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
-        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
+        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${lab}</text>`;
     }
     const ticks = [t0, t0 + (t1 - t0) / 2, t1].map((t, i) => (i === 1 && W < 560 ? '' : `<text x="${x(t)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : when(new Date(t).toISOString())}</text>`)).join('');
     const path = (pts) => { let d = `M${x(pts[0][0])},${y(pts[0][1])}`; for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0])}V${y(pts[i][1])}`; return d + `H${x(now)}`; };
@@ -558,17 +581,17 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     for (let i = 1; i < order.length; i++) if (order[i].y - order[i - 1].y < 18) order[i].y = order[i - 1].y + 18;
     const endY = Object.fromEntries(order.map((o) => [o.b, o.y]));
     const label = (b) => (W < 560 ? '' : `<circle cx="${x(now)}" cy="${y(lines[b].at(-1)[1])}" r="4" fill="${COLOR[b]}" stroke="var(--surface)" stroke-width="2"/>
-      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${SHORT[b]}</tspan> ${usd(lines[b].at(-1)[1]).replace(/\.\d\d$/, '')}</text>`);
+      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
     const any = BOTS.some((b) => lines[b].length > 1);
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
       ${grid}
-      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(S.start_balance)}" y2="${y(S.start_balance)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
       ${[...BOTS].reverse().map((b) => `<path d="${path(lines[b])}" fill="none" stroke="${COLOR[b]}" stroke-width="2" stroke-linejoin="round"/>`).join('')}
       ${BOTS.map(label).join('')}${ticks}
       <line id="xh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
       <rect id="hit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/>
     </svg>${any ? '' : '<div class="chart-empty">No closed trades yet. The lines move when the first trades close.</div>'}<div class="tip" id="tip" hidden></div>`;
-    const at = (pts, t) => { let v = pts[0][1]; for (const p of pts) { if (p[0] <= t) v = p[1]; else break; } return v; };
+    const at = (pts, t) => { let v = pts[0]; for (const p of pts) { if (p[0] <= t) v = p; else break; } return v; };
     const hit = box.querySelector('#hit'), xh = box.querySelector('#xh'), tip = box.querySelector('#tip');
     const move = (ev) => {
       const r = box.getBoundingClientRect();
@@ -576,15 +599,15 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       const t = t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
       if (t > now) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; return; }
       xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b>` + BOTS.map((b) => `<br><span style="--c:${COLOR[b]}"><i></i></span>${SHORT[b]} ${t < startOf(b) ? 'not started' : usd(at(lines[b], t))}`).join('');
+      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b>` + BOTS.map((b) => `<br><span style="--c:${COLOR[b]}"><i></i></span>${SHORT[b]} ${t < startOf(b) ? 'not started' : (({ 1: pc, 2: bal }) => `${pctS(pc, 1)} (${usd(bal)})`)(at(lines[b], t))}`).join('');
       tip.hidden = false;
-      tip.style.left = `${Math.min(Math.max(px * r.width / W, 90), r.width - 90)}px`;
+      tip.style.left = `${Math.min(Math.max(px * r.width / W, 120), r.width - 120)}px`;
       tip.style.top = '8px'; tip.style.transform = 'translate(-50%,0)';
     };
     hit.addEventListener('pointermove', move);
     hit.addEventListener('pointerdown', move);
     hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
-    box.setAttribute('aria-label', `Balance over time. ${BOTS.map((b) => `${NAMES[b]} ${usd(lines[b].at(-1)[1])}`).join(', ')}, from ${usd(S.start_balance)} at the start.`);
+    box.setAttribute('aria-label', `Change since the start, in % of each bot's starting money. ${BOTS.map((b) => `${NAMES[b]} ${pctS(lines[b].at(-1)[1], 1)} (${usd(lines[b].at(-1)[2])} from ${usd(startBal(b))})`).join(', ')}.`);
   }
 
   // ---- lists ----
@@ -595,7 +618,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     if (tab === 'open') {
       if (!d.open.length) return '<p class="empty">No open trades.</p>';
       return `<table class="resp"><caption class="sr">Open trades, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Opened</th><th scope="col" class="r">At risk</th><th scope="col" class="r">Now</th></tr></thead><tbody>
-        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">${bot === 'usd' && p.usd ? `The dollar pointed to ${pctS(p.usd.points)}` : `Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread`}</span></td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
+        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">${bot === 'usd' && p.usd ? `The dollar pointed to ${pctS(p.usd.points)}` : bot === 'ta' ? esc(taWhy(p.ta)) : `Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread`}</span></td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
       </tbody></table>${more(d.open.length)}`;
     }
     if (tab === 'closed') {
@@ -609,12 +632,12 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     // what the dollar said on gold, silver, Bitcoin and Nasdaq signals (every bot notes it)
     const usdLine = (e) => (e.usd && bot !== 'usd' ? `<span class="why">Dollar: ${e.usd.side ? (e.usd.agrees ? 'agreed' : 'pointed the other way') : 'no view'}</span>` : '');
     const usdCell = (e) => (!e.usd ? '–' : e.usd.side ? leanChip(e.usd.side, e.usd.points) : `<span class="muted">${esc(whyShort(e.why))}</span>`);
-    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : 'It expected'}</th></tr></thead><tbody>
-      ${d.log.slice(0, shown).map((e) => { const wd = word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
-        const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : e.why;
-        return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
+    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Activated</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : bot === 'ta' ? 'Chart score' : 'It expected'}</th></tr></thead><tbody>
+      ${d.log.slice(0, shown).map((e) => { const wd = bot === 'ta' && e.act === 'no-score' ? ['', 'Chart too short'] : word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
+        const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : bot === 'ta' && e.act === 'took' ? taWhy(e.ta) : e.why;
+        return `<tr>${mkt(e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' || bot === 'ta' ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : bot === 'ta' ? taCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
     </tbody></table>
-    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin and Nasdaq 100 signals. It takes one when the dollar\'s move points the same way as the signal.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
+    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin and Nasdaq 100 signals. It takes one when the dollar\'s move points the same way as the signal.' : bot === 'ta' ? 'The chart reader scores each signal on its chart as it stood when the signal activated: the trend (−2 to +2), the last candle (−1 to +1) and the Elliott wave position (−1 to +1; catching wave 3 or 5 is good, chasing a finished five-wave move is bad). It takes a signal when the trend goes its way, the total is +2 or more, and XM\'s spread is under 35% of the stop. Stop and target stay Tradepedia\'s.' : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
   }
   function renderList() {
     $('list').innerHTML = listHTML();

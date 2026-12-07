@@ -130,9 +130,10 @@ h2.group:first-child{margin-top:8px}
 
 /* ---------- tabs: a segmented control in the bar; a tab bar along the bottom on phones ---------- */
 .tabs{display:flex;background:var(--fill);border-radius:12px;padding:3px;gap:2px}
-.tabs button{position:relative;display:flex;align-items:center;gap:6px;min-height:36px;border:0;background:transparent;border-radius:9px;font-size:14px;font-weight:600;color:var(--text-2);padding:0 14px;white-space:nowrap}
-.tabs button:hover{color:var(--text)}
-.tabs button svg{display:none;width:24px;height:24px}
+.tabs button,.tabs .tab-link{position:relative;display:flex;align-items:center;gap:6px;min-height:36px;border:0;background:transparent;border-radius:9px;font-size:14px;font-weight:600;color:var(--text-2);padding:0 14px;white-space:nowrap;text-decoration:none}
+.tabs button:hover,.tabs .tab-link:hover{color:var(--text)}
+.tabs button svg,.tabs .tab-link svg{display:none;width:24px;height:24px}
+.tabs .tab-link .go{font-size:12px;opacity:.7}
 .tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .tabs .short{display:none}
 @media (max-width:1099px){ .tabs .long{display:none} .tabs .short{display:inline} }
@@ -141,8 +142,9 @@ h2.group:first-child{margin-top:8px}
   .bar-in{display:flex;justify-content:space-between}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;border-radius:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:0;
     background:var(--bar);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--sep)}
-  .tabs button{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:4px 2px;font-size:11px;border-radius:10px}
-  .tabs button svg{display:block}
+  .tabs button,.tabs .tab-link{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:4px 2px;font-size:11px;border-radius:10px}
+  .tabs button svg,.tabs .tab-link svg{display:block}
+  .tabs .tab-link .go{display:none}
   .tabs button[aria-selected="true"]{background:transparent;box-shadow:none;color:var(--blue-text)}
   .tabs .badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;line-height:18px;font-size:11px;padding:0 5px}
   .layout{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
@@ -573,6 +575,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <button role="tab" type="button" aria-selected="true" aria-controls="p-trades" tabindex="0" data-tab="trades" id="t-trades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span class="tl">Trades</span><span class="badge" id="pendingBadge" hidden></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-performance" tabindex="-1" data-tab="performance" id="t-performance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><rect x="5" y="11" width="3" height="6" rx="1"/><rect x="10.5" y="5" width="3" height="12" rx="1"/><rect x="16" y="8" width="3" height="9" rx="1"/></svg><span class="tl"><span class="long">Performance</span><span class="short">Results</span></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-rulebook" tabindex="-1" data-tab="rulebook" id="t-rulebook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2.5z"/><path d="M8 7h8M8 11h6"/></svg><span class="tl"><span class="long">Rulebook &amp; model</span><span class="short">Rulebook</span></span></button>
+        <a class="tab-link" href="/trade/experiment" id="t-experiment" title="The experiment: four test bots on their own paper accounts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span><span class="go" aria-hidden="true">↗</span></a>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
       </nav>
