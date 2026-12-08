@@ -4,6 +4,7 @@
 // hourly prices and the same chartread.js readings, finds the swings it counted as waves, and adds what
 // the price did afterwards. The page draws it and writes the story; nothing here trades or writes.
 // Upgraded trades (8 Dec) carry trail { mult, act, atr, sl0 }: sl is where the trailing stop is now (or closed).
+// Version 2 (8 Dec, 41 markets): own.off = the minute its hourly bars start at (US stocks: 30), so its candles are rebuilt the same way.
 const chartread = require('./chartread');
 const own = require('./ownsignals');
 
@@ -11,14 +12,15 @@ const HOUR = 3600000, AFTER_MAX = own.HOLD + 2, BEFORE = 10, MIN_SHOWN = 48;
 
 async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } = {}) {
   const fc = fetchChart || require('./market').fetchChart;
-  const m = own.MARKETS[p.own.mk];
+  const m = own.MARKETS[p.own.mk] || own.ALL[p.own.mk];
+  if (!m) return { error: 'unknown market' };
   const tf = p.own.tf, tfMs = tf * 60000, candleT = Date.parse(p.own.candle);
   // enough history for the 120-candle window before the trade (4-hour charts: 20 days) and the 48 after
   const days = (nowMs - candleT) / 86400000 + own.WIN * tf / 1440 + 3;
   const range = days < 85 ? '3mo' : days < 360 ? '1y' : '730d';
   const h = await fc(m.yahoo, '60m', range);
   const hourly = h.candles.filter((b) => b.t + HOUR <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
-  const cs = own.resample(hourly, tf);
+  const cs = own.resample(hourly, tf, p.own.off || 0);
   const j = cs.findIndex((c) => c[0] + tfMs === candleT);
   if (j < own.WIN - 1) return { error: 'Yahoo no longer has the prices for this chart' };
   const win = cs.slice(j - own.WIN + 1, j + 1);

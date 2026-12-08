@@ -19,8 +19,9 @@
   --red:#D70015; --red-soft:#FDECEC; --amber:#B25000; --amber-soft:#FFF3E0;
   --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
   --bar:rgba(245,245,247,.78); --grid:rgba(0,0,0,.07); --base:rgba(0,0,0,.35);
-  /* the four bots (validated in this order, adjacent pairs: CVD checks pass on both surfaces; light aqua needs its direct label) */
-  --c-lp:#e2621c; --c-model:#257de0; --c-usd:#00b894; --c-ta:#6a4ce2;
+  /* the bots (validated in this order, adjacent pairs: CVD checks pass on both surfaces; light aqua needs its direct label).
+     Version 2's magenta, checked against each of the four: CVD ΔE >= 12.7 light, >= 8.4 dark; the chart lines carry name labels. */
+  --c-lp:#e2621c; --c-model:#257de0; --c-usd:#00b894; --c-ta:#6a4ce2; --c-ta41:#c2368f;
   /* the five markets on the dollar chart (validated in this order, adjacent pairs, both modes) */
   --c-gold:#f2a600; --c-silver:#ee7fac; --c-btc:#008a17; --c-nasdaq:#6a4ce2; --c-oil:#e2621c;
   /* "Why this trade?" chart: waves, stop, target (validated as a set, both modes; always with text labels and dash patterns) */
@@ -35,7 +36,7 @@
     --green:#30D158; --green-ui:#27A957; --green-soft:#12301C;
     --red:#FF6961; --red-soft:#3A1715; --amber:#FFB340; --amber-soft:#33250F;
     --shadow:none; --bar:rgba(11,11,12,.78); --grid:rgba(255,255,255,.08); --base:rgba(255,255,255,.4);
-    --c-lp:#e76624; --c-model:#338ced; --c-usd:#00a888; --c-ta:#9887ef;
+    --c-lp:#e76624; --c-model:#338ced; --c-usd:#00a888; --c-ta:#9887ef; --c-ta41:#c2368f;
     --c-gold:#d28e05; --c-silver:#e24d8b; --c-btc:#0aac23; --c-nasdaq:#9887ef; --c-oil:#e76624;
     --x-wave:#9887ef; --x-stop:#ef5350; --x-target:#2b9a66; --on-wave:#0B0B0C;
   }
@@ -89,13 +90,14 @@ a{color:var(--blue-text)}
 h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02em}
 .sub{font-size:14px;color:var(--text-2);margin:4px 0 0}
 
-/* the rule cards inside "How the four bots work" */
+/* the rule cards inside "How the five bots work" */
 .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0;padding:0;list-style:none}
 .rules li{background:var(--fill-2);border-radius:12px;padding:12px 16px;font-size:14px}
 .rules b{display:block;font-size:15px}
 
 /* bots: the chart reader is the main bot (one big card), the other three are small cards below it */
 .page-note{margin:0 0 -8px;font-size:14px;color:var(--text-2)}
+#bots{display:grid;gap:24px}
 .hero{display:grid;gap:24px;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 8%,var(--surface)) 0,var(--surface) 200px)}
 @media (min-width:980px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:40px;padding:32px}}
 .hero-main,.hero-side{display:grid;gap:16px;align-content:start;min-width:0}
@@ -105,6 +107,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .hero .big{font-size:56px;letter-spacing:-.035em}
 @media (max-width:600px){.hero .big{font-size:40px}.hero h2{font-size:24px}}
 .hero-chart{position:relative;height:240px}
+.hero-chart .chart-empty{inset:auto 12px 44px 64px;padding:0 8px}   /* below the flat start line, clear of the axis labels */
 .hero-chart svg{display:block;width:100%;height:100%;overflow:visible}
 .hero-chart .tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--text);border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.18);padding:8px 12px;font-size:13px;line-height:1.5;white-space:nowrap;border:1px solid var(--sep);top:8px;transform:translate(-50%,0)}
 .others-head{display:flex;justify-content:space-between;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin-bottom:16px}
@@ -325,7 +328,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     <section aria-labelledby="othersTitle">
       <div class="others-head">
         <h2 id="othersTitle">The other test bots</h2>
-        <p class="sub">Smaller tests that run beside the chart reader, for comparison. Open Details for how each one decides.</p>
+        <p class="sub">Smaller tests that run beside the two chart readers, for comparison. Open Details for how each one decides.</p>
       </div>
       <div class="others" id="others"></div>
     </section>
@@ -333,11 +336,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     <section class="card" aria-labelledby="chartTitle">
       <div class="chart-head">
         <div>
-          <h2 id="chartTitle">The chart reader against the other bots</h2>
+          <h2 id="chartTitle">The two chart readers against the other bots</h2>
           <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 bots and the $1,000 bots compare fairly. Each step is a closed trade; open trades count once they close.</p>
         </div>
         <div class="legend" id="legend">
-          <span style="--c:var(--c-ta)"><i style="height:4px"></i><b style="color:var(--text);font-weight:600">Chart reader</b></span>
+          <span style="--c:var(--c-ta)"><i style="height:4px"></i><b style="color:var(--text);font-weight:600">Chart reader · 5 markets</b></span>
+          <span style="--c:var(--c-ta41)"><i style="height:3px"></i><b style="color:var(--text);font-weight:600">Chart reader · 41 markets</b></span>
           <span style="--c:var(--c-model)"><i></i>Model bot</span>
           <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
           <span style="--c:var(--c-usd)"><i></i>Dollar bot</span>
@@ -351,7 +355,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="trades-head">
         <h2 id="tradesTitle">Trades and decisions</h2>
         <div class="seg" role="group" aria-label="Which bot">
-          <button type="button" data-bot="ta" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader</button>
+          <button type="button" data-bot="ta" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader 5</button>
+          <button type="button" data-bot="ta41" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta41)"></span>Chart reader 41</button>
           <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
           <button type="button" data-bot="lp" aria-pressed="false"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
           <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
@@ -394,11 +399,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section class="card">
       <details class="how">
-        <summary>How the four bots work</summary>
-        <p class="how-p">The <b>chart reader</b> is the main bot. It does not use Tradepedia: it finds its own trades on gold, silver, the Nasdaq, crude oil and Bitcoin with Elliott waves, on $5,000 of paper money. Since 8 Dec it reads the big picture first (the daily and 4-hour charts), then looks for the entry, and lets profits run with a trailing stop. Three smaller tests run beside it. The <b>model bot</b> (also $5,000) lets a model, trained on two years of prices, pick among the same wave setups. Two bots see the same Tradepedia signals as the desk and decide by themselves whether to trade, each on its own $1,000: one follows the <b>learned points</b>, one the <b>US dollar</b>. The point is to see which one would actually make money.</p>
+        <summary>How the five bots work</summary>
+        <p class="how-p">The <b>chart reader</b> is the main bot, in two versions with $5,000 of paper money each. It does not use Tradepedia: it finds its own trades with Elliott waves. Since 8 Dec it reads the big picture first (the daily and 4-hour charts), then looks for the entry, and lets profits run with a trailing stop. <b>Version 1</b> trades gold, silver, the Nasdaq, crude oil and Bitcoin. <b>Version 2</b> (since 8 Dec) uses the same rule on all 41 markets of the ChatGPT watchlist that XM offers: the same five plus stock indexes, currencies, metals, Brent oil, crypto and US stocks. Three smaller tests run beside them. The <b>model bot</b> (also $5,000) lets a model, trained on two years of prices, pick among the same wave setups. Two bots see the same Tradepedia signals as the desk and decide by themselves whether to trade, each on its own $1,000: one follows the <b>learned points</b>, one the <b>US dollar</b>. The point is to see which one would actually make money.</p>
         <ul class="rules">
           <li><b>When it buys or sells</b>Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the daily and 4-hour trends both agree with the trade, the price is in a likely wave 2 or wave 4 pullback that shows RSI divergence or sits in the Fibonacci golden zone, and the last candle is not against it. Its stop starts where the wave count would be proven wrong. Model bot: on a wave 2 or wave 4 setup when its model expects at least 15% of the risk after the spread. Learned points: only when it expects a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk), never when XM's spread is over a quarter of the stop, and at most 2 crypto trades the same way. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way.</li>
-          <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
+          <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once, so version 2 holds about 20 trades at most.</li>
           <li><b>When it closes</b>Chart reader: at its stop, which trails behind the best price by 1.5 times the size of an average candle once the trade is up by its stop distance, or after 48 candles. Model bot: at its stop or target, or after 48 candles. Tradepedia bots: on Tradepedia's own record (target 1, the stop, or Tradepedia closing early), the same as the desk's paper account.</li>
         </ul>
       </details>
@@ -412,6 +417,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <li>A signal the desk only saw after Tradepedia had already ended it is never traded.</li>
           <li>Trades open at Tradepedia's entry price at the moment of activation. A buy pays XM's spread on the way in, a sell on the way out, exactly like the desk's paper account.</li>
           <li>The learned points and the model bot use the same bar (15% of the risk, after the spread). Since the evening of 7 Dec the model bot finds its own trades on the chart reader's markets and charts, with the Elliott stops and targets the chart reader used then, the same money ($5,000) and the same 1% risk. Since 8 Dec the chart reader adds its big-picture and RSI / Fibonacci checks and a trailing stop, so the two also show what that upgrade adds. Its Tradepedia trades from before that are kept as history.</li>
+          <li>Version 2 of the chart reader (added 8 Dec, with its own start date) reads the same prices and pays the same spreads as version 1 on their five markets, so it opens the same trades there. On the other 36 it pays XM's typical spread as a share of the price. In the test the 36 new markets lost a little in both periods (currencies most, about $6 per trade); version 2 runs to see whether that holds live.</li>
           <li>The bots ignore the client's rulebook (1:2 risk-to-reward). That is on purpose: this tests the learners on their own.</li>
           <li>The dollar bot (added 7 Dec, with its own start date) uses the dollar's 24-hour move as it stood when each signal activated. It judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals (crude added later on 7 Dec; WTI because Yahoo has more of its history than Brent's); the other bots' records also note what the dollar said on those markets, for later study.</li>
           <li>A check runs every 15 to 30 minutes. Trades that closed in between are booked at the moment Tradepedia records, not when the check runs.</li>
@@ -443,18 +449,20 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 (() => {
   const API = '/api/trade-exp';
   const $ = (id) => document.getElementById(id);
-  const BOTS = ['ta', 'model', 'lp', 'usd'];       // the chart reader first: it is the main bot
+  const BOTS = ['ta', 'ta41', 'model', 'lp', 'usd'];   // the chart readers first: the main bot, version 1 and version 2
   const OTHERS = ['model', 'lp', 'usd'];           // small cards under it
-  const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader' };
-  const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader' };
-  const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: 'Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree, with a trailing stop' };
-  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)' };
-  const LATE = ['usd', 'ta', 'model'];           // own start time (the model bot: its own trades since 7 Dec night)
+  const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · 41 markets' };
+  const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader 41' };
+  const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: 'Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree, with a trailing stop',
+    ta41: 'The same rule on all 41 markets of the ChatGPT watchlist: indexes, currencies, metals, oil, crypto and US stocks' };
+  const COLOR = { lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)', ta41: 'var(--c-ta41)' };
+  const LATE = ['usd', 'ta', 'model', 'ta41'];           // own start time (the model bot: its own trades since 7 Dec night)
   const startBal = (b) => (S.starts && S.starts[b]) || S.start_balance;
   const ownModel = () => !!(S.meta && S.meta.model_own);
   // trades of the bot's current account (the model bot's Tradepedia trades before its switch are history)
   const phaseClosed = (b) => { const t0 = b === 'model' && ownModel() ? Date.parse(S.meta.model_own.from) : -Infinity; return (S.bots[b].closed || []).filter((c) => Date.parse(c.closed_at) >= t0); };
-  const ownBot = (b) => b === 'ta' || (b === 'model' && ownModel());
+  const isTa = (b) => b === 'ta' || b === 'ta41';      // the chart reader, version 1 or 2
+  const ownBot = (b) => isTa(b) || (b === 'model' && ownModel());
   const MK = ['gold', 'silver', 'btc', 'nasdaq', 'oil'];
   const MKNAME = { gold: 'Gold', silver: 'Silver', btc: 'Bitcoin', nasdaq: 'Nasdaq 100', oil: 'Crude oil (WTI)' };
   const MKCOLOR = { gold: 'var(--c-gold)', silver: 'var(--c-silver)', btc: 'var(--c-btc)', nasdaq: 'var(--c-nasdaq)', oil: 'var(--c-oil)' };
@@ -525,23 +533,24 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       else if (b === 'model' && L.test) check = `In its own test (${L.test.n} signals it had not seen) its picks made <b class="${tone(L.test.picked)}">${per10(L.test.picked)}</b> each against <b class="${tone(L.test.all)}">${per10(L.test.all)}</b> for all signals, per $10 at risk, after the spread. Its test uses a stricter bar (a 55% chance), which is why the bot here trades more often.`;
     }
     if (b === 'usd') check = dollarCheck();
-    if (b === 'ta') check = chartCheck(d);
-    const pill = L && L.own ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? `Trained ${when(L.trained_at).replace(/,.*$/, '')}` : 'Not trained yet'}</span>` : L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : b === 'ta' ? `<span class="pill">Started with ${usd(start).replace('.00', '')}</span>` : '';
+    if (isTa(b)) check = chartCheck(d, b);
+    const pill = L && L.own ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? `Trained ${when(L.trained_at).replace(/,.*$/, '')}` : 'Not trained yet'}</span>` : L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : isTa(b) ? `<span class="pill">Started with ${usd(start).replace('.00', '')}</span>` : '';
     const since = `<span class="${tone(net)}">${usd(net, true)}</span> since ${LATE.includes(b) && S.meta && S.meta.bots_started && S.meta.bots_started[b] ? `it started ${when(S.meta.bots_started[b])}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}`;
-    const funnel = `${ownBot(b) ? `Checked <b>${st.seen}</b> closed candles` : b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin, Nasdaq or WTI crude signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${b === 'ta' ? 'too few candles' : 'no score'} <b>${st.no_score}</b>` : ''}`;
-    const table = b === 'ta' ? ownTable() : b === 'model' && L && L.own ? labTable(L.lab) : '';
+    const funnel = `${ownBot(b) ? `Checked <b>${st.seen}</b> closed candles` : b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin, Nasdaq or WTI crude signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${isTa(b) ? 'too few candles' : 'no score'} <b>${st.no_score}</b>` : ''}`;
+    const table = b === 'ta' ? ownTable() : b === 'ta41' ? groupTable() : b === 'model' && L && L.own ? labTable(L.lab) : '';
     const why = ownBot(b) && whyList(b).length ? `<button class="why-btn bot-why" type="button" data-whybot="${b}">See every trade explained (${whyList(b).length})</button>` : '';
     return { d, start, closed, won, avg, pill, since, funnel, check, table, why };
   }
   const wonTxt = (f) => (f.closed.length ? Math.round(f.won / f.closed.length * 100) + '%' : '–');
-  // the main bot: big balance, its own balance chart, its rule's test
-  function heroCard() {
-    const b = 'ta', f = botFacts(b);
+  // the main bot, version 1 and version 2: big balance, its own balance chart, its rule's test
+  const heroId = (b) => (b === 'ta' ? 'heroChart' : `heroChart-${b}`);
+  function heroCard(b) {
+    const f = botFacts(b);
     return `<article class="card bot hero" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
       <div class="hero-main">
         <div class="bot-head">
           <div>
-            <p class="eyebrow">Main bot</p>
+            <p class="eyebrow">${b === 'ta' ? 'Main bot · version 1' : 'Main bot · version 2'}</p>
             <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${NAMES[b]}</h2></div>
             <p class="sub">${FOLLOWS[b]}</p>
           </div>
@@ -567,7 +576,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <h3 class="mini">Balance since it started</h3>
           <p class="sub">In dollars. Each step is a closed trade.</p>
         </div>
-        <div class="hero-chart" id="heroChart" role="img" aria-label="The chart reader's balance since it started"></div>
+        <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="${NAMES[b]}: balance since it started"></div>
         ${f.table}
       </div>
     </article>`;
@@ -602,10 +611,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
 
   // ---- the chart reader's balance in dollars, with what each step was ----
-  function drawHero() {
-    const box = $('heroChart');
+  function drawHero(b) {
+    const box = $(heroId(b));
     if (!box || !S.meta) return;
-    const b = 'ta', start = startBal(b), t0 = startOf(b);
+    const start = startBal(b), t0 = startOf(b), c0 = COLOR[b];
     const cl = [...phaseClosed(b)].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
     const pts = [[t0, start, null]];
     let bal = start;
@@ -630,18 +639,18 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const area = `${d}V${y(lo)}H${x(t0)}Z`;
     const last = pts.at(-1);
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}
-      <path d="${area}" fill="color-mix(in srgb, var(--c-ta) 12%, transparent)" stroke="none"/>
+      <path d="${area}" fill="color-mix(in srgb, ${c0} 12%, transparent)" stroke="none"/>
       <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
       <text x="${pad.l + 6}" y="${y(start) - 6}" font-size="12" fill="var(--text-2)">Start ${usd(start).replace('.00', '')}</text>
-      <path d="${d}" fill="none" stroke="var(--c-ta)" stroke-width="2.5" stroke-linejoin="round"/>
-      ${pts.slice(1).map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="var(--c-ta)" stroke="var(--surface)" stroke-width="2"/>`).join('')}
-      <circle cx="${x(now)}" cy="${y(last[1])}" r="5" fill="var(--c-ta)" stroke="var(--surface)" stroke-width="2"/>
+      <path d="${d}" fill="none" stroke="${c0}" stroke-width="2.5" stroke-linejoin="round"/>
+      ${pts.slice(1).map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${c0}" stroke="var(--surface)" stroke-width="2"/>`).join('')}
+      <circle cx="${x(now)}" cy="${y(last[1])}" r="5" fill="${c0}" stroke="var(--surface)" stroke-width="2"/>
       ${ticks}
-      <line id="hxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
-      <rect id="hhit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/></svg>
-      ${cl.length ? '' : '<div class="chart-empty">No closed trades yet. The line moves when the first trade closes.</div>'}<div class="tip" id="htip" hidden></div>`;
-    box.setAttribute('aria-label', `The chart reader's balance since it started: ${usd(start)} to ${usd(last[1])} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
-    const hit = box.querySelector('#hhit'), xh = box.querySelector('#hxh'), tip = box.querySelector('#htip');
+      <line class="hxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
+      <rect class="hhit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/></svg>
+      ${cl.length ? '' : '<div class="chart-empty">No closed trades yet. The line moves when the first trade closes.</div>'}<div class="tip htip" hidden></div>`;
+    box.setAttribute('aria-label', `${NAMES[b]}: balance since it started, ${usd(start)} to ${usd(last[1])} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
+    const hit = box.querySelector('.hhit'), xh = box.querySelector('.hxh'), tip = box.querySelector('.htip');
     const move = (ev) => {
       const r = box.getBoundingClientRect();
       const px = Math.min(Math.max((ev.clientX - r.left) * (W / r.width), pad.l), W - pad.r);
@@ -694,10 +703,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ---- the chart reader: why it passed, from its own log ----
   const signed = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
   const cap = (w) => String(w || '').replace(/^./, (c) => c.toUpperCase());
-  function chartCheck(d) {
-    const since = S.meta && S.meta.ta_own ? ` Since ${when(S.meta.ta_own.from)} it finds its own trades; before that it judged Tradepedia's signals.` : '';
-    const log = (d.log || []).filter((e) => String(e.id || '').startsWith('own-'));
-    if (!log.length) return `It checks the 1-hour and 4-hour charts of gold, silver, the Nasdaq, crude oil and Bitcoin as each candle closes.${since}`;
+  function chartCheck(d, b = 'ta') {
+    const since = b === 'ta41' ? '' : S.meta && S.meta.ta_own ? ` Since ${when(S.meta.ta_own.from)} it finds its own trades; before that it judged Tradepedia's signals.` : '';
+    const log = (d.log || []).filter((e) => /^(own|o41)-/.test(String(e.id || '')));
+    if (!log.length) return `It checks the 1-hour and 4-hour charts of ${b === 'ta41' ? 'all 41 markets' : 'gold, silver, the Nasdaq, crude oil and Bitcoin'} as each candle closes.${since}`;
     const passed = log.filter((e) => e.act === 'passed');
     const n = (re) => passed.filter((e) => re.test(e.why || '')).length;
     const parts = [[n(/no clear trend/), 'there was no clear trend'], [n(/no wave 2 or wave 4/), 'the price was not in a wave 2 or wave 4 pullback'],
@@ -716,6 +725,16 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <thead><tr><th scope="col">Market</th><th scope="col" class="n">Picked on</th><th scope="col" class="n">Never seen</th><th scope="col" class="n">Trades</th></tr></thead><tbody>
       ${T.markets.map((m) => `<tr><td>${esc(m.name)}</td><td class="n">${usd(m.train, true)}</td><td class="n"><b>${usd(m.per10, true)}</b></td><td class="n">${m.trades}</td></tr>`).join('')}
       <tr><td><b>All five</b></td><td class="n">${usd(T.train.per10, true)}</td><td class="n"><b>${usd(T.per10, true)}</b></td><td class="n">${T.trades}</td></tr></tbody></table>`;
+  }
+  // version 2's test, per group of markets (ml-lab/scripts/chartread_upgrade45.js)
+  function groupTable() {
+    const T = S.own_rule41;
+    if (!T || !T.groups) return '';
+    const day = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    return `<table class="rules-t"><caption>The same rule on all 41 markets, picked on the prices up to ${day(T.trainTo)}, then run on ${day(T.from)} to ${day(T.to)}, six months it had never seen: <b class="${tone(T.all.per10)}">${usd(T.all.per10, true)}</b> per $10 at risk after XM's spread over ${T.all.trades.toLocaleString('en-US')} trades (give or take ${usd(T.all.se10)}). The five of version 1 made ${usd(T.five.per10, true)} of that; the 36 new markets ${usd(T.newOnes.per10, true)} (and ${usd(T.newOnes.train, true)} on the earlier prices).</caption>
+      <thead><tr><th scope="col">Markets</th><th scope="col" class="n">Picked on</th><th scope="col" class="n">Never seen</th><th scope="col" class="n">Trades</th></tr></thead><tbody>
+      ${T.groups.map((g) => `<tr><td>${esc(g.name)} <span class="muted">(${g.n})</span></td><td class="n">${usd(g.train, true)}</td><td class="n"><b>${usd(g.per10, true)}</b></td><td class="n">${g.trades}</td></tr>`).join('')}
+      <tr><td><b>All 41</b></td><td class="n">${usd(T.all.train, true)}</td><td class="n"><b>${usd(T.all.per10, true)}</b></td><td class="n">${T.all.trades.toLocaleString('en-US')}</td></tr></tbody></table>`;
   }
   const taWhy = (i) => (!i ? '' : [cap(i.trend), i.k ? i.candle : '', i.wave].filter(Boolean).join(' · '));
   const taCell = (e) => (!e.ta ? '–' : `<b>${signed(e.ta.score)}</b><span class="why">trend ${signed(e.ta.t)} · candle ${signed(e.ta.k)} · wave ${signed(e.ta.w)}</span>`);
@@ -837,12 +856,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     for (let i = 1; i < order.length; i++) if (order[i].y - order[i - 1].y < 18) order[i].y = order[i - 1].y + 18;
     const endY = Object.fromEntries(order.map((o) => [o.b, o.y]));
     const label = (b) => (W < 560 ? '' : `<circle cx="${x(now)}" cy="${y(lines[b].at(-1)[1])}" r="4" fill="${COLOR[b]}" stroke="var(--surface)" stroke-width="2"/>
-      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"${b === 'ta' ? '' : ' opacity=".8"'}><tspan font-weight="${b === 'ta' ? 700 : 500}">${SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
+      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"${isTa(b) ? '' : ' opacity=".8"'}><tspan font-weight="${isTa(b) ? 700 : 500}">${SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
     const any = BOTS.some((b) => lines[b].length > 1);
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
       ${grid}
       <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
-      ${[...BOTS].reverse().map((b) => `<path d="${path(lines[b])}" fill="none" stroke="${COLOR[b]}" stroke-width="${b === 'ta' ? 3.5 : 1.5}" stroke-linejoin="round"/>`).join('')}
+      ${[...BOTS].reverse().map((b) => `<path d="${path(lines[b])}" fill="none" stroke="${COLOR[b]}" stroke-width="${b === 'ta' ? 3.5 : b === 'ta41' ? 3 : 1.5}" stroke-linejoin="round"/>`).join('')}
       ${BOTS.map(label).join('')}${ticks}
       <line id="xh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
       <rect id="hit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/>
@@ -874,7 +893,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (tab === 'open') {
       if (!d.open.length) return '<p class="empty">No open trades.</p>';
       return `<table class="resp"><caption class="sr">Open trades, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">Opened</th><th scope="col" class="r">At risk</th><th scope="col" class="r">Now</th></tr></thead><tbody>
-        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.market || p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">${bot === 'usd' && p.usd ? `The dollar pointed to ${pctS(p.usd.points)}` : bot === 'ta' ? esc(taWhy(p.ta)) : `Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread`}</span>${whyBtn(p)}</td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
+        ${d.open.slice(0, shown).map((p) => `<tr>${mkt(p.market || p.symbol, p.direction, p.tf)}<td class="w">${when(p.opened_at)}<span class="why">${bot === 'usd' && p.usd ? `The dollar pointed to ${pctS(p.usd.points)}` : isTa(bot) ? esc(taWhy(p.ta)) : `Expected ${usd((p.edge || 0) * p.risk_amount, true)} after the spread`}</span>${whyBtn(p)}</td><td class="r hide-s num">${usd(p.risk_amount)}</td><td class="r num ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}
       </tbody></table>${more(d.open.length)}`;
     }
     if (tab === 'closed') {
@@ -888,20 +907,20 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     // what the dollar said on gold, silver, Bitcoin, Nasdaq and WTI crude signals (every bot notes it)
     const usdLine = (e) => (e.usd && bot !== 'usd' ? `<span class="why">Dollar: ${e.usd.side ? (e.usd.agrees ? 'agreed' : 'pointed the other way') : 'no view'}</span>` : '');
     const usdCell = (e) => (!e.usd ? '–' : e.usd.side ? leanChip(e.usd.side, e.usd.points) : `<span class="muted">${esc(whyShort(e.why))}</span>`);
-    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">${bot === 'ta' ? 'Candle closed' : bot === 'model' && ownModel() ? 'When' : 'Activated'}</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : bot === 'ta' ? 'Chart score' : 'It expected'}</th></tr></thead><tbody>
+    return `<table class="resp"><caption class="sr">Every decision, ${NAMES[bot]}</caption><thead><tr><th scope="col">Market</th><th scope="col">${isTa(bot) ? 'Candle closed' : bot === 'model' && ownModel() ? 'When' : 'Activated'}</th><th scope="col">What it did</th><th scope="col" class="r">${bot === 'usd' ? 'The dollar pointed to' : isTa(bot) ? 'Chart score' : 'It expected'}</th></tr></thead><tbody>
       ${d.log.slice(0, shown).map((e) => { const ownE = /^(own|mdl)-/.test(String(e.id || ''));
-        const wd = e.act === 'no-score' && ownE ? ['', /not trained/.test(e.why || '') ? 'Not trained yet' : 'Too few candles'] : bot === 'ta' && e.act === 'no-score' ? ['', 'No chart'] : word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
-        const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : (bot === 'ta' || e.ta) && e.act === 'took' ? taWhy(e.ta) : e.why;
-        return `<tr>${mkt(e.market || e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' || bot === 'ta' ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : bot === 'ta' ? taCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
+        const wd = e.act === 'no-score' && ownE ? ['', /not trained/.test(e.why || '') ? 'Not trained yet' : 'Too few candles'] : isTa(bot) && e.act === 'no-score' ? ['', 'No chart'] : word[e.act] || ['', e.act]; const exp = e.edge == null ? null : e.edge * e.risk_usd;
+        const why = bot === 'usd' && e.act === 'passed' && e.usd && !e.usd.side ? '' : (isTa(bot) || e.ta) && e.act === 'took' ? taWhy(e.ta) : e.why;
+        return `<tr>${mkt(e.market || e.sym, e.side, e.tf)}<td class="w muted">${when(e.at)}</td><td class="w"><span class="chip ${wd[0]}">${wd[1]}</span>${why ? `<span class="why">${esc(plainWhy(why))}</span>` : ''}${usdLine(e)}</td><td class="r num ${bot === 'usd' || isTa(bot) ? '' : tone(exp)}">${bot === 'usd' ? usdCell(e) : isTa(bot) ? taCell(e) : exp == null ? '–' : usd(exp, true)}</td></tr>`; }).join('')}
     </tbody></table>
-    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals. It takes one when the dollar\'s move points the same way as the signal.' : bot === 'ta' ? '15 minutes after each 1-hour or 4-hour candle closes (once Yahoo has the whole candle), the chart reader works top down. The big picture: the daily and the 4-hour trends must both point the trade\'s way. The entry: the price is in a likely wave 2 or wave 4 pullback with the trend, the last candle is not against it, and the pullback shows RSI divergence or sits in the Fibonacci golden zone (50–65% of wave 1, or 23.6–45% of wave 3). The exit: the stop starts just past where the wave count would be wrong. There is no fixed target: once the price has moved its way by as much as the stop distance, the stop follows behind the best price by 1.5 times the size of an average candle, so a long move keeps paying, and after a turn it closes nearer the best price than its first stop. One trade per chart at a time; after 48 candles it closes at the market price.' + (S.meta && S.meta.ta_top ? ' Trades opened before ' + when(S.meta.ta_top.from) + ' used an Elliott target and a fixed stop.' : '') + ' Entries before ' + (S.meta && S.meta.ta_own ? when(S.meta.ta_own.from) : 'the switch') + ' were judged Tradepedia signals.' : bot === 'model' && ownModel() ? `15 minutes after each 1-hour or 4-hour candle closes on the chart reader's five markets, the model bot looks for a wave 2 or wave 4 shape that gives an Elliott stop and target, the same way the chart reader sets them. Its model then estimates the chance of a profit after XM's spread; it takes the setup when it expects at least 15% of the risk ("It expected"). Entries before ${when(S.meta.model_own.from)} were Tradepedia signals judged by the desk's model.` : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
+    <p class="sub" style="margin-top:12px">${bot === 'usd' ? 'The dollar bot judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals. It takes one when the dollar\'s move points the same way as the signal.' : isTa(bot) ? (bot === 'ta41' ? 'Version 2 uses the rule of version 1 (below) on all 41 markets of the ChatGPT watchlist that XM offers. On the five markets of version 1 it reads the same prices and pays the same spreads; on the other 36 it pays the typical XM spread as a share of the price. US stocks and the Hang Seng have hourly candles that close at half past the hour. ' : '') + '15 minutes after each 1-hour or 4-hour candle closes (once Yahoo has the whole candle), the chart reader works top down. The big picture: the daily and the 4-hour trends must both point the trade\'s way. The entry: the price is in a likely wave 2 or wave 4 pullback with the trend, the last candle is not against it, and the pullback shows RSI divergence or sits in the Fibonacci golden zone (50–65% of wave 1, or 23.6–45% of wave 3). The exit: the stop starts just past where the wave count would be wrong. There is no fixed target: once the price has moved its way by as much as the stop distance, the stop follows behind the best price by 1.5 times the size of an average candle, so a long move keeps paying, and after a turn it closes nearer the best price than its first stop. One trade per chart at a time; after 48 candles it closes at the market price.' + (bot === 'ta41' ? '' : (S.meta && S.meta.ta_top ? ' Trades opened before ' + when(S.meta.ta_top.from) + ' used an Elliott target and a fixed stop.' : '') + ' Entries before ' + (S.meta && S.meta.ta_own ? when(S.meta.ta_own.from) : 'the switch') + ' were judged Tradepedia signals.') : bot === 'model' && ownModel() ? `15 minutes after each 1-hour or 4-hour candle closes on the chart reader's five markets, the model bot looks for a wave 2 or wave 4 shape that gives an Elliott stop and target, the same way the chart reader sets them. Its model then estimates the chance of a profit after XM's spread; it takes the setup when it expects at least 15% of the risk ("It expected"). Entries before ${when(S.meta.model_own.from)} were Tradepedia signals judged by the desk's model.` : '"It expected" is the profit the bot expected after XM\'s spread, for the money it would put at risk. It takes a signal when that is at least 15% of the risk.'}</p>${more(d.log.length)}`;
   }
   function renderList() {
     $('list').innerHTML = listHTML();
     const m = $('moreBtn'); if (m) m.addEventListener('click', () => { shown += 50; renderList(); });
   }
   // the "See why" button on a chart reader / model bot trade (its own trades, and the chart reader's last Tradepedia one)
-  const whyBtn = (p) => ((bot === 'ta' || bot === 'model') && (p.own || (bot === 'ta' && p.ta)) ? `<button class="why-btn" type="button" data-why="${esc(p.id)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>` : '');
+  const whyBtn = (p) => ((isTa(bot) || bot === 'model') && (p.own || (bot === 'ta' && p.ta)) ? `<button class="why-btn" type="button" data-why="${esc(p.id)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>` : '');
 
   // ---- "Why this trade?": the chart the bot read, the waves it counted, its levels, what happened ----
   const whyList = (b) => [...(S.bots[b].open || []), ...(S.bots[b].closed || [])]
@@ -948,7 +967,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div><dt>Result</dt>${res}</div></dl>`;
   }
   function whySteps(b, x, t) {
-    const R = x.readings || {}, buy = x.direction === 'BUY', who = b === 'ta' ? 'The chart reader' : 'The model bot';
+    const R = x.readings || {}, buy = x.direction === 'BUY', who = isTa(b) ? 'The chart reader' : 'The model bot';
     const W = Object.fromEntries((x.waves || []).map((w) => [w.label, w]));
     const fib = R.fib != null ? Math.round(R.fib * 100) : x.replay && x.replay.fib != null ? Math.round(x.replay.fib * 100) : null;
     const st = [];
@@ -960,7 +979,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       st.push(['The waves: a likely wave 2', `The price ${buy ? 'rose' : 'fell'} from ${px(W['0'] && W['0'].p)} ${wv('0')} to ${px(W['1'] && W['1'].p)} ${wv('1')}: that is wave 1. Then it ${buy ? 'dropped' : 'bounced'} back to ${wv('2')}: wave 2${fib != null ? `. When the candle closed it had given back ${fib}% of wave 1` : ''}. In Elliott wave theory, wave 2 never goes past the start of wave 1, and the move after it, <b>wave 3</b>, is usually the longest one in the trend's direction. It ${buy ? 'bought' : 'sold'} at the end of wave 2 to ride wave 3.`]);
     }
     const k = R.k;
-    st.push([`The last candle: ${R.candle || x.replay.candle}`, k > 0 ? 'It pushed the same way as the trade: one more small yes.' : k < 0 ? `It pushed against the trade. ${b === 'ta' ? '' : 'The chart reader would have passed; the model weighed it with everything else and still expected enough.'}` : 'It did not push against the trade, which is all the rule asks.']);
+    st.push([`The last candle: ${R.candle || x.replay.candle}`, k > 0 ? 'It pushed the same way as the trade: one more small yes.' : k < 0 ? `It pushed against the trade. ${isTa(b) ? '' : 'The chart reader would have passed; the model weighed it with everything else and still expected enough.'}` : 'It did not push against the trade, which is all the rule asks.']);
     if (x.trail && R.rsi) st.push(['RSI and Fibonacci', `${cap(esc(R.rsi))}. ${cap(esc(R.fibz))}. It needs at least one of the two.`]);
     if (b === 'model' && x.chance != null) {
       st.push(["The model's check", `Its model, trained on two years of past wave setups, gave this one a <b>${Math.round(x.chance * 100)}%</b> chance of ending in profit after XM's spread. With the target ${(Math.abs(x.tp - x.entry) / Math.abs(x.entry - x.sl)).toFixed(1)} times as far away as the stop, that means it expected about <b>${x.edge >= 0 ? '+' : '−'}${Math.abs(x.edge).toFixed(2)} times the risk</b> (${usd(x.edge * x.risk_amount, true)} on ${usd(x.risk_amount)} at risk). It takes a setup from +0.15.`]);
@@ -1120,11 +1139,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
-    $('bots').innerHTML = heroCard();
+    $('bots').innerHTML = heroCard('ta') + heroCard('ta41');
     const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
     $('others').innerHTML = OTHERS.map(miniCard).join('');
     openMore.forEach((b) => { const x = document.querySelector(`#others details[data-more="${b}"]`); if (x) x.open = true; });
-    drawHero();
+    drawHero('ta'); drawHero('ta41');
     drawChart();
     renderUsd();
     renderList();
@@ -1152,7 +1171,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   }
   let rT = null;
-  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) { drawHero(); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) { drawHero('ta'); drawHero('ta41'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } }, 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
   if (key) start(); else lock('');
 })();

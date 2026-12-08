@@ -600,3 +600,62 @@ test('a candle first seen more than 45 minutes after its close is too late for b
   const s = await experiment.state();
   assert.equal(s.bots.ta.open.length + s.bots.model.open.length, 0);
 });
+
+// ---- 8 Dec: version 2 of the chart reader ("ta41"): the same rule on all 41 markets of api/_lib/universe41.js ----
+test('version 2 takes the same gold trade as version 1 on its own $5,000, and a US stock on its half-past-the-hour candles that version 1 never trades', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  mem.set('tp:catalog', { at: Date.now(), map: { Tesla: ['5.Equities/US', 2] } });   // XM's symbol list (Redis on the site)
+  const g = wave2Candles(HOUR, 2900, 1, 60), gl = g.candles[g.candles.length - 1][4];
+  const feeds = goldFeeds(g.candles, gl);
+  // Tesla: the same chart at a tenth of the size; its hourly bars start at :30, the last one closes at 10:30
+  const t = wave2Candles(HOUR, 300, 0.1, 60), half = 30 * 60000;
+  const tc = withHistory(t.candles.map(([tm, o, h, l, c]) => [tm + half, o, h, l, c]), 40), tl = tc[tc.length - 1][4];
+  feeds.TSLA = { hourly: [...tc, [U(10, 30), tl, tl + 0.1, tl - 0.1, tl]], price: tl };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  const r1 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.deepEqual([r1.own_checked, r1.own41_checked], [1, 1], 'gold for both (Tesla\'s candle that closed at 09:30 is too late)');
+  let s = await experiment.state();
+  assert.equal(s.starts.ta41, 5000);
+  assert.ok(s.meta.bots_started.ta41);
+  const v1 = s.bots.ta.open[0], v2 = s.bots.ta41.open[0];
+  assert.equal(s.bots.ta41.open.length, 1);
+  assert.match(v2.id, /^o41-GOLD-H1-/);
+  assert.deepEqual([v2.entry, v2.sl, v2.volume, v2.spread, v2.target], [v1.entry, v1.sl, v1.volume, v1.spread, 'trailing'], 'the same trade on its own account');
+  assert.equal(s.bots.ta41.log[0].act, 'took');
+  // 10:50: Tesla's candle that closed at 10:30 (20 minutes ago)
+  const r2 = await experiment.run({ now: new Date(U(10, 50)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.deepEqual([r2.own_checked, r2.own41_checked], [0, 1]);
+  s = await experiment.state();
+  assert.equal(s.bots.ta.open.length, 1, 'version 1 does not trade Tesla');
+  const ts = s.bots.ta41.open.find((p) => p.own.mk === 'TSLA');
+  assert.ok(ts, JSON.stringify(s.bots.ta41.log.slice(0, 2)));
+  assert.equal(ts.symbol, 'Tesla');
+  assert.equal(ts.market, 'Tesla');
+  assert.equal(ts.direction, 'BUY');
+  assert.equal(ts.own.off, half);
+  assert.equal(ts.own.candle, new Date(U(10, 30)).toISOString());
+  assert.equal(ts.spread, Math.round(6.97 / 1e4 * tl * 100) / 100, "XM's spread as a share of the price");
+  assert.ok(ts.risk_amount >= 40 && ts.risk_amount <= 60, `1% of $5,000, got ${ts.risk_amount}`);
+  assert.equal(s.own_rule41.groups.length, 6);
+  // "Why this trade?" rebuilds Tesla's chart on the same half-hour candles
+  const x = await experiment.explain({ bot: 'ta41', id: ts.id, fetchChart: yahoo(feeds), nowMs: U(11) });
+  assert.equal(x.kind, 2);
+  assert.equal(x.candles[x.decision.index][0] + HOUR, U(10, 30), 'the decision candle closed at 10:30');
+  assert.equal(x.replay.same, true);
+});
+
+test('the chart reader reads hourly bars that start at :30 on that offset, and moves a trailing stop at those closes', () => {
+  const half = 30 * 60000, bars = Array.from({ length: 10 }, (_, k) => [U(1) + half + k * HOUR, 1, 2, 0.5, 1.5]);
+  assert.equal(own.offsetOf(bars), half);
+  assert.equal(own.offsetOf(bars.map((b) => [b[0] - half, ...b.slice(1)])), 0);
+  const h4 = own.resample(bars, 240, half);
+  assert.deepEqual(h4.map((c) => new Date(c[0]).toISOString().slice(11, 16)), ['00:30', '04:30', '08:30']);
+  const c = own.latestCandle(bars, 60, U(11), half);
+  assert.equal(c.t, U(10, 30), 'the 1-hour candle that closed at 10:30');
+  // a buy at 100 with a stop at 95 (trail 1.5 x 2): it moves only at the :30 hourly closes
+  const p = { direction: 'BUY', entry: 100, sl: 95, tp: null, spread: 0, opened_at: new Date(U(10, 30)).toISOString(),
+    own: { mk: 'TSLA', tf: 60, off: half, trail: { mult: 1.5, act: 1, atr: 2, sl0: 95 } } };
+  const five = [[U(10, 30), 100, 106, 100, 106], [U(10, 55), 106, 111, 106, 110], [U(11, 25), 110, 110.5, 109, 110]];
+  assert.deepEqual(own.walk(p, { hourly: [], five, price: 110 }, U(11, 40)), { sl: 108 }, 'moved at 11:30 to 111 - 3');
+  assert.deepEqual(own.walk(p, { hourly: [], five: five.slice(0, 2), price: 110 }, U(11, 10)), { sl: 95 }, 'not at 11:00');
+});

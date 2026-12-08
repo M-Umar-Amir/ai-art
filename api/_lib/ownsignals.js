@@ -25,10 +25,16 @@
 // Per $10 at risk after XM's spread: picked-on period +$0.64 over 592 trades (textbook rule -$0.40 over 1,529);
 // six unseen months +$4.04 +-1.43 over 183 trades (textbook +$0.40 +-0.70 over 479). Trades opened before the
 // upgrade keep their Elliott target and fixed stop.
+// VERSION 2, 8 Dec 2026 (user: "2 versions, first version is to keep current 5, second version includes all"): the
+// same rule on all 41 instruments of api/_lib/universe41.js (ALL below; the experiment's bot "ta41"). Markets whose
+// hourly bars start at half past the hour (US stocks, Hang Seng) are read on that offset (offsetOf): their 1-hour and
+// 4-hour candles close at :30, as in the test (chartread_upgrade45.js). The five of version 1 have offset 0, so
+// nothing changes for them.
 // Prices are Yahoo's (futures for gold, silver, Nasdaq and oil; delayed about 10 minutes). Entry, stop,
 // target and exit all use that one price feed, so the account is consistent; XM's own prices differ by a
 // little basis.
 const chartread = require('./chartread');
+const universe = require('./universe41');
 
 const MARKETS = {
   GOLD: { name: 'Gold', yahoo: 'GC=F', symbol: 'GOLD', spread: 0.35 },
@@ -38,6 +44,9 @@ const MARKETS = {
   BTC: { name: 'Bitcoin', yahoo: 'BTC-USD', symbol: 'BTCUSD', spread: 40 },
 };
 // spreads: the median XM quoted on each market (what the test paid)
+// Version 2's 41 markets: the five above as they are, the rest with XM's spread as a share of the price (bp).
+const ALL = Object.fromEntries(universe.LIST.map(([key, name, group, symbol, yahoo, bp]) =>
+  [key, MARKETS[key] ? { ...MARKETS[key], group, bp } : { name, yahoo, symbol, group, bp }]));
 const TFS = { H1: 60, H4: 240 };
 const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
 // the upgrade (8 Dec): trailing stop and the big-picture charts
@@ -67,12 +76,13 @@ const BACKTEST = {
 
 const round = (v, d) => Number(Number(v).toFixed(d));
 
-// hourly [[t, o, h, l, c]] -> chart candles in UTC buckets (as the test built them)
-function resample(k, tfMin) {
+// hourly [[t, o, h, l, c]] -> chart candles in UTC buckets (as the test built them); off: the minute (in ms) the
+// market's hourly bars start at (0, or 30 minutes for US stocks and the Hang Seng)
+function resample(k, tfMin, off = 0) {
   const ms = tfMin * 60000, out = [];
   let cur = null;
   for (const b of k) {
-    const s = Math.floor(b[0] / ms) * ms;
+    const s = Math.floor((b[0] - off) / ms) * ms + off;
     if (!cur || cur[0] !== s) { if (cur) out.push(cur); cur = [s, b[1], b[2], b[3], b[4]]; }
     else { if (b[2] > cur[2]) cur[2] = b[2]; if (b[3] < cur[3]) cur[3] = b[3]; cur[4] = b[4]; }
   }
@@ -83,9 +93,16 @@ function resample(k, tfMin) {
 // The newest closed candle of a chart: { t: its closing time, window: the last 120 candles } or { t, none }.
 // hourly: closed hourly bars only. A chart candle counts only when the hourly bar that ends it exists (a
 // session break leaves it out, as in the test).
-function latestCandle(hourly, tfMin, nowMs) {
+// The minute most hourly bars start at (in ms): 0 for futures, currencies and crypto, 30 minutes for US stocks.
+function offsetOf(hourly) {
+  const n = {};
+  for (const b of hourly || []) { const o = ((b[0] % HOUR) + HOUR) % HOUR; n[o] = (n[o] || 0) + 1; }
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] >= 0.6 * hourly.length ? Number(top[0]) : 0;
+}
+function latestCandle(hourly, tfMin, nowMs, off = 0) {
   if (!hourly || !hourly.length) return null;
-  const cs = resample(hourly, tfMin), ends = new Set(hourly.map((b) => b[0] + HOUR));
+  const cs = resample(hourly, tfMin, off), ends = new Set(hourly.map((b) => b[0] + HOUR));
   let j = cs.length - 1;
   while (j >= 0 && cs[j][0] + tfMin * 60000 > nowMs) j--;
   if (j < 0) return null;
@@ -153,9 +170,9 @@ function trendAt(hourly, ms, off, at) {
   const w = cs.slice(-WIN), zz = chartread.zigzag(w, 1.5 * chartread.atr(w)), tr = chartread.trendOf(w, zz.pivots);
   return { s: tr.s, word: tr.word };
 }
-function topDown(j, c, hourly, at) {
+function topDown(j, c, hourly, at, off = 0) {
   const side = j.side === 'BUY' ? 1 : -1;
-  const d1 = trendAt(hourly, 24 * HOUR, 22 * HOUR, at), h4 = trendAt(hourly, 4 * HOUR, 0, at);
+  const d1 = trendAt(hourly, 24 * HOUR, 22 * HOUR + off, at), h4 = trendAt(hourly, 4 * HOUR, off, at);
   const zz = chartread.zigzag(c, 1.5 * j.atr);
   const dv = chartread.divergenceOf(c, zz, side, j.atr), fz = chartread.fibZoneOf(j.wave, j.info.fib);
   const info = { ...j.info, d1: d1 ? d1.word : 'not enough daily candles', d1s: d1 ? d1.s : null, h4: h4 ? h4.word : 'not enough 4-hour candles', h4s: h4 ? h4.s : null,
@@ -169,22 +186,25 @@ function topDown(j, c, hourly, at) {
 }
 
 // Yahoo prices: closed hourly bars (six months: the daily chart needs 120 days) for every market; five-minute bars (five days) for the
-// markets with an open trade, to see exactly when a stop or target was reached.
-async function load({ fetchChart, nowMs = Date.now(), fine = [] } = {}) {
+// markets with an open trade, to see exactly when a stop or target was reached. markets: MARKETS (version 1) or ALL
+// (version 2: 41 markets, read 8 at a time so Yahoo is not asked for everything at once). off: see offsetOf.
+async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKETS, limit = 8 } = {}) {
   const fc = fetchChart || require('./market').fetchChart;
-  const keys = Object.keys(MARKETS), out = {};
-  await Promise.all(keys.map(async (mk) => {
+  const keys = Object.keys(markets), out = {};
+  let next = 0;
+  const one = async (mk) => {
     try {
-      const h = await fc(MARKETS[mk].yahoo, '60m', '6mo');
+      const h = await fc(markets[mk].yahoo, '60m', '6mo');
       const hourly = h.candles.filter((b) => b.t + HOUR <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
       let five = [];
       if (fine.includes(mk)) {
-        try { five = (await fc(MARKETS[mk].yahoo, '5m', '5d')).candles.filter((b) => b.t + 300000 <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]); } catch (e) { five = []; }
+        try { five = (await fc(markets[mk].yahoo, '5m', '5d')).candles.filter((b) => b.t + 300000 <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]); } catch (e) { five = []; }
       }
       const last = five.length ? five[five.length - 1][4] : hourly.length ? hourly[hourly.length - 1][4] : null;
-      out[mk] = { hourly, five, price: Number.isFinite(h.price) ? h.price : last };
+      out[mk] = { hourly, five, price: Number.isFinite(h.price) ? h.price : last, off: offsetOf(hourly) };
     } catch (e) { out[mk] = null; }
-  }));
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, keys.length) }, async () => { while (next < keys.length) await one(keys[next++]); }));
   return out;
 }
 
@@ -204,7 +224,7 @@ function walk(p, px, nowMs) {
   const bars = [...after.filter((b) => b[0] + HOUR <= fineFrom).map((b) => [b[0], b[2], b[3], b[4], HOUR]),
     ...px.five.filter((b) => b[0] >= openMs).map((b) => [b[0], b[2], b[3], b[4], 300000])];
   const sp = p.spread || 0, close = (price, reason, at) => ({ exit: { price: side < 0 ? round(price + sp, 5) : price, reason, at: Math.min(at, nowMs) } });
-  const sl0 = tr ? tr.sl0 : p.sl, sd = Math.abs(p.entry - sl0);
+  const sl0 = tr ? tr.sl0 : p.sl, sd = Math.abs(p.entry - sl0), off = p.own.off || 0;   // hourly closes at :30 for US stocks
   let stop = sl0, best = p.entry, lastBefore = null;
   for (const [t, h, l, cl, len] of bars) {
     if (t + len > deadline) break;
@@ -214,7 +234,7 @@ function walk(p, px, nowMs) {
     if (!tr) continue;
     best = side > 0 ? Math.max(best, h) : Math.min(best, l);
     // the stop moves only at an hourly close (as tested on hourly bars)
-    if ((t + len) % HOUR === 0 && side * (best - p.entry) >= tr.act * sd) {
+    if ((t + len - off) % HOUR === 0 && side * (best - p.entry) >= tr.act * sd) {
       const ts = Number((best - side * tr.mult * tr.atr).toPrecision(8));   // saved as it is used: the exit price = the stop shown
       stop = side > 0 ? Math.max(stop, ts) : Math.min(stop, ts);
     }
@@ -224,4 +244,5 @@ function walk(p, px, nowMs) {
 }
 function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
-module.exports = { MARKETS, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, TRAIL, resample, latestCandle, judge, topDown, recheck, load, walk, exitOf };
+module.exports = { MARKETS, ALL, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, TRAIL, resample, offsetOf, latestCandle,
+  judge, topDown, recheck, load, walk, exitOf };
