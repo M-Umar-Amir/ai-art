@@ -59,45 +59,53 @@ function addCard(c) {
 let record = new Map();   // uid -> Tradepedia detail
 const fetchDetail = async (uid) => { if (!record.has(uid)) throw new Error('no record'); return clone(record.get(uid)); };
 
-test('each bot judges by its own learner, after the spread', () => {
-  const c = card('A1', { ev: 1.0, p: 0.1 });
-  // learned points: (1.0 x 100 - 3) / (100 + 3)
-  assert.equal(experiment.edgeOf('lp', c, 3).edge, 0.942);
-  // model: 0.1 x (3 x 100 - 3) / 103 - 0.9
-  assert.equal(experiment.edgeOf('model', c, 3).edge, -0.612);
-  assert.equal(experiment.edgeOf('model', { ...c, ml: { why: 'model not trained yet' } }, 3).edge, null);
-});
+// ---- the dollar bot (7 Dec); since 8 Dec night the only bot that reads the desk's Tradepedia signals ----
+const dollar = require('./dollar');
+// A dollar reading: gold moves opposite the dollar (clear link), Bitcoin has none; the dollar fell
+// 0.4% in the 24 hours before 10:00 UTC.
+function usdSnap() {
+  const recent = [];
+  for (let h = 40; h >= 0; h--) recent.push([U(10) - h * 3600000, h >= 24 ? 100.4 : 100]);
+  return { at: new Date(U(10)).toISOString(), recent,
+    markets: { gold: { r30: -0.6, r7: -0.5, beta: -1.5 }, silver: { r30: -0.4, r7: -0.3, beta: -2 },
+      btc: { r30: 0.02, r7: 0.1, beta: 0.1 }, nasdaq: { r30: 0.1, r7: 0.2, beta: 0.5 } } };
+}
+const usdRun = (o) => experiment.run({ fetchDetail, dollarLoad: async () => usdSnap(), ...o });
+function goldCard(id, dir = 'BUY', act = T(10)) {
+  const buy = dir === 'BUY';
+  const raw = { uid: `U${id}`, symbol: 'GOLD', timeframe: 'H1', name: 'Breakout', en: 3800, s2: buy ? 3792 : 3808, t1: buy ? 3830 : 3770,
+    score: 7, trendQuality: 6, activationDate: act, currentStatus: 'Activated' };
+  return { id: `tp-${id}`, source: 'tradepedia', created_at: new Date(U(10, 1)).toISOString(), status: 'skipped', broker_symbol: 'GOLD',
+    signal: { symbol: 'GOLD', direction: dir, entry: 3800, sl: raw.s2, tp: raw.t1, target: 't1', provider_id: raw.uid },
+    tp_raw: raw, ml: { p: 0.1, rr: 3.75, ev: 0 }, rb: { ev: -1 } };
+}
 
-test('a run: the learned-points bot takes the trade, the model bot no longer reads Tradepedia, nothing of the desk is written', async () => {
+test('a run: three bots (the model and learned-points bots were removed 8 Dec night); the dollar bot reads the desk\'s new signals once; nothing of the desk is written', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   // first run starts the experiment: cards from before it are never picked up
-  addCard({ ...card('OLD'), created_at: new Date(U(9)).toISOString() });
-  const first = await experiment.run({ now: new Date(U(10)), fetchDetail });
+  addCard({ ...goldCard('OLD'), created_at: new Date(U(9)).toISOString() });
+  const first = await usdRun({ now: new Date(U(10)) });
   assert.equal(first.signals, 0);
 
-  addCard(card('A1', { ev: 1.0, p: 0.1 }));                                        // lp likes it, model does not
-  addCard(card('B2', { status: 'finished' }));                                     // the desk saw it after it ended: never traded
-  addCard({ ...card('C3'), id: 'ro1-tp-C3' });                                     // a re-opened desk trade: not the bots' business
-  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
+  addCard(goldCard('A1'));                                                         // the dollar fell: a gold buy fits
+  addCard({ ...goldCard('B2'), status: 'finished' });                              // the desk saw it after it ended: never traded
+  addCard({ ...goldCard('C3'), id: 'ro1-tp-C3' });                                 // a re-opened desk trade: not the bots' business
+  const r = await usdRun({ now: new Date(U(10, 5)) });
   assert.equal(r.signals, 1);
   assert.equal(r.opened, 1);
 
   const s = await experiment.state();
-  const lp = s.bots.lp, model = s.bots.model;
-  assert.equal(lp.open.length, 1);
-  assert.equal(model.open.length, 0);
-  const p = lp.open[0];
-  assert.equal(p.entry, 3003);                     // a buy fills one spread above Tradepedia's entry
+  assert.deepEqual(Object.keys(s.bots).sort(), ['ta', 'ta41', 'usd']);
+  assert.equal(s.learners, undefined);
+  const p = s.bots.usd.open[0];
   assert.equal(p.opened_at, new Date(U(10)).toISOString());   // at activation
-  assert.equal(p.volume, 0.1);                     // 1% of $1,000 on a 103-point stop: 0.1 lot = $10.30
-  assert.equal(p.risk_amount, 10.3);
-  assert.equal(lp.log[0].act, 'took');
-  assert.ok(!model.log.some((e) => e.id === 'tp-A1'), 'the model bot finds its own trades since 7 Dec night');
-  assert.deepEqual([lp.stats.seen, lp.stats.taken, model.stats.seen], [1, 1, 0]);
-  assert.ok(s.meta.model_own && s.meta.lp_rules);
+  assert.ok(p.entry > 3800, 'a buy fills one spread above Tradepedia\'s entry');
+  assert.ok(p.risk_amount >= 8 && p.risk_amount <= 12, `about 1% of $1,000, got ${p.risk_amount}`);
+  assert.equal(s.bots.usd.log[0].act, 'took');
+  assert.ok(s.meta.bots_removed && s.meta.bots_removed.bots.join() === 'lp,model');
 
   // the same card is never judged twice
-  const again = await experiment.run({ now: new Date(U(10, 20)), fetchDetail });
+  const again = await usdRun({ now: new Date(U(10, 20)) });
   assert.equal(again.signals, 0);
 
   // only exp:* keys were ever written
@@ -105,50 +113,70 @@ test('a run: the learned-points bot takes the trade, the model bot no longer rea
 });
 
 test('a trade closes on Tradepedia\'s record, at the moment it happened', async () => {
-  record.set('UA1', { uid: 'UA1', at: U(11), tfSec: 1800, candles: [[U(10), 3000, 3010, 2890, 2895]],
-    raw: { ...card('A1').tp_raw, reachedStopDate: T(10, 40), currentStatus: 'Stop' } });
-  const r = await experiment.run({ now: new Date(U(11)), fetchDetail });
+  const p0 = (await experiment.state()).bots.usd.open[0];
+  record.set('UA1', { uid: 'UA1', at: U(11), tfSec: 3600, candles: [[U(10), 3800, 3805, 3790, 3791]],
+    raw: { ...goldCard('A1').tp_raw, reachedStopDate: T(10, 40), currentStatus: 'Stop' } });
+  const r = await usdRun({ now: new Date(U(11)) });
   assert.equal(r.closed, 1);
   const s = await experiment.state();
-  const c = s.bots.lp.closed[0];
-  assert.equal(c.exit, 2900);
-  assert.equal(c.pnl, -10.3);
+  const c = s.bots.usd.closed[0];
+  assert.equal(c.exit, 3792);
   assert.equal(c.reason, 'stop-loss');
   assert.equal(c.closed_at, new Date(U(10, 40)).toISOString());
-  assert.equal(s.bots.lp.balance, 989.7);
-  assert.equal(s.bots.model.balance, 5000, 'its own-trade account starts with $5,000');
-  assert.equal(s.bots.lp.open.length, 0);
+  assert.ok(c.pnl < 0 && Math.abs(c.pnl) <= p0.risk_amount + 0.01, `the planned loss, got ${c.pnl}`);
+  assert.equal(s.bots.usd.balance, Math.round((1000 + c.pnl) * 100) / 100);
+  assert.equal(s.bots.usd.open.length, 0);
 });
 
-test('money freed by a close counts before a later signal is judged, not before an earlier one', async (t) => {
+test('money freed by a close counts before a later signal is judged, not before an earlier one', async () => {
   mem.clear(); writes.length = 0; record = new Map();
-  // 17 ETH buys: the learned points' limit of 2 crypto trades the same way is lifted for this test
-  const limit = experiment.LP.maxSameWayCrypto;
-  experiment.LP.maxSameWayCrypto = Infinity;
-  t.after(() => { experiment.LP.maxSameWayCrypto = limit; });
-  const mk = (id, act) => { const c = card(id, { act }); c.tp_raw.uid = `U${id}`; c.signal.provider_id = `U${id}`; return c; };
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
-  // 0.1 lot of ETH needs $60 of margin (+20% buffer): 16 trades fit in $1,000, the 17th does not
-  for (let i = 0; i < 17; i++) addCard(mk(`M${i}`, T(10)));
-  const r1 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
-  assert.equal(r1.opened, 16);
+  await usdRun({ now: new Date(U(9, 55)) });
+  // more gold buys than the $1,000 account can hold: the risk limits block the rest
+  for (let i = 0; i < 40; i++) addCard(goldCard(`M${i}`));
+  const r1 = await usdRun({ now: new Date(U(10, 5)) });
   let s = await experiment.state();
-  assert.equal(s.bots.lp.log.filter((x) => x.act === 'blocked').length, 1);
-  assert.match(s.bots.lp.log.find((x) => x.act === 'blocked').why, /margin/);
+  const blocked = s.bots.usd.log.filter((x) => x.act === 'blocked').length;
+  assert.ok(r1.opened > 0 && blocked > 0 && r1.opened + blocked === 40, `opened ${r1.opened}, blocked ${blocked}`);
 
   // M0 hits its stop at 10:40. X activated at 10:30 (still full), Y at 10:50 (after the close)
-  record.set('UM0', { uid: 'UM0', at: U(11), tfSec: 1800, candles: [[U(10), 3000, 3010, 2890, 2895]],
-    raw: { ...mk('M0', T(10)).tp_raw, reachedStopDate: T(10, 40), currentStatus: 'Stop' } });
-  addCard({ ...mk('X', T(10, 30)), created_at: new Date(U(10, 31)).toISOString() });
-  addCard({ ...mk('Y', T(10, 50)), created_at: new Date(U(10, 51)).toISOString() });
-  const r2 = await experiment.run({ now: new Date(U(11)), fetchDetail });
+  record.set('UM0', { uid: 'UM0', at: U(11), tfSec: 3600, candles: [[U(10), 3800, 3805, 3790, 3791]],
+    raw: { ...goldCard('M0').tp_raw, reachedStopDate: T(10, 40), currentStatus: 'Stop' } });
+  addCard({ ...goldCard('X', 'BUY', T(10, 30)), created_at: new Date(U(10, 31)).toISOString() });
+  addCard({ ...goldCard('Y', 'BUY', T(10, 50)), created_at: new Date(U(10, 51)).toISOString() });
+  const r2 = await usdRun({ now: new Date(U(11)) });
   assert.equal(r2.closed, 1);
   s = await experiment.state();
-  const act = (id) => s.bots.lp.log.find((x) => x.id === `tp-${id}`).act;
+  const act = (id) => s.bots.usd.log.find((x) => x.id === `tp-${id}`).act;
   assert.equal(act('X'), 'blocked');
   assert.equal(act('Y'), 'took');
-  assert.equal(s.bots.lp.open.length, 16);
-  assert.ok(s.bots.lp.open.every((p) => p.risk_amount >= 8 && p.risk_amount <= 12));
+  assert.equal(s.bots.usd.open.length, r1.opened);
+});
+
+test('the model bot and the learned-points bot were removed: their open paper trades close once at the last price seen, then nothing reads or writes them', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  // as on the site before the removal: an existing experiment with both bots holding trades
+  mem.set(experiment.X.meta, { started_at: new Date(U(8)).toISOString(), bots_started: { usd: new Date(U(8)).toISOString(), ta: new Date(U(8)).toISOString(), ta41: new Date(U(8)).toISOString() } });
+  mem.set(experiment.X.bal('lp'), 856.32);
+  mem.set(experiment.X.pos('lp'), { 'tp-L': { id: 'tp-L', symbol: 'GOLD', direction: 'SELL', volume: 0.01, entry: 3800, sl: 3808, risk_amount: 8, opened_at: new Date(U(9)).toISOString(), uid: 'UL' } });
+  mem.set(experiment.X.bal('model'), 4950.2);
+  mem.set(experiment.X.pos('model'), { 'mdl-B': { id: 'mdl-B', symbol: 'GOLD', direction: 'BUY', volume: 0.02, entry: 3800, sl: 3790, risk_amount: 20, spread: 0.35, opened_at: new Date(U(9)).toISOString(), own: { mk: 'GOLD', tf: 60 } } });
+  mem.set(experiment.X.snap, { at: new Date(U(9, 45)).toISOString(), marks: { 'tp-L': 3790, 'mdl-B': 3810 } });
+  const r = await experiment.run({ now: new Date(U(10)), fetchDetail });
+  assert.equal(r.removed.lp.closed, 1); assert.equal(r.removed.model.closed, 1);
+  assert.equal(r.removed.lp.balance, 865.97, 'the sell closes one spread above the last price: +$9.65');
+  assert.equal(r.removed.model.balance, 4970.2, 'the buy at the last price: +$20');
+  assert.equal(mem.get(experiment.X.closed('lp'))[0].reason, 'bot removed');
+  assert.equal(mem.get(experiment.X.pos('model'))['mdl-B'], undefined);
+  const meta = mem.get(experiment.X.meta);
+  assert.deepEqual(meta.bots_removed.bots, ['lp', 'model']);
+  // the next run leaves them alone
+  writes.length = 0;
+  const r2 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail });
+  assert.equal(r2.removed, undefined);
+  assert.ok(![...new Set(writes)].some((k) => /^exp:(lp|model):/.test(k)), 'nothing of theirs is written again');
+  const st = await experiment.state();
+  assert.deepEqual(Object.keys(st.bots).sort(), ['ta', 'ta41', 'usd']);
+  assert.equal(st.starts.model, undefined);
 });
 
 test('a sell closes one spread above the level', () => {
@@ -160,26 +188,6 @@ test('a sell closes one spread above the level', () => {
   assert.equal(ex.reason, 'take-profit');
   assert.equal(ex.at, U(11));
 });
-
-// ---- the dollar bot (7 Dec) ----
-const dollar = require('./dollar');
-// A dollar reading: gold moves opposite the dollar (clear link), Bitcoin has none; the dollar fell
-// 0.4% in the 24 hours before 10:00 UTC.
-function usdSnap() {
-  const recent = [];
-  for (let h = 40; h >= 0; h--) recent.push([U(10) - h * 3600000, h >= 24 ? 100.4 : 100]);
-  return { at: new Date(U(10)).toISOString(), recent,
-    markets: { gold: { r30: -0.6, r7: -0.5, beta: -1.5 }, silver: { r30: -0.4, r7: -0.3, beta: -2 },
-      btc: { r30: 0.02, r7: 0.1, beta: 0.1 }, nasdaq: { r30: 0.1, r7: 0.2, beta: 0.5 } } };
-}
-function goldCard(id, dir = 'BUY') {
-  const buy = dir === 'BUY';
-  const raw = { uid: `U${id}`, symbol: 'GOLD', timeframe: 'H1', name: 'Breakout', en: 3800, s2: buy ? 3792 : 3808, t1: buy ? 3830 : 3770,
-    score: 7, trendQuality: 6, activationDate: T(10), currentStatus: 'Activated' };
-  return { id: `tp-${id}`, source: 'tradepedia', created_at: new Date(U(10, 1)).toISOString(), status: 'skipped', broker_symbol: 'GOLD',
-    signal: { symbol: 'GOLD', direction: dir, entry: 3800, sl: raw.s2, tp: raw.t1, target: 't1', provider_id: raw.uid },
-    tp_raw: raw, ml: { p: 0.1, rr: 3.75, ev: 0 }, rb: { ev: -1 } };
-}
 
 test('which markets the dollar bot follows', () => {
   assert.equal(dollar.marketOf('GOLD'), 'gold');
@@ -211,9 +219,6 @@ test('the dollar bot buys gold when the dollar has fallen, passes on a sell, and
   assert.match(sell.why, /points the other way/);
   assert.equal(usd.log.find((x) => x.id === 'tp-E1'), undefined, 'ETH is not one of its markets');
   assert.deepEqual([usd.stats.seen, usd.stats.taken, usd.stats.passed, usd.stats.other], [2, 1, 1, 1]);
-  // the other bots record what the dollar said on gold signals, for later study
-  assert.equal(s.bots.lp.log.find((x) => x.id === 'tp-G1').usd.agrees, true);
-  assert.equal(s.bots.lp.log.find((x) => x.id === 'tp-G2').usd.agrees, false);
   assert.ok(s.meta.bots_started.usd);
   assert.deepEqual([...new Set(writes)].filter((k) => !k.startsWith('exp:')), []);
 });
@@ -343,7 +348,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.ok(!ta.log.some((e) => e.id === 'tp-OWN1'), 'no Tradepedia signal in its log');
   assert.equal(ta.log[0].act, 'took');
   assert.equal(ta.stats.seen, 1);
-  assert.ok(s.bots.lp.log.some((e) => e.id === 'tp-OWN1'), 'the other bots still see it');
+  assert.ok(s.bots.usd.log.some((e) => e.id === 'tp-OWN1'), 'the dollar bot still reads it');
   assert.equal(s.own_rule.trades, 164, 'the test of the rule with the spread limit (8 Dec evening)');
   assert.ok(s.meta.ta_fix && s.meta.ta_fix.maxSpreadOfStop === 0.1 && s.meta.ta_fix.skip41.includes('fx'));
   assert.ok(s.meta.ta41_aplus && s.meta.ta41_aplus.markets.length === 20);
@@ -427,26 +432,7 @@ test('the page shows the dollar profit of a GBPJPY trade, and "unknown" (not $0)
   } finally { market.usdRate = realRate; }
 });
 
-// ---- 7 Dec night: the learned points' two limits, sells sized with the spread, the model bot's own trades ----
-test('the learned-points bot skips a signal whose spread eats over a quarter of the stop, and a third crypto trade the same way', async () => {
-  const acct = { balance: 1000, positions: [] };
-  const c = card('L1');
-  assert.equal(experiment.lpLimit(acct, c, 3), null, 'a 3-point spread on a 100-point stop is fine');
-  assert.match(experiment.lpLimit(acct, { ...c, tp_raw: { ...c.tp_raw, s2: 2990 } }, 3), /spread is 30% of the stop/);
-  const two = { balance: 1000, positions: [{ symbol: 'ETHUSD', direction: 'BUY' }, { symbol: 'ETHUSD', direction: 'BUY' }] };
-  assert.match(experiment.lpLimit(two, c, 3), /already 2 crypto buys open/);
-  const sell = { ...c, signal: { ...c.signal, direction: 'SELL' } };
-  assert.equal(experiment.lpLimit(two, sell, 3), null, 'the other way is a different bet');
-
-  mem.clear(); writes.length = 0; record = new Map();
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });
-  for (const id of ['E1', 'E2', 'E3']) { const k = card(id); k.tp_raw.uid = `U${id}`; addCard(k); }
-  await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
-  const lp = (await experiment.state()).bots.lp;
-  assert.equal(lp.open.length, 2);
-  assert.match(lp.log.find((e) => e.act === 'passed').why, /already 2 crypto buys open/);
-});
-
+// ---- 7 Dec night: sells sized with the spread ----
 test('a sell is sized with the spread it pays at the stop; a buy and the chart reader\'s sizing are unchanged', () => {
   const acct = { balance: 1000, positions: [] }, now = new Date(U(10));
   const sell = { sym: 'GOLD', direction: 'SELL', en: 3800, sl: 3808, tp: 3770, spread: 0.35 };
@@ -459,55 +445,6 @@ test('a sell is sized with the spread it pays at the stop; a buy and the chart r
 });
 
 const ownmodel = require('./ownmodel');
-// a stand-in model: no readings matter, the intercept sets the chance (+5: about 99%, -5: about 1%)
-const fixedModel = (z) => ({ ready: true, kind: ownmodel.KIND, trained_at: new Date(U(9)).toISOString(), n: 1000, from: '', to: '',
-  mu: new Array(30).fill(0), sd: new Array(30).fill(1), miss: [], w: [z, ...new Array(30).fill(0)] });
-
-test('the model bot finds its own wave setup on gold when its model expects enough, with the chart reader\'s Elliott stop and target', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
-  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
-  const last = candles[candles.length - 1][4];
-  const feeds = goldFeeds(candles, last);
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
-  mem.set(experiment.X.ownModel, fixedModel(5));
-  const c = card('MG1'); c.broker_symbol = 'GOLD'; c.signal.symbol = 'GOLD'; c.tp_raw.symbol = 'GOLD'; addCard(c);
-  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
-  const s = await experiment.state();
-  const model = s.bots.model, ta = s.bots.ta;
-  assert.equal(model.stats.seen, 1);
-  assert.equal(model.open.length, 1, JSON.stringify(model.log.slice(0, 3)));
-  assert.equal(s.starts.model, 5000);
-  const p = model.open[0];
-  assert.equal(p.id, `mdl-GOLD-H1-${U(10)}`);
-  assert.equal(p.direction, 'BUY');
-  assert.equal(p.own.wave, 2);
-  assert.ok(p.edge >= 0.15 && p.p > 0.9);
-  assert.ok(p.risk_amount >= 40 && p.risk_amount <= 60, `1% of $5,000, got ${p.risk_amount}`);
-  assert.equal(ta.open.length, 1, 'the chart reader takes the same candle on its own account');
-  assert.equal(p.sl, ta.open[0].sl, 'the same Elliott stop');
-  assert.equal(ta.open[0].tp, null, 'the chart reader trails its stop instead of a target (8 Dec)');
-  assert.ok(!model.log.some((e) => e.id === 'tp-MG1'), 'no Tradepedia signal');
-  assert.equal(s.learners.model.own, true);
-  assert.equal(s.learners.model.lab.trades, 306);
-
-  // a model that expects little passes, and says what it expected
-  mem.clear(); writes.length = 0;
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
-  mem.set(experiment.X.ownModel, fixedModel(-5));
-  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
-  const m2 = (await experiment.state()).bots.model;
-  assert.equal(m2.open.length, 0);
-  assert.equal(m2.log[0].act, 'passed');
-  assert.ok(m2.log[0].edge < 0.15);
-
-  // no model yet (and no prices to train on): it says so and waits
-  mem.clear(); writes.length = 0;
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
-  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
-  const m3 = (await experiment.state()).bots.model;
-  assert.equal(m3.log[0].act, 'no-score');
-  assert.match(m3.log[0].why, /not trained/);
-});
 
 test('the model is a ridge logistic regression that learns which readings win', () => {
   // 600 past setups: the stronger the trend, the more often it won
@@ -557,59 +494,32 @@ test('"Why this trade?" redraws the chart the chart reader read: the waves it co
   assert.equal((await experiment.explain({ bot: 'ta', id: 'tp-OLD' })).legacy, true);
 });
 
-test('the switch: the model bot\'s Tradepedia trades still open close at the latest price, then its own account starts at $5,000', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
-  // an experiment from before the switch: the model bot has $863.32 and one ETH trade open
-  mem.set(experiment.X.meta, { started_at: new Date(U(8)).toISOString(), start_balance: 1000, rules: {}, ta_own: { from: new Date(U(8)).toISOString() }, bots_started: { usd: new Date(U(8)).toISOString(), ta: new Date(U(8)).toISOString() } });
-  mem.set(experiment.X.bal('model'), 863.32);
-  const pos = { id: 'tp-OPEN', symbol: 'ETHUSD', direction: 'BUY', volume: 0.1, entry: 3003, sl: 2900, tp: 3300, target: 't1', risk_amount: 10.3, opened_at: new Date(U(9)).toISOString(), uid: 'UOPEN', tf: 'M30' };
-  mem.set(experiment.X.pos('model'), { 'tp-OPEN': pos });
-  record.set('UOPEN', { uid: 'UOPEN', at: U(10), tfSec: 1800, candles: [[U(9, 30), 3000, 3030, 2995, 3020]], raw: { en: 3000, s2: 2900, t1: 3300, currentStatus: 'Activated' } });
-  await experiment.run({ now: new Date(U(10, 5)), fetchDetail });
-  const s = await experiment.state();
-  const m = s.bots.model;
-  assert.equal(m.open.length, 0);
-  assert.equal(m.closed[0].reason, 'switched to its own trades');
-  assert.equal(m.closed[0].exit, 3020);
-  assert.equal(m.closed[0].pnl, 1.7);
-  assert.equal(m.balance, 5000);
-  assert.equal(s.meta.model_own.before.end, 865.02);
-  assert.equal(s.meta.bots_started.model, s.meta.model_own.from);
-  assert.equal(s.starts.model, 5000);
-  // the next run changes nothing more
-  await experiment.run({ now: new Date(U(10, 20)), fetchDetail });
-  assert.equal((await experiment.state()).bots.model.balance, 5000);
-});
-
-test('both own-trade bots wait 15 minutes after a candle closes (Yahoo\'s futures prices run about 10 minutes late) and judge it once, up to 45 minutes', async () => {
+test('the chart reader waits 15 minutes after a candle closes (Yahoo\'s futures prices run about 10 minutes late) and judge it once, up to 45 minutes', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
   const feeds = goldFeeds(candles, last);
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
-  mem.set(experiment.X.ownModel, fixedModel(5));
   const r1 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r1.own_checked, r1.model_checked], [0, 0], 'too early at 10:05');
+  assert.equal(r1.own_checked, 0, 'too early at 10:05');
   const r2 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r2.own_checked, r2.model_checked], [1, 1]);
+  assert.equal(r2.own_checked, 1);
   const r3 = await experiment.run({ now: new Date(U(10, 40)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r3.own_checked, r3.model_checked], [0, 0], 'judged once');
+  assert.equal(r3.own_checked, 0, 'judged once');
   const s = await experiment.state();
   assert.equal(s.bots.ta.open.length, 1);
-  assert.equal(s.bots.model.open.length, 1);
 });
 
-test('a candle first seen more than 45 minutes after its close is too late for both bots', async () => {
+test('a candle first seen more than 45 minutes after its close is too late for the chart reader', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
   const feeds = goldFeeds(candles, last);
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
-  mem.set(experiment.X.ownModel, fixedModel(5));
   const r = await experiment.run({ now: new Date(U(10, 50)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r.own_checked, r.model_checked], [0, 0]);
+  assert.equal(r.own_checked, 0);
   const s = await experiment.state();
-  assert.equal(s.bots.ta.open.length + s.bots.model.open.length, 0);
+  assert.equal(s.bots.ta.open.length, 0);
 });
 
 // ---- 8 Dec: version 2 of the chart reader ("ta41"): the same rule on all 41 markets of api/_lib/universe41.js ----

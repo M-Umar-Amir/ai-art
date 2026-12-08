@@ -90,12 +90,12 @@ a{color:var(--blue-text)}
 h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02em}
 .sub{font-size:14px;color:var(--text-2);margin:4px 0 0}
 
-/* the rule cards inside "How the five bots work" */
+/* the rule cards inside "How the three bots work" */
 .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0;padding:0;list-style:none}
 .rules li{background:var(--fill-2);border-radius:12px;padding:12px 16px;font-size:14px}
 .rules b{display:block;font-size:15px}
 
-/* bots: the chart reader is the main bot (one big card), the other three are small cards below it */
+/* bots: the chart reader is the main bot (two big cards), the dollar bot a small card below them */
 .page-note{margin:0 0 -8px;font-size:14px;color:var(--text-2)}
 #bots{display:grid;gap:24px}
 .hero{display:grid;gap:24px;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 8%,var(--surface)) 0,var(--surface) 200px)}
@@ -114,7 +114,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .others-head h2{font-size:17px}
 .others-head .sub{margin:0}
 .others{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
-@media (min-width:720px){.others{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:720px){.others{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .bot.minor{padding:16px 20px;gap:12px;border-top-width:3px}
 .minor h3{font-size:16px;font-weight:700;margin:0;letter-spacing:-.01em}
 .minor .sub{font-size:13px;margin-top:2px}
@@ -334,8 +334,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section aria-labelledby="othersTitle">
       <div class="others-head">
-        <h2 id="othersTitle">The other test bots</h2>
-        <p class="sub">Smaller tests that run beside the two chart readers, for comparison. Open Details for how each one decides.</p>
+        <h2 id="othersTitle">The other test bot</h2>
+        <p class="sub">A smaller test that runs beside the two chart readers, for comparison. Open Details for how it decides.</p>
       </div>
       <div class="others" id="others"></div>
     </section>
@@ -343,14 +343,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     <section class="card" aria-labelledby="chartTitle">
       <div class="chart-head">
         <div>
-          <h2 id="chartTitle">The two chart readers against the other bots</h2>
-          <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 bots and the $1,000 bots compare fairly. Each step is a closed trade; open trades count once they close.</p>
+          <h2 id="chartTitle">The two chart readers against the dollar bot</h2>
+          <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 chart readers and the $1,000 dollar bot compare fairly. Each step is a closed trade; open trades count once they close.</p>
         </div>
         <div class="legend" id="legend">
           <span style="--c:var(--c-ta)"><i style="height:4px"></i><b style="color:var(--text);font-weight:600">Chart reader · 5 markets</b></span>
           <span style="--c:var(--c-ta41)"><i style="height:3px"></i><b style="color:var(--text);font-weight:600">Chart reader · A+ markets</b></span>
-          <span style="--c:var(--c-model)"><i></i>Model bot</span>
-          <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
           <span style="--c:var(--c-usd)"><i></i>Dollar bot</span>
           <span><i class="dash"></i>Start (0%)</span>
         </div>
@@ -364,8 +362,6 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="seg" role="group" aria-label="Which bot">
           <button type="button" data-bot="ta" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader 5</button>
           <button type="button" data-bot="ta41" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta41)"></span>Chart reader A+</button>
-          <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
-          <button type="button" data-bot="lp" aria-pressed="false"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
           <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
         </div>
       </div>
@@ -406,12 +402,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section class="card">
       <details class="how">
-        <summary>How the five bots work</summary>
-        <p class="how-p">The <b>chart reader</b> is the main bot, in two versions with $5,000 of paper money each. It does not use Tradepedia: it finds its own trades with Elliott waves. Since 8 Dec it reads the big picture first (the daily and 4-hour charts), then looks for the entry, and lets profits run with a trailing stop. <b>Version 1</b> trades gold, silver, the Nasdaq, crude oil and Bitcoin. <b>Version 2</b> (since 8 Dec) uses the same rule on the markets ChatGPT graded A+ in its watchlist (its top 20, since the night of 8 Dec; it started on all 41 that XM offers): the same five plus the S&amp;P 500, the Dow, the DAX, the Nikkei, the dollar index, copper, Ethereum, Nvidia, Apple, Microsoft and Amazon. It reads the four A+ currencies but does not trade them. Three smaller tests run beside them. The <b>model bot</b> (also $5,000) lets a model, trained on two years of prices, pick among the same wave setups. Two bots see the same Tradepedia signals as the desk and decide by themselves whether to trade, each on its own $1,000: one follows the <b>learned points</b>, one the <b>US dollar</b>. The point is to see which one would actually make money.</p>
+        <summary>How the three bots work</summary>
+        <p class="how-p">The <b>chart reader</b> is the main bot, in two versions with $5,000 of paper money each. It does not use Tradepedia: it finds its own trades with Elliott waves. Since 8 Dec it reads the big picture first (the daily and 4-hour charts), then looks for the entry, and lets profits run with a trailing stop. <b>Version 1</b> trades gold, silver, the Nasdaq, crude oil and Bitcoin. <b>Version 2</b> (since 8 Dec) uses the same rule on the markets ChatGPT graded A+ in its watchlist (its top 20, since the night of 8 Dec; it started on all 41 that XM offers): the same five plus the S&amp;P 500, the Dow, the DAX, the Nikkei, the dollar index, copper, Ethereum, Nvidia, Apple, Microsoft and Amazon. It reads the four A+ currencies but does not trade them. One smaller test runs beside them: the <b>dollar bot</b> sees the same Tradepedia signals as the desk and decides by itself whether to trade, on its own $1,000, by following the <b>US dollar</b>. The point is to see which one would actually make money. The model bot and the learned points bot were removed on the night of 8 Dec; their open trades closed at the last price then.</p>
         <ul class="rules">
-          <li><b>When it buys or sells</b>Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the daily and 4-hour trends both agree with the trade, the price is in a likely wave 2 or wave 4 pullback that shows RSI divergence or sits in the Fibonacci golden zone, and the last candle is not against it. Its stop starts where the wave count would be proven wrong, and it skips the trade when XM's spread would be more than a tenth of that stop distance. Model bot: on a wave 2 or wave 4 setup when its model expects at least 15% of the risk after the spread. Learned points: only when it expects a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk), never when XM's spread is over a quarter of the stop, and at most 2 crypto trades the same way. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way.</li>
+          <li><b>When it buys or sells</b>Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the daily and 4-hour trends both agree with the trade, the price is in a likely wave 2 or wave 4 pullback that shows RSI divergence or sits in the Fibonacci golden zone, and the last candle is not against it. Its stop starts where the wave count would be proven wrong, and it skips the trade when XM's spread would be more than a tenth of that stop distance. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way.</li>
           <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once, so version 2 holds about 20 trades at most.</li>
-          <li><b>When it closes</b>Chart reader: at its stop, which trails behind the best price by 1.5 times the size of an average candle once the trade is up by its stop distance, or after 48 candles. Model bot: at its stop or target, or after 48 candles. Tradepedia bots: on Tradepedia's own record (target 1, the stop, or Tradepedia closing early), the same as the desk's paper account.</li>
+          <li><b>When it closes</b>Chart reader: at its stop, which trails behind the best price by 1.5 times the size of an average candle once the trade is up by its stop distance, or after 48 candles. Dollar bot: on Tradepedia's own record (target 1, the stop, or Tradepedia closing early), the same as the desk's paper account.</li>
         </ul>
       </details>
     </section>
@@ -420,13 +416,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <details class="how">
         <summary>How the experiment stays fair</summary>
         <ul>
-          <li>Each bot uses the score its learner gave a signal when the desk first saw it, before anyone knew how it would end. The model and the learned points keep learning as usual, and the bots always use the latest version.</li>
           <li>A signal the desk only saw after Tradepedia had already ended it is never traded.</li>
           <li>Trades open at Tradepedia's entry price at the moment of activation. A buy pays XM's spread on the way in, a sell on the way out, exactly like the desk's paper account.</li>
-          <li>The learned points and the model bot use the same bar (15% of the risk, after the spread). Since the evening of 7 Dec the model bot finds its own trades on the chart reader's markets and charts, with the Elliott stops and targets the chart reader used then, the same money ($5,000) and the same 1% risk. Since 8 Dec the chart reader adds its big-picture and RSI / Fibonacci checks and a trailing stop, so the two also show what that upgrade adds. Its Tradepedia trades from before that are kept as history.</li>
           <li>Version 2 of the chart reader (added 8 Dec, with its own start date) reads the same prices and pays the same spreads as version 1 on their five markets, so it opens the same trades there. On the others it pays XM's typical spread as a share of the price. In the first test the 36 new markets lost a little in both periods, currencies most (about $6 per trade). Since the evening of 8 Dec it no longer trades currencies, and both versions skip a trade when XM's spread would be more than a tenth of the stop distance. Both limits were chosen on the earlier prices only; on the six months the rule had never seen, they lift version 2 from +$0.47 to +$1.68 per $10 at risk. Since the night of 8 Dec it reads only the 20 markets ChatGPT graded A+ (16 traded): on the same six months they made +$2.08 per $10 at risk. The grade is ChatGPT's, not picked on these prices.</li>
-          <li>The bots ignore the client's rulebook (1:2 risk-to-reward). That is on purpose: this tests the learners on their own.</li>
-          <li>The dollar bot (added 7 Dec, with its own start date) uses the dollar's 24-hour move as it stood when each signal activated. It judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals (crude added later on 7 Dec; WTI because Yahoo has more of its history than Brent's); the other bots' records also note what the dollar said on those markets, for later study.</li>
+          <li>The bots ignore the client's rulebook (1:2 risk-to-reward). That is on purpose: this tests the bots on their own.</li>
+          <li>The dollar bot (added 7 Dec, with its own start date) uses the dollar's 24-hour move as it stood when each signal activated. It judges only gold, silver, Bitcoin, Nasdaq 100 and WTI crude signals (crude added later on 7 Dec; WTI because Yahoo has more of its history than Brent's).</li>
           <li>A check runs every 15 to 30 minutes. Trades that closed in between are booked at the moment Tradepedia records, not when the check runs.</li>
         </ul>
       </details>
@@ -456,8 +450,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 (() => {
   const API = '/api/trade-exp';
   const $ = (id) => document.getElementById(id);
-  const BOTS = ['ta', 'ta41', 'model', 'lp', 'usd'];   // the chart readers first: the main bot, version 1 and version 2
-  const OTHERS = ['model', 'lp', 'usd'];           // small cards under it
+  // the model bot and the learned points bot were removed (user, 8 Dec night); the API no longer sends them
+  const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first: the main bot, version 1 and version 2
+  const OTHERS = ['usd'];              // a small card under them
   const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets' };
   const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: 'Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree, with a trailing stop',
@@ -531,7 +526,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const net = d.balance - start;
     const avg = closed.length ? closed.reduce((a, c) => a + c.pnl, 0) / closed.length : null;
     const st = d.stats || { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0 };
-    const L = S.learners[b];
+    const L = S.learners && S.learners[b];
     let check = '';
     if (L) {
       const per10 = (r) => (r == null ? '–' : usd(r * 10, true));
