@@ -543,6 +543,15 @@ test('"Why this trade?" redraws the chart the chart reader read: the waves it co
   assert.equal(x.replay.same, true, 'the same reading as when it traded');
   assert.equal(x.sl, p.sl);
   assert.ok(x.wave1 > 0);
+  // the golden-ratio check (8 Dec night): measured at the drawn swings; the bot's own reading is the close
+  const [w0, w1, w2] = x.waves;
+  assert.equal(x.fibo.kind, 2);
+  assert.ok(Math.abs(x.fibo.w2 - (w1.p - w2.p) / (w1.p - w0.p)) < 1e-3, 'wave 2 as a share of wave 1, at its lowest');
+  assert.ok(Math.abs(x.fibo.w2close - x.replay.fib) < 1e-3, 'at the close it is what the bot read');
+  assert.equal(x.fibo.beyond, w2.p <= w0.p);
+  assert.deepEqual(x.fibo.t, [w1.i - w0.i, w2.i - w1.i]);
+  assert.deepEqual(x.zone.z, [0.5, 0.65]);
+  assert.ok(x.zone.p[0] < w1.p && x.zone.p[1] < x.zone.p[0] && x.zone.from === w1.i, 'the zone hangs below the top of wave 1');
   assert.equal((await experiment.explain({ bot: 'ta', id: 'nope' })).status, 404);
   mem.set(experiment.X.pos('ta'), { 'tp-OLD': { id: 'tp-OLD', symbol: 'GBPJPY', direction: 'BUY', ta: { trend: 'strong uptrend' } } });
   assert.equal((await experiment.explain({ bot: 'ta', id: 'tp-OLD' })).legacy, true);
@@ -651,6 +660,15 @@ test('version 2 reads only the 20 markets ChatGPT graded A+ (user, 8 Dec night):
   assert.ok(!own.V2.TSLA && own.ALL.TSLA, 'Tesla stays known, so its earlier trades can still be explained');
   for (const k of Object.keys(own.MARKETS)) assert.ok(own.V2[k], k + ' of version 1 is A+');
   assert.equal(own.BACKTEST41.grade, 'A+');
+});
+
+test('the golden-ratio check flags a wave 4 that runs into wave 1 and a wave 2 past the start of wave 1', () => {
+  const { ratiosOf } = require('./explaintrade');
+  const sell = ratiosOf(4, [{ i: 0, p: 47.2 }, { i: 5, p: 45.6 }, { i: 8, p: 46.3 }, { i: 17, p: 44.8 }, { i: 22, p: 45.7 }], -1, 45.3);
+  assert.equal(sell.overlap, true); assert.equal(sell.w2beyond, false);
+  assert.ok(Math.abs(sell.w3 - 1.5 / 1.6) < 1e-3 && Math.abs(sell.w4 - 0.9 / 1.5) < 1e-3 && Math.abs(sell.w4close - 0.5 / 1.5) < 1e-3);
+  const buy = ratiosOf(2, [{ i: 0, p: 100 }, { i: 1, p: 140 }, { i: 4, p: 97 }], 1, 120);
+  assert.equal(buy.beyond, true); assert.equal(buy.w2, 1.075); assert.equal(buy.w2close, 0.5); assert.deepEqual(buy.t, [1, 3]);
 });
 
 // ---- the fix (user, 8 Dec evening: "below expectation ... please fix") ----

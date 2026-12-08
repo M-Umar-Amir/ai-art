@@ -5,10 +5,27 @@
 // the price did afterwards. The page draws it and writes the story; nothing here trades or writes.
 // Upgraded trades (8 Dec) carry trail { mult, act, atr, sl0 }: sl is where the trailing stop is now (or closed).
 // Version 2 (8 Dec, 41 markets): own.off = the minute its hourly bars start at (US stocks: 30), so its candles are rebuilt the same way.
+// The golden-ratio check (8 Dec night, user: "study golden ratios for wave formation ... some are placed too low or too
+// high"; chose "only a": explain, do not change the trading): each wave measured at its true high or low, where it is
+// drawn, the pullback also at the close (what the bot reads), plus the bot's Fibonacci zone as prices. Read-only.
 const chartread = require('./chartread');
 const own = require('./ownsignals');
 
 const HOUR = 3600000, AFTER_MAX = own.HOLD + 2, BEFORE = 10, MIN_SHOWN = 48;
+
+// pts = the counted swings in order (wave 0 = the start of wave 1 ... the pullback's extreme), side 1 buy / -1 sell
+function ratiosOf(kind, pts, side, close) {
+  const d = (a, b) => side * (b.p - a.p), r = (v) => Math.round(v * 1000) / 1000;
+  if (kind === 4) {
+    const [w0, w1, w2, w3, w4] = pts, l1 = d(w0, w1), l3 = d(w2, w3);
+    if (!(l1 > 0) || !(l3 > 0)) return null;
+    return { kind: 4, w2: r(-d(w1, w2) / l1), w3: r(l3 / l1), w4: r(-d(w3, w4) / l3), w4close: r(side * (w3.p - close) / l3),
+      w2beyond: d(w0, w2) <= 0, overlap: d(w1, w4) <= 0, t: [w1.i - w0.i, w2.i - w1.i, w3.i - w2.i, w4.i - w3.i] };
+  }
+  const [w0, w1, w2] = pts, l1 = d(w0, w1);
+  if (!(l1 > 0)) return null;
+  return { kind: 2, w2: r(-d(w1, w2) / l1), w2close: r(side * (w1.p - close) / l1), beyond: d(w0, w2) <= 0, t: [w1.i - w0.i, w2.i - w1.i] };
+}
 
 async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } = {}) {
   const fc = fetchChart || require('./market').fetchChart;
@@ -47,6 +64,14 @@ async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } =
   const wave1 = kind === 4 && n >= 3 ? legLen(P[n - 3], P[n - 2]) : n >= 1 ? legLen(P[n - 1], P[n]) : null;
   const wave3 = kind === 4 && n >= 3 ? legLen(P[n - 1], P[n]) : null;
   const exitIndex = p.closed_at ? shown.length - 1 : null;
+  const pts = marks.map(([q]) => q), close = win[win.length - 1][4];
+  const fibo = pts.length >= 3 ? ratiosOf(kind, pts, side, close) : null;
+  // the bot's golden zone (chartread.FIB_ZONE) as prices: a share of wave 1 back from its end (wave 2), or of wave 3 (wave 4)
+  let zone = null;
+  if (fibo) {
+    const [a, b] = chartread.FIB_ZONE[kind], base = kind === 4 ? pts[3] : pts[1], len = Math.abs(base.p - (kind === 4 ? pts[2] : pts[0]).p);
+    zone = { z: [a, b], p: [dg(base.p - side * a * len), dg(base.p - side * b * len)], from: base.i - from };
+  }
   const same = !p.ta || (p.ta.wave === wv.word && p.ta.trend === tr.word && p.ta.candle === cd.word);
   return {
     id: p.id, market: m.name, symbol: p.symbol, tf: p.tf, tf_min: tf, direction: p.direction, kind,
@@ -58,8 +83,8 @@ async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } =
     readings: p.ta || null,
     replay: { trend: tr.word, trend_why: tr.why, candle: cd.word, wave: wv.word, fib: wv.fib, same },
     wave1: wave1 == null ? null : dg(wave1), wave3: wave3 == null ? null : dg(wave3), atr: dg(atr),
-    waves, candles: shown, ema20: e20.slice(from).map(dg), ema50: e50.slice(from).map(dg), exit_index: exitIndex,
+    waves, fibo, zone, candles: shown, ema20: e20.slice(from).map(dg), ema50: e50.slice(from).map(dg), exit_index: exitIndex,
   };
 }
 
-module.exports = { explainTrade };
+module.exports = { explainTrade, ratiosOf };

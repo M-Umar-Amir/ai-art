@@ -265,6 +265,13 @@ dialog.why-dlg::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-w
 .why-steps p{margin:0;color:var(--text);max-width:68ch;font-size:16px;line-height:1.55}
 .why-steps .muted{color:var(--text-2)}
 .wv{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--x-wave);color:var(--on-wave);font-size:12px;font-weight:700;vertical-align:1px;margin:0 2px}
+.why-steps .why-p{color:var(--text);max-width:68ch;font-size:16px;line-height:1.55}
+.why-steps .why-p p{margin:0 0 8px}
+.gr{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.why-steps .gr li{display:block;padding:8px 12px;background:var(--fill-2);border-radius:8px;counter-increment:none}
+.why-steps .gr li::before{content:none}
+.gr li b{font-size:16px;margin-right:4px}
+.warn{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--x-stop);color:var(--on-wave);font-size:12px;font-weight:700;vertical-align:1px;margin-right:6px}
 .why-note{font-size:14px;color:var(--text-2);margin:0;background:var(--fill-2);border-radius:12px;padding:12px 16px}
 .why-nav{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--sep);padding-top:16px}
 .why-load{min-height:340px;display:grid;place-items:center;color:var(--text-2)}
@@ -975,14 +982,16 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const R = x.readings || {}, buy = x.direction === 'BUY', who = isTa(b) ? 'The chart reader' : 'The model bot';
     const W = Object.fromEntries((x.waves || []).map((w) => [w.label, w]));
     const fib = R.fib != null ? Math.round(R.fib * 100) : x.replay && x.replay.fib != null ? Math.round(x.replay.fib * 100) : null;
-    const st = [];
+    const G = x.fibo, st = [];
     if (x.trail && R.d1) st.push(['The big picture first', `Daily chart: ${esc(R.d1)}. 4-hour chart: ${esc(R.h4)}. Both had to point the trade's way before it looked for an entry.`]);
     st.push([`The trend: ${R.trend || x.replay.trend}`, `${plainTrend(x.replay.trend_why)}. ${who} only trades with the trend, so it looked for a chance to <b>${buy ? 'buy' : 'sell'}</b>.`]);
     if (x.kind === 4 && W['3']) {
-      st.push(['The waves: a likely wave 4', `The price had already made three moves: ${buy ? 'up' : 'down'} from ${wv('0')} to ${wv('1')} (wave 1), back to ${wv('2')} (wave 2), and ${buy ? 'up' : 'down'} again to ${wv('3')} (wave 3). Then it ${buy ? 'dropped' : 'bounced'} back to ${wv('4')}${fib != null ? `; when the candle closed it had given back ${fib}% of wave 3` : ''}, without reaching the end of wave 1. In Elliott wave theory, after such a wave 4 comes one more move the trend's way: <b>wave 5</b>, often about as long as wave 1. It ${buy ? 'bought' : 'sold'} to ride wave 5, the last leg.`]);
+      st.push(['The waves: a likely wave 4', `The price had already made three moves: ${buy ? 'up' : 'down'} from ${wv('0')} to ${wv('1')} (wave 1), back to ${wv('2')} (wave 2), and ${buy ? 'up' : 'down'} again to ${wv('3')} (wave 3). Then it ${buy ? 'dropped' : 'bounced'} back to ${wv('4')}${G ? `, giving back ${pc(G.w4)} of wave 3 at its ${buy ? 'lowest' : 'highest'}` : ''}${fib != null ? ` (${fib}% when the candle closed)` : ''}${G && G.overlap ? `, into the range of wave 1` : ', without reaching the end of wave 1'}. In Elliott wave theory, after such a wave 4 comes one more move the trend's way: <b>wave 5</b>, often about as long as wave 1. It ${buy ? 'bought' : 'sold'} to ride wave 5, the last leg.`]);
     } else {
-      st.push(['The waves: a likely wave 2', `The price ${buy ? 'rose' : 'fell'} from ${px(W['0'] && W['0'].p)} ${wv('0')} to ${px(W['1'] && W['1'].p)} ${wv('1')}: that is wave 1. Then it ${buy ? 'dropped' : 'bounced'} back to ${wv('2')}: wave 2${fib != null ? `. When the candle closed it had given back ${fib}% of wave 1` : ''}. In Elliott wave theory, wave 2 never goes past the start of wave 1, and the move after it, <b>wave 3</b>, is usually the longest one in the trend's direction. It ${buy ? 'bought' : 'sold'} at the end of wave 2 to ride wave 3.`]);
+      st.push(['The waves: a likely wave 2', `The price ${buy ? 'rose' : 'fell'} from ${px(W['0'] && W['0'].p)} ${wv('0')} to ${px(W['1'] && W['1'].p)} ${wv('1')}: that is wave 1. Then it ${buy ? 'dropped' : 'bounced'} back to ${px(W['2'] && W['2'].p)} ${wv('2')}: wave 2${G ? `, ${pc(G.w2)} of wave 1 at its ${buy ? 'lowest' : 'highest'}` : ''}${fib != null ? ` (${fib}% when the candle closed)` : ''}. In Elliott wave theory, wave 2 never goes past the start of wave 1, and the move after it, <b>wave 3</b>, is usually the longest one in the trend's direction. It ${buy ? 'bought' : 'sold'} at the end of wave 2 to ride wave 3.`]);
     }
+    const gs = goldenStep(x);
+    if (gs) st.push(gs);
     const k = R.k;
     st.push([`The last candle: ${R.candle || x.replay.candle}`, k > 0 ? 'It pushed the same way as the trade: one more small yes.' : k < 0 ? `It pushed against the trade. ${isTa(b) ? '' : 'The chart reader would have passed; the model weighed it with everything else and still expected enough.'}` : 'It did not push against the trade, which is all the rule asks.']);
     if (x.trail && R.rsi) st.push(['RSI and Fibonacci', `${cap(esc(R.rsi))}. ${cap(esc(R.fibz))}. It needs at least one of the two.`]);
@@ -1004,6 +1013,33 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     st.push(['What happened', end]);
     return st;
   }
+  // ---- the golden-ratio check (8 Dec night): each wave measured at its true high or low, against Elliott's rules and the usual
+  // Fibonacci ratios. Explains only: the bot still reads the pullback where the candle closed.
+  const pc = (v) => `${Math.round(v * 100)}%`;
+  const zPct = (z) => `${+(z * 100).toFixed(1)}`;
+  function goldenStep(x) {
+    const G = x.fibo, buy = x.direction === 'BUY';
+    if (!G) return null;
+    const warn = '<span class="warn" aria-hidden="true">!</span>', broke = (t) => `${warn}<b>Breaks Elliott's rule:</b> ${t}`;
+    const w2 = (v, beyond) => beyond ? broke(`it went past the start of wave 1. Strictly, that ${buy ? 'low' : 'high'} would be a new start, not wave 2.`)
+      : v >= 0.5 && v <= 0.65 ? 'In the golden zone.' : v > 0.786 ? 'Deeper than the usual 78.6%, but within the rule.' : v >= 0.382 ? 'Within the usual range.' : 'Shallower than usual.';
+    const time = (a, b, na, nb) => { const r = b / Math.max(1, a);
+      return `${na} took ${a} candle${a === 1 ? '' : 's'}, ${nb} ${b}.${a <= 1 ? ` A one-candle ${na.toLowerCase()} is a very small wave to count.` : r < 0.382 || r > 2.618 ? ' Out of proportion: neighbouring waves usually take between about 0.4 and 2.6 times as long as each other.' : ' In proportion.'}`; };
+    const items = [];
+    if (G.kind === 4) {
+      items.push(`<b>Wave 2</b> ${pc(G.w2)} of wave 1. Textbook 50–61.8%, never past 100%. ${w2(G.w2, G.w2beyond)}`);
+      items.push(`<b>Wave 3</b> ${G.w3.toFixed(2)} times wave 1. Textbook about 1.618; wave 3 is never the shortest. ${G.w3 < 1 ? 'Shorter than wave 1: the count holds only if wave 5 ends up shorter still.' : G.w3 >= 1.5 && G.w3 <= 1.75 ? 'Close to the golden 1.618.' : G.w3 <= 2.7 ? (G.w3 < 1.5 ? 'Longer than wave 1, a little short of 1.618.' : 'An extended wave 3 (up to 2.618 is common).') : 'Very long, more than 2.618 times.'}`);
+      items.push(`<b>Wave 4</b> ${pc(G.w4)} of wave 3 at its ${buy ? 'lowest' : 'highest'} (${pc(G.w4close)} when the candle closed). Textbook about 38.2%, usually 23.6–50%, and it never enters wave 1's range. ${G.overlap ? broke(`it went past the end of wave 1 at ${px(x.waves[1].p)}.`) : G.w4 > 0.5 ? 'Deeper than usual.' : G.w4 >= 0.236 ? 'Within the usual range.' : 'Shallower than usual.'}`);
+      items.push(`<b>Timing</b> ${time(G.t[0], G.t[1], 'Wave 1', 'wave 2')} Wave 3 took ${G.t[2]}, wave 4 ${G.t[3]}.`);
+    } else {
+      items.push(`<b>Wave 2</b> ${pc(G.w2)} of wave 1 at its ${buy ? 'lowest' : 'highest'} (${pc(G.w2close)} when the candle closed). Textbook 50–61.8%, usually no deeper than 78.6%, never past 100%. ${w2(G.w2, G.beyond)}`);
+      items.push(`<b>Timing</b> ${time(G.t[0], G.t[1], 'Wave 1', 'wave 2')}`);
+    }
+    const bad = G.kind === 4 ? G.overlap || G.w2beyond : G.beyond;
+    const zone = x.zone ? `The shaded band on the chart is the bot's golden zone, ${zPct(x.zone.z[0])}–${zPct(x.zone.z[1])}% of wave ${G.kind === 4 ? 3 : 1}.` : '';
+    const end = bad ? `The bot measures the pullback where the candle closed, so it still took this trade. In the two-year test, trades whose count broke a rule this way did no worse than textbook ones, so the rule was kept; the chart shows the waves where they really are.` : 'The count fits all of Elliott\'s rules.';
+    return ['The golden-ratio check', `<div class="why-p"><p>Each wave measured at its true ${buy ? 'lows and highs' : 'highs and lows'}, against Fibonacci's golden ratio (61.8% and 1.618). ${zone}</p><ul class="gr">${items.map((t) => `<li>${t}</li>`).join('')}</ul><p style="margin:8px 0 0">${end}</p></div>`];
+  }
   function legacySteps(x) {
     const R = x.readings || {};
     return [['Before it found its own trades', `Until ${S.meta && S.meta.ta_own ? when(S.meta.ta_own.from) : 'the evening of 7 Dec'} the chart reader did not look for its own trades: it judged Tradepedia's signals on Tradepedia's own candles, with the same three readings. This one was a Tradepedia ${x.direction === 'BUY' ? 'buy' : 'sell'} on ${esc(x.symbol)} (${esc(x.tf)}).`],
@@ -1022,14 +1058,15 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       ${legacy ? '' : `<div class="why-chart" id="whyChart" role="img"></div>
       <div class="why-legend" aria-hidden="true">
         <span><svg width="22" height="14"><rect x="3" y="2" width="6" height="10" rx="1" fill="var(--surface)" stroke="var(--text-2)"/><rect x="13" y="2" width="6" height="10" rx="1" fill="var(--text-2)"/></svg>Candles: hollow went up, filled went down</span>
-        <span><svg width="22" height="14"><path d="M1 11 L8 3 L14 9 L21 2" fill="none" stroke="var(--x-wave)" stroke-width="2"/></svg>Waves it counted</span>
+        <span><svg width="22" height="14"><path d="M1 11 L8 3 L14 9 L21 2" fill="none" stroke="var(--x-wave)" stroke-width="2"/></svg>Waves it counted, at their true highs and lows</span>
+        ${x.zone ? `<span><svg width="22" height="14"><rect x="1" y="3" width="20" height="8" fill="var(--x-wave)" opacity=".16"/><line x1="1" x2="21" y1="3" y2="3" stroke="var(--x-wave)" stroke-dasharray="3 3"/><line x1="1" x2="21" y1="11" y2="11" stroke="var(--x-wave)" stroke-dasharray="3 3"/></svg>Golden zone (${zPct(x.zone.z[0])}–${zPct(x.zone.z[1])}% of wave ${x.kind === 4 ? 3 : 1})</span>` : ''}
         <span><svg width="22" height="14"><line x1="1" y1="7" x2="21" y2="7" stroke="var(--x-stop)" stroke-width="2" stroke-dasharray="6 4"/></svg>Stop</span>
         ${x.trail ? `<span><svg width="22" height="14"><line x1="1" y1="7" x2="21" y2="7" stroke="var(--x-stop)" stroke-width="2" stroke-dasharray="2 3"/></svg>Trailing stop</span>` : `<span><svg width="22" height="14"><line x1="1" y1="7" x2="21" y2="7" stroke="var(--x-target)" stroke-width="2" stroke-dasharray="2 3"/></svg>Target</span>`}
         <span><svg width="22" height="14"><line x1="1" y1="7" x2="21" y2="7" stroke="var(--text-2)" stroke-width="1.5" stroke-dasharray="1 3"/></svg>20-candle average</span>
         <span><svg width="22" height="14"><line x1="1" y1="7" x2="21" y2="7" stroke="var(--text-2)" stroke-width="1.5"/></svg>50-candle average</span>
         <span><svg width="22" height="14"><circle cx="11" cy="7" r="5" fill="${x.reason === 'elliott-target' ? 'var(--x-target)' : /stop/.test(x.reason || '') ? 'var(--x-stop)' : 'var(--text)'}"/></svg>${x.closed_at ? (x.reason === 'elliott-target' ? 'Where it reached the target' : x.reason === 'stop-loss' ? 'Where it hit the stop' : x.reason === 'trailing-stop' ? 'Where the trailing stop closed it' : 'Where it closed') : 'The price now'}</span>
       </div>`}
-      <ol class="why-steps">${steps.map(([h, p]) => `<li><b>${h}</b><p>${p}</p></li>`).join('')}</ol>
+      <ol class="why-steps">${steps.map(([h, p]) => `<li><b>${h}</b>${/^<div/.test(p) ? p : `<p>${p}</p>`}</li>`).join('')}</ol>
       ${!legacy && x.replay && !x.replay.same ? `<p class="why-note">${early(b, x) ? 'When it decided, Yahoo did not have the last few minutes of that candle yet (its futures prices come in about 10 minutes late; since ' + when(S.meta.ta_settle.from) + ' it waits 15 minutes for them).' : 'Yahoo has revised some of these prices since it decided.'} The chart above is drawn from today's prices, so it can differ a little from what it read; the words are what it read at the time.</p>` : ''}</div>`;
     if (!legacy) drawWhy(x);
   }
@@ -1041,7 +1078,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const firstW = Math.min(...(x0.waves || []).map((w) => w.i), x0.decision.index);
     const cut = small ? Math.max(0, Math.min(firstW - 4, x0.decision.index - 28)) : 0;
     const x = !cut ? x0 : { ...x0, candles: x0.candles.slice(cut), ema20: x0.ema20.slice(cut), ema50: x0.ema50.slice(cut),
-      waves: x0.waves.map((w) => ({ ...w, i: w.i - cut })), decision: { ...x0.decision, index: x0.decision.index - cut },
+      waves: x0.waves.map((w) => ({ ...w, i: w.i - cut })), decision: { ...x0.decision, index: x0.decision.index - cut }, zone: x0.zone ? { ...x0.zone, from: x0.zone.from - cut } : null,
       exit_index: x0.exit_index == null ? null : x0.exit_index - cut };
     const pad = { l: 8, r: small ? 64 : 80, t: 28, b: 28 };
     // at least 6 candle slots after the decision, so a fresh trade's stop and target lines show
@@ -1079,10 +1116,28 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     // the waves it counted: a line through the swings, a numbered badge above a top / below a bottom
     const ws = x.waves || [];
     const wpath = ws.length > 1 ? `<polyline points="${ws.map((w) => `${X(w.i).toFixed(1)},${Y(w.p).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--x-wave)" stroke-width="2" stroke-linejoin="round"/>` : '';
+    // the golden-ratio check on the chart: the bot's Fibonacci zone, the pullback's share (and wave 3's length), a "!" where a rule breaks
+    const G = x.fibo, halo = 'paint-order="stroke" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round"';
+    let band = '';
+    if (x.zone && G) {
+      const z = x.zone, x1 = X(Math.max(0, z.from)), yT = Y(Math.max(...z.p)), yB = Y(Math.min(...z.p)), w = Math.max(0, bx - x1);
+      band = w > 0 ? `<rect x="${x1}" y="${yT}" width="${w}" height="${Math.max(2, yB - yT)}" fill="var(--x-wave)" opacity=".14"/>
+        <line x1="${x1}" x2="${bx}" y1="${yT}" y2="${yT}" stroke="var(--x-wave)" stroke-dasharray="3 3" opacity=".7"/><line x1="${x1}" x2="${bx}" y1="${yB}" y2="${yB}" stroke="var(--x-wave)" stroke-dasharray="3 3" opacity=".7"/>` : '';
+    }
+    const lastW = ws.length - 1;
+    const note = (k) => { if (!G) return null;
+      if (k === lastW) { const v = G.kind === 4 ? G.w4 : G.w2, bad = G.kind === 4 ? G.overlap : G.beyond;
+        return { t: `${pc(v)}${bad && !small ? (G.kind === 4 ? ' · into wave 1' : " · past wave 1's start") : ''}`, bad }; }
+      if (G.kind === 4 && k === 3) return { t: `${G.w3.toFixed(2)}× wave 1`, bad: false };
+      if (G.kind === 4 && k === 2 && G.w2beyond) return { t: pc(G.w2), bad: true };
+      return null; };
     const badges = ws.map((w, k) => {
       const nb = [ws[k - 1], ws[k + 1]].filter(Boolean), top = nb.every((o) => w.p >= o.p);
-      const cy = Math.min(H - pad.b - 10, Math.max(pad.t + 10, Y(w.p) + (top ? -18 : 18)));
-      return `<circle cx="${X(w.i)}" cy="${Y(w.p)}" r="3.5" fill="var(--x-wave)"/><circle cx="${X(w.i)}" cy="${cy}" r="10" fill="var(--x-wave)" stroke="var(--surface)" stroke-width="2"/><text x="${X(w.i)}" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--on-wave)">${w.label}</text>`;
+      const cx = X(w.i), cy = Math.min(H - pad.b - 10, Math.max(pad.t + 10, Y(w.p) + (top ? -18 : 18))), n = note(k);
+      let extra = '';
+      if (n) { const ny = cy + (top ? -22 : 22), fits = ny > pad.t - 4 && ny < H - pad.b, left = cx > W / 2;
+        extra = `<text class="wnote" data-bad="${n.bad ? 1 : 0}" x="${fits ? cx : left ? cx - 16 : cx + 16}" y="${(fits ? ny : cy) + 4}" text-anchor="${fits ? 'middle' : left ? 'end' : 'start'}" font-size="12" font-weight="600" fill="var(--text)" ${halo}>${n.t}</text>`; }
+      return `<circle cx="${cx}" cy="${Y(w.p)}" r="3.5" fill="var(--x-wave)"/><circle cx="${cx}" cy="${cy}" r="10" fill="var(--x-wave)" stroke="var(--surface)" stroke-width="2"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--on-wave)">${w.label}</text>${extra}`;
     }).join('');
     // how it ended (or where the price is now)
     let endMark = '';
@@ -1096,10 +1151,23 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const dayT = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     const ticks = `<text x="${pad.l}" y="${H - 8}" font-size="12" fill="var(--text-2)">${dayT(C[0][0])}</text><text x="${X(N - 1)}" y="${H - 8}" text-anchor="end" font-size="12" fill="var(--text-2)">${dayT(C[N - 1][0])}</text>`;
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${after}${grid}
-      ${line(x.ema50, null)}${line(x.ema20, '1 3')}${candles}${levels}${wpath}${badges}${entryDot}${endMark}${ticks}
+      ${band}${line(x.ema50, null)}${line(x.ema20, '1 3')}${candles}${levels}${wpath}${badges}${entryDot}${endMark}${ticks}
       <line id="wxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" visibility="hidden"/>
       <rect id="whit" x="${pad.l}" y="${pad.t}" width="${W - pad.l - pad.r}" height="${H - pad.t - pad.b}" fill="transparent"/></svg><div class="tip" id="wtip" hidden></div>`;
-    box.setAttribute('aria-label', `${tfWord(x.tf)} chart of ${x.market}: ${x.kind === 4 ? 'waves 1 to 4' : 'wave 1 and the wave 2 pullback'} marked, ${buy ? 'bought' : 'sold'} at ${px(x.entry)}, ${x.trail ? `stop ${px(x.trail.sl0)}, trailing stop ${px(x.sl)}` : `stop ${px(x.sl)}, target ${px(x.tp)}`}${x.closed_at ? `, ${ENDS[x.reason] || x.reason}` : ', still open'}.`);
+    box.setAttribute('aria-label', `${tfWord(x.tf)} chart of ${x.market}: ${x.kind === 4 ? 'waves 1 to 4' : 'wave 1 and the wave 2 pullback'} marked${x.fibo ? (x.kind === 4 ? `, wave 4 at ${pc(x.fibo.w4)} of wave 3${x.fibo.overlap ? ', into wave 1, against Elliott\'s rule' : ''}` : `, wave 2 at ${pc(x.fibo.w2)} of wave 1${x.fibo.beyond ? ', past its start, against Elliott\'s rule' : ''}`) : ''}, ${buy ? 'bought' : 'sold'} at ${px(x.entry)}, ${x.trail ? `stop ${px(x.trail.sl0)}, trailing stop ${px(x.sl)}` : `stop ${px(x.sl)}, target ${px(x.tp)}`}${x.closed_at ? `, ${ENDS[x.reason] || x.reason}` : ', still open'}.`);
+    // keep each wave note inside the plot, and put its "!" just before it when the count breaks a rule
+    const svg = box.querySelector('svg'), NS = 'http://www.w3.org/2000/svg';
+    box.querySelectorAll('.wnote').forEach((t) => {
+      const bad = t.dataset.bad === '1', dw = bad ? 18 : 0;
+      let bb = t.getBBox(), dx = 0;
+      if (bb.x - dw < pad.l) dx = pad.l - (bb.x - dw); else if (bb.x + bb.width > W - pad.r) dx = W - pad.r - (bb.x + bb.width);
+      if (dx) { t.setAttribute('x', +t.getAttribute('x') + dx); bb = t.getBBox(); }
+      if (!bad) return;
+      const cxw = bb.x - 10, cyw = bb.y + bb.height / 2, c = document.createElementNS(NS, 'circle'), m = document.createElementNS(NS, 'text');
+      Object.entries({ cx: cxw, cy: cyw, r: 7, fill: 'var(--x-stop)', stroke: 'var(--surface)', 'stroke-width': 2 }).forEach(([k, v]) => c.setAttribute(k, v));
+      Object.entries({ x: cxw, y: cyw + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--on-wave)' }).forEach(([k, v]) => m.setAttribute(k, v));
+      m.textContent = '!'; svg.insertBefore(c, t); svg.insertBefore(m, t);
+    });
     const hit = box.querySelector('#whit'), xh = box.querySelector('#wxh'), tip = box.querySelector('#wtip');
     const tfMs = (x.tf_min || 60) * 60000;
     const move = (ev) => {
