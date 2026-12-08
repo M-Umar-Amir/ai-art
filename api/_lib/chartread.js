@@ -200,6 +200,67 @@ function waveOf(c, zz, sign) {
   return { s: 0, word: 'the price is turning its way, no wave count yet', fib: null };
 }
 
+// ---- the teacher's toolset (user, 8 Dec 2026: "use these: Elliott on all degrees, KCT channeling, RSI divergence
+// as primary, MACD, volume, Fibonacci"). Tested on two years of prices (ml-lab/scripts/chartread_tools.js): on
+// the chart reader's textbook setups, RSI divergence at the end of the pullback and a pullback in the Fibonacci
+// golden zone were the two tools that helped both on the 22 months the rule was picked on and on the six months
+// it never saw. The others (higher degree, MACD, volume, channel, alternation, shape) did not hold up as filters.
+
+// Wilder's RSI(14) on closes; null until it has 14 changes.
+function rsi(closes, n = 14) {
+  const out = new Array(closes.length).fill(null);
+  let g = 0, l = 0;
+  for (let i = 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+    if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); } continue; }
+    g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n;
+    out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+}
+
+// RSI divergence at the end of the pullback, for a trade in direction `sign` (prices and RSI flipped for a sell,
+// so "low" is always the turn against the trade). zz: the chart's zigzag (1.5 x ATR), atr: its average candle.
+//   regular: inside the pullback (its own swings, half an average candle), the latest low is lower than the one
+//            before but RSI is higher: selling pressure is fading.
+//   hidden:  the pullback's low stays above the previous wave low (the start of the move), but RSI went lower
+//            than it did there: the trend is resting, not turning.
+// Returns { s: 1 | 0, kind: 'regular' | 'hidden' | null, word, points: [[i, price, rsi], [i, price, rsi]] | null }.
+function divergenceOf(c, zz, sign, atr) {
+  const P = zz.pivots.map((p) => ({ i: p.i, v: p.p * sign, top: (p.type === 'H') === (sign > 0) }));
+  const n = P.length - 1, last = c.length - 1;
+  if (n < 1 || !P[n].top) return { s: 0, kind: null, word: 'no pullback to read', points: null };
+  const R = rsi(c.map((b) => b[4]));
+  const lowF = (i) => (sign > 0 ? c[i][3] : -c[i][2]), rF = (i) => (R[i] == null ? null : sign > 0 ? R[i] : 100 - R[i]);
+  const top = P[n];
+  let lo = { i: top.i, v: Infinity };
+  for (let i = top.i + 1; i <= last; i++) if (lowF(i) < lo.v) lo = { i, v: lowF(i) };
+  const sz = zigzag(c.slice(top.i), 0.5 * atr);
+  const lows = sz.pivots.filter((p) => (p.type === 'L') === (sign > 0)).map((p) => p.i + top.i);
+  if (sz.open && sz.open.type && (sz.open.type === 'L') === (sign > 0)) lows.push(sz.open.i + top.i);
+  const pt = (i) => [i, sign > 0 ? c[i][3] : c[i][2], R[i] == null ? null : round(R[i], 1)];
+  if (lows.length >= 2) {
+    const a = lows[lows.length - 2], b = lows[lows.length - 1];
+    if (lowF(b) < lowF(a) && rF(b) != null && rF(a) != null && rF(b) > rF(a) + 1) {
+      return { s: 1, kind: 'regular', word: `regular RSI divergence: the pullback made a ${sign > 0 ? 'lower low' : 'higher high'} but RSI did not (${Math.round(R[a])} then ${Math.round(R[b])})`, points: [pt(a), pt(b)] };
+    }
+  }
+  const prev = P[n - 1];
+  if (prev && rF(prev.i) != null && rF(lo.i) != null && lo.v > prev.v && rF(lo.i) < rF(prev.i) - 1) {
+    return { s: 1, kind: 'hidden', word: `hidden RSI divergence: the pullback stayed ${sign > 0 ? 'above' : 'below'} the start of the move while RSI went ${sign > 0 ? 'lower' : 'higher'} (${Math.round(R[prev.i])} then ${Math.round(R[lo.i])})`, points: [pt(prev.i), pt(lo.i)] };
+  }
+  return { s: 0, kind: null, word: `no RSI divergence (RSI ${R[last] == null ? '–' : Math.round(R[last])})`, points: null };
+}
+
+// Fibonacci golden zone of a pullback: wave 2 retraces 50-65% of wave 1, wave 4 retraces 23.6-45% of wave 3.
+const FIB_ZONE = { 2: [0.5, 0.65], 4: [0.236, 0.45] };
+function fibZoneOf(wave, fib) {
+  const [a, b] = FIB_ZONE[wave === 4 ? 4 : 2];
+  const pct = fib == null ? null : Math.round(fib * 100);
+  const ok = fib != null && fib >= a && fib <= b;
+  return { s: ok ? 1 : 0, zone: [a, b], word: `${pct == null ? 'unknown' : `a ${pct}%`} pullback of wave ${wave === 4 ? 3 : 1}, ${ok ? 'inside' : 'outside'} the Fibonacci golden zone (${Math.round(a * 1000) / 10}-${b * 100}%)` };
+}
+
 // candles: [[tMs, o, h, l, c], ...]; act: activation time (ms); tfSec: candle length; side: 'BUY' | 'SELL';
 // en / sl: Tradepedia's entry and stop; spread: XM's spread in price.
 function assess({ candles, tfSec, act, side, en, sl, spread = 0, settings = SETTINGS }) {
@@ -230,4 +291,5 @@ function assess({ candles, tfSec, act, side, en, sl, spread = 0, settings = SETT
   };
 }
 
-module.exports = { MIN_CANDLES, SETTINGS, TRAINED, TRAINING, marketKey, settingsFor, trainedKey, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess };
+module.exports = { MIN_CANDLES, SETTINGS, TRAINED, TRAINING, marketKey, settingsFor, trainedKey, MAX_SPREAD_VS_STOP, ema, atr, zigzag, trendOf, candleOf, waveOf, assess,
+  rsi, divergenceOf, FIB_ZONE, fibZoneOf };

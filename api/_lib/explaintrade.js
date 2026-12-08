@@ -3,6 +3,7 @@
 // (chart reader or model bot) it rebuilds the chart the bot read when the candle closed, from the same Yahoo
 // hourly prices and the same chartread.js readings, finds the swings it counted as waves, and adds what
 // the price did afterwards. The page draws it and writes the story; nothing here trades or writes.
+// Upgraded trades (8 Dec) carry trail { mult, act, atr, sl0 }: sl is where the trailing stop is now (or closed).
 const chartread = require('./chartread');
 const own = require('./ownsignals');
 
@@ -47,7 +48,7 @@ async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } =
   const same = !p.ta || (p.ta.wave === wv.word && p.ta.trend === tr.word && p.ta.candle === cd.word);
   return {
     id: p.id, market: m.name, symbol: p.symbol, tf: p.tf, tf_min: tf, direction: p.direction, kind,
-    open: !p.closed_at, entry: p.entry, sl: p.sl, tp: p.tp, exit: p.exit ?? null, reason: p.reason || null, pnl: p.pnl ?? null,
+    open: !p.closed_at, entry: p.entry, sl: p.sl, tp: p.tp, trail: p.own.trail || null, exit: p.exit ?? null, reason: p.reason || null, pnl: p.pnl ?? null,
     risk_amount: p.risk_amount, opened_at: p.opened_at, closed_at: p.closed_at || null, mark, spread: p.spread || 0,
     edge: p.edge ?? null, chance: p.p ?? null, volume: p.volume,
     decision: { t: candleT, index: decision, close: dg(win[win.length - 1][4]) },

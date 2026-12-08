@@ -272,6 +272,9 @@ async function run(opts = {}) {
     if (!meta.ta_own) { meta = { ...meta, ta_own: { from: isoOf(nowMs) } }; await db().set(X.meta, meta); taReset = true; }
     // the chart reader waits 15 minutes after a candle's close from this run on (user, 7 Dec evening)
     if (!meta.ta_settle) { meta = { ...meta, ta_settle: { from: isoOf(nowMs), wait_min: own.SETTLE_MS / 60000 } }; await db().set(X.meta, meta); }
+    // the chart reader's upgrade from this run on (user, 8 Dec): daily + 4-hour agree, RSI divergence or Fibonacci zone,
+    // trailing stop instead of the Elliott target (trades already open keep their target)
+    if (!meta.ta_top) { meta = { ...meta, ta_top: { from: isoOf(nowMs), trail: own.TRAIL } }; await db().set(X.meta, meta); }
     // the model bot switched to its own trades, the learned-points bot got its two limits (7 Dec night)
     // (its Tradepedia trades still open close at the latest price, then its own account starts at $5,000;
     // meta.model_own is written once that is saved, step 5)
@@ -293,13 +296,15 @@ async function run(opts = {}) {
     const events = [];
     // the chart reader's own trades: Yahoo prices (also what it reads for new trades, step 4)
     let ownPx = null;
+    const trailMoves = [];
     try { ownPx = await own.load({ fetchChart: opts.fetchChart, nowMs, fine: [...new Set(ownOpen.map((x) => x.p.own.mk))] }); } catch (e) { ownPx = null; }
     for (const { b, p } of ownOpen) {
       const px = ownPx && ownPx[p.own.mk];
       if (!px) continue;
       if (px.price != null) marks[p.id] = px.price;
-      const ex = own.exitOf(p, px, nowMs);
-      if (ex) events.push({ t: ex.at, kind: 0, b, p, ex });
+      const w = own.walk(p, px, nowMs);
+      if (w && w.exit) events.push({ t: w.exit.at, kind: 0, b, p, ex: w.exit });
+      else if (w && p.own.trail && w.sl !== p.sl) { p.sl = w.sl; trailMoves.push({ b, p }); }   // the trailing stop moved
     }
     for (const { b, p } of tpOpen) {
       const d = det.get(p.uid);
@@ -460,7 +465,8 @@ async function run(opts = {}) {
         ownChecked++;
         const acct = accts.ta, id = `own-${mk}-${tfName}-${cand.t}`;
         const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
-        const jd = cand.none ? { none: cand.none } : own.judge(cand.window);
+        const jd0 = cand.none ? { none: cand.none } : own.judge(cand.window);
+        const jd = jd0.take ? own.topDown(jd0, cand.window, px.hourly, cand.t) : jd0;
         const entry = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName, edge: null, risk_usd: riskUsd, ...(jd.info ? { ta: jd.info } : {}) };
         stats.ta.seen++;
         if (jd.none) { stats.ta.no_score++; writes.logs.ta.push({ ...entry, act: 'no-score', why: jd.none }); continue; }
@@ -473,8 +479,9 @@ async function run(opts = {}) {
         if (!size.ok) { stats.ta.blocked++; writes.logs.ta.push({ ...entry, act: 'blocked', why: size.why }); continue; }
         const dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5;
         const p = { id, symbol: m.symbol, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
-          sl: round(jd.stop, dg), tp: round(jd.target, dg), target: 'elliott', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
-          tf: tfName, spread: m.spread, edge: null, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(cand.t), wave: jd.wave }, ta: jd.info, why: jd.why };
+          sl: round(jd.stop, dg), tp: null, target: 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
+          tf: tfName, spread: m.spread, edge: null, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(cand.t), wave: jd.wave,
+            trail: { ...own.TRAIL, atr: Number(jd.atr.toPrecision(8)), sl0: round(jd.stop, dg) } }, ta: jd.info, why: jd.why };
         acct.positions.push(p);
         marks[p.id] = px.price;
         stats.ta.taken++;
@@ -498,6 +505,8 @@ async function run(opts = {}) {
       await db().set(X.bal('model'), OWN_START.model);
       await db().set(X.meta, meta);
     }
+    const closedNow = new Set(writes.closes.map((c) => c.id));
+    for (const { b, p } of trailMoves) if (!closedNow.has(p.id) && accts[b].positions.some((x) => x.id === p.id)) await db().hset(X.pos(b), { [p.id]: p });
     for (const b of BOTS) {
       const opens = writes.opens.filter((o) => o.b === b);
       if (opens.length) await db().hset(X.pos(b), Object.fromEntries(opens.map((o) => [o.p.id, o.p])));

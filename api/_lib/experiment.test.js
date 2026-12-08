@@ -255,6 +255,18 @@ function yahoo(feeds) {
   };
 }
 
+// 8 Dec upgrade: the chart reader also needs the daily and 4-hour trends its way, so its gold chart gets 75 days
+// of hourly bars rising (rise > 0) or falling (rise < 0) to the pattern's first price before it.
+function withHistory(candles, rise, days = 75) {
+  const t0 = candles[0][0], p0 = candles[0][1], n = days * 24, out = [];
+  for (let k = 0; k < n; k++) {
+    const t = t0 - (n - k) * HOUR, o = p0 - rise * (n - k) / n, c = o + rise / n + (k % 10 < 5 ? 1 : -1) * Math.abs(rise) * 0.002;
+    out.push([t, o, Math.max(o, c) + Math.abs(rise) * 0.001, Math.min(o, c) - Math.abs(rise) * 0.001, c]);
+  }
+  return [...out, ...candles];
+}
+const goldFeeds = (candles, last, rise = 400) => ({ 'GC=F': { hourly: [...withHistory(candles, rise), [U(10), last, last + 1, last - 1, last]], price: last } });
+
 test('own signals: the textbook rule takes a wave 2 with the trend, with its stop below the start of wave 1 and the 1.618 target', () => {
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const j = own.judge(candles.slice(-own.WIN));
@@ -296,11 +308,11 @@ test('own signals: a trade closes at the stop first when one bar reaches both, e
   assert.equal(own.exitOf(sp, { hourly, five: [[U(10, 5), 100, 100, 89, 90]], price: 90 }, U(11)).price, 90.35);
 });
 
-test('the chart reader finds its own trade on gold, judges each candle once, ignores Tradepedia signals, and closes at its Elliott target', async () => {
+test('the chart reader finds its own trade on gold, judges each candle once, ignores Tradepedia signals, and its trailing stop closes it in profit', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
-  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  const feeds = goldFeeds(candles, last);
   // a Tradepedia gold signal arrives too: the chart reader leaves it to the other bots now
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   const c = card('OWN1'); c.broker_symbol = 'GOLD'; c.signal.symbol = 'GOLD'; c.tp_raw.symbol = 'GOLD'; addCard(c);
@@ -318,15 +330,22 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.equal(p.direction, 'BUY');
   assert.equal(p.tf, 'H1');
   assert.equal(p.own.mk, 'GOLD');
-  assert.equal(p.target, 'elliott');
-  assert.ok(p.sl < last && p.tp > last);
+  assert.equal(p.target, 'trailing');
+  assert.equal(p.tp, null, 'no fixed target since the 8 Dec upgrade');
+  assert.ok(p.sl < last);
+  assert.deepEqual([p.own.trail.mult, p.own.trail.act, p.own.trail.sl0], [1.5, 1, p.sl]);
+  assert.ok(p.own.trail.atr > 0);
+  assert.match(p.why, /daily and 4-hour uptrends/);
+  assert.match(p.ta.d1, /uptrend/);
+  assert.match(p.ta.fibz, /inside the Fibonacci golden zone/);
   assert.ok(p.risk_amount >= 40 && p.risk_amount <= 60, `1% of $5,000, got ${p.risk_amount}`);
   assert.equal(p.entry, Math.round((last + 0.35) * 100) / 100, 'a buy fills one XM spread above the price');
   assert.ok(!ta.log.some((e) => e.id === 'tp-OWN1'), 'no Tradepedia signal in its log');
   assert.equal(ta.log[0].act, 'took');
   assert.equal(ta.stats.seen, 1);
   assert.ok(s.bots.lp.log.some((e) => e.id === 'tp-OWN1'), 'the other bots still see it');
-  assert.equal(s.own_rule.trades, 486);
+  assert.equal(s.own_rule.trades, 183);
+  assert.ok(s.meta.ta_top && s.meta.ta_top.trail.mult === 1.5);
 
   assert.ok(s.meta.ta_settle && s.meta.ta_settle.wait_min === 15);
   // the next run: the same candle is not judged again, no second trade
@@ -334,19 +353,54 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.equal(r2.own_checked, 0);
   assert.equal((await experiment.state()).bots.ta.open.length, 1);
 
-  // the price climbs to the target in the following hours (five-minute bars after the trade opened)
+  // the price climbs for two and a half hours (five-minute bars after the trade opened): no target to stop it;
+  // once it is one stop distance in profit, the stop follows 1.5 average candles behind the best price at each
+  // hourly close (11:00 and 12:00 here) and is saved with the trade
   const five = Array.from({ length: 30 }, (_, k) => { const o = last + k * 6; return [U(10, 25) + k * 300000, o, o + 6.5, o - 0.5, o + 6]; });
   feeds['GC=F'].five = five;
   feeds['GC=F'].price = last + 180;
   await experiment.run({ now: new Date(U(13)), fetchDetail, fetchChart: yahoo(feeds) });
   s = await experiment.state();
+  assert.equal(s.bots.ta.open.length, 1, 'still open: it lets the profit run');
+  const moved = s.bots.ta.open[0];
+  const best12 = Math.max(...five.filter((b) => b[0] + 300000 <= U(12)).map((b) => b[2]));
+  assert.equal(moved.sl, Number((best12 - 1.5 * p.own.trail.atr).toPrecision(8)), 'the stop trails 1.5 average candles behind the best price at 12:00');
+  assert.ok(moved.sl > p.entry, 'the stop is now in profit');
+  // then the price turns and falls through the trailing stop
+  const top = five[29][4];
+  feeds['GC=F'].five = [...five, ...Array.from({ length: 12 }, (_, k) => { const o = top - k * 20; return [U(13) + k * 300000, o, o + 0.5, o - 20.5, o - 20]; })];
+  feeds['GC=F'].price = top - 240;
+  await experiment.run({ now: new Date(U(14)), fetchDetail, fetchChart: yahoo(feeds) });
+  s = await experiment.state();
   assert.equal(s.bots.ta.open.length, 0);
   const done = s.bots.ta.closed[0];
-  assert.equal(done.reason, 'elliott-target');
-  assert.equal(done.exit, p.tp);
-  const want = Math.round((p.tp - p.entry) * 100 * p.volume * 100) / 100;
+  assert.equal(done.reason, 'trailing-stop');
+  assert.equal(done.exit, moved.sl);
+  const want = Math.round((moved.sl - p.entry) * 100 * p.volume * 100) / 100;
   assert.equal(done.pnl, want);
+  assert.ok(done.pnl > 0);
   assert.equal(s.bots.ta.balance, Math.round((5000 + want) * 100) / 100);
+});
+
+test('the chart reader passes when the daily and 4-hour charts do not agree, and says so; trades opened before the upgrade keep their target', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const { candles } = wave2Candles(HOUR, 2900, 1, 60);
+  const last = candles[candles.length - 1][4];
+  // the same 1-hour wave 2, but after 75 days of falling prices: the big picture is down
+  const feeds = goldFeeds(candles, last, -400);
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  const ta = (await experiment.state()).bots.ta;
+  assert.equal(ta.open.length, 0);
+  assert.equal(ta.log[0].act, 'passed');
+  assert.match(ta.log[0].why, /big picture does not agree: daily chart .*downtrend/);
+  // an older trade (no trail): Elliott target and fixed stop as before
+  const old = { direction: 'BUY', entry: 100, sl: 95, tp: 110, spread: 0, opened_at: new Date(U(10)).toISOString(), own: { mk: 'GOLD', tf: 60 } };
+  const bars = { hourly: [[U(10), 100, 111, 99, 108]], five: [], price: 108 };
+  assert.equal(own.exitOf(old, bars, U(12)).reason, 'elliott-target');
+  // an upgraded one ignores that price level, and a stop that never moved is reported as the plain stop
+  const up = { ...old, tp: null, own: { mk: 'GOLD', tf: 60, trail: { mult: 1.5, act: 1, atr: 2, sl0: 95 } } };
+  assert.deepEqual(own.walk(up, bars, U(12)), { sl: 108 }, 'at the 11:00 close the best price (111) is over one stop distance (5) in profit: the stop moves to 111 - 1.5 x 2');
 });
 
 // ---- open profit on pairs not priced in dollars (7 Dec: GBPJPY showed $0 / blank on the page) ----
@@ -411,7 +465,7 @@ test('the model bot finds its own wave setup on gold when its model expects enou
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
-  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  const feeds = goldFeeds(candles, last);
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   mem.set(experiment.X.ownModel, fixedModel(5));
   const c = card('MG1'); c.broker_symbol = 'GOLD'; c.signal.symbol = 'GOLD'; c.tp_raw.symbol = 'GOLD'; addCard(c);
@@ -428,8 +482,8 @@ test('the model bot finds its own wave setup on gold when its model expects enou
   assert.ok(p.edge >= 0.15 && p.p > 0.9);
   assert.ok(p.risk_amount >= 40 && p.risk_amount <= 60, `1% of $5,000, got ${p.risk_amount}`);
   assert.equal(ta.open.length, 1, 'the chart reader takes the same candle on its own account');
-  assert.equal(p.sl, ta.open[0].sl);
-  assert.equal(p.tp, ta.open[0].tp);
+  assert.equal(p.sl, ta.open[0].sl, 'the same Elliott stop');
+  assert.equal(ta.open[0].tp, null, 'the chart reader trails its stop instead of a target (8 Dec)');
   assert.ok(!model.log.some((e) => e.id === 'tp-MG1'), 'no Tradepedia signal');
   assert.equal(s.learners.model.own, true);
   assert.equal(s.learners.model.lab.trades, 306);
@@ -472,7 +526,7 @@ test('"Why this trade?" redraws the chart the chart reader read: the waves it co
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
-  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  const feeds = goldFeeds(candles, last);
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
   const p = (await experiment.state()).bots.ta.open[0];
@@ -520,7 +574,7 @@ test('both own-trade bots wait 15 minutes after a candle closes (Yahoo\'s future
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
-  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  const feeds = goldFeeds(candles, last);
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   mem.set(experiment.X.ownModel, fixedModel(5));
   const r1 = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, fetchChart: yahoo(feeds) });
@@ -538,7 +592,7 @@ test('a candle first seen more than 45 minutes after its close is too late for b
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
-  const feeds = { 'GC=F': { hourly: [...candles, [U(10), last, last + 1, last - 1, last]], price: last } };
+  const feeds = goldFeeds(candles, last);
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   mem.set(experiment.X.ownModel, fixedModel(5));
   const r = await experiment.run({ now: new Date(U(10, 50)), fetchDetail, fetchChart: yahoo(feeds) });

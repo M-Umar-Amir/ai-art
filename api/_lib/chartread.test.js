@@ -118,3 +118,36 @@ test('per-market settings: Bitcoin and Nasdaq trained, gold / silver / oil keep 
   assert.equal(cr.trainedKey('fx', 'EURUSD'), null);
   assert.equal(cr.TRAINING.markets.length, 7);
 });
+
+// ---- 8 Dec: the toolset helpers the upgraded chart reader uses (RSI, RSI divergence, Fibonacci golden zone) ----
+test('RSI stays between 0 and 100, is high after steady rises and low after steady falls', () => {
+  const up = Array.from({ length: 40 }, (_, k) => 100 + k + (k % 3 === 0 ? -0.5 : 0));
+  const r = cr.rsi(up);
+  assert.equal(r[13], null);
+  assert.ok(r.slice(14).every((v) => v >= 0 && v <= 100));
+  assert.ok(r[39] > 70);
+  assert.ok(cr.rsi(up.map((v) => 300 - v))[39] < 30);
+});
+test('the Fibonacci golden zone: 50-65% for a wave 2, 23.6-45% for a wave 4', () => {
+  assert.equal(cr.fibZoneOf(2, 0.55).s, 1);
+  assert.equal(cr.fibZoneOf(2, 0.7).s, 0);
+  assert.equal(cr.fibZoneOf(2, 0.4).s, 0);
+  assert.equal(cr.fibZoneOf(4, 0.3).s, 1);
+  assert.equal(cr.fibZoneOf(4, 0.55).s, 0);
+  assert.equal(cr.fibZoneOf(2, null).s, 0);
+  assert.match(cr.fibZoneOf(2, 0.55).word, /55% pullback of wave 1, inside/);
+});
+test('RSI divergence: hidden when a pullback stays above the start of the move while RSI dips lower; none without a pullback', () => {
+  // a slow, choppy fall to a low (RSI only moderately low), a steady rise, then a sharp pullback that stays above
+  // that low while RSI goes lower than it was there
+  const c = [];
+  let p = 100, t = 0;
+  const seg = (n, step, alt) => { for (let k = 0; k < n; k++) { const o = p; p += alt && k % 2 ? alt : step; c.push([t++, o, Math.max(o, p) + 0.1, Math.min(o, p) - 0.1, p]); } };
+  seg(40, 0.05); seg(30, -0.9, 0.5); seg(30, 1); seg(12, -2);
+  const atr = cr.atr(c), zz = cr.zigzag(c, 1.5 * atr);
+  const d = cr.divergenceOf(c, zz, 1, atr);
+  assert.equal(d.s, 1);
+  assert.equal(d.kind, 'hidden');
+  assert.equal(d.points.length, 2);
+  assert.equal(cr.divergenceOf(c, zz, -1, atr).s, 0, 'for a sell the last swing is not a pullback');
+});

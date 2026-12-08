@@ -13,6 +13,18 @@
 //     stop) or, failing both, at the price 48 candles after it opened.
 // Tested on 3 Jun - 6 Dec 2026, six months the rule never saw: +$0.43 per $10 at risk after XM's spread over
 // 486 trades. Following the trend alone, without the waves: -$0.14.
+// UPGRADE, 8 Dec 2026 (user chose it after the M15 scalping test: "upgrade chart reader"). Picked on 17 Jul 2024 -
+// 31 May 2026 and checked on 3 Jun - 7 Dec 2026 (ml-lab/scripts/chartread_upgrade.js), two things are added to
+// the textbook setup above, and the exit changes:
+//   - big picture: the daily and the 4-hour trends must both go the trade's way (the 1-hour chart may be in its
+//     pullback: that pullback is the entry). Requiring the 1-hour trend as well did worse on both periods.
+//   - RSI divergence at the end of the pullback (chartread.divergenceOf) or the pullback in the Fibonacci golden
+//     zone (chartread.fibZoneOf): at least one of the two;
+//   - no fixed target: once the trade is up by its stop distance, the stop follows 1.5 average candles of the
+//     chart behind the best price (moved at each hourly close); 48 candles at most, as before.
+// Per $10 at risk after XM's spread: picked-on period +$0.64 over 592 trades (textbook rule -$0.40 over 1,529);
+// six unseen months +$4.04 +-1.43 over 183 trades (textbook +$0.40 +-0.70 over 479). Trades opened before the
+// upgrade keep their Elliott target and fixed stop.
 // Prices are Yahoo's (futures for gold, silver, Nasdaq and oil; delayed about 10 minutes). Entry, stop,
 // target and exit all use that one price feed, so the account is consistent; XM's own prices differ by a
 // little basis.
@@ -28,6 +40,9 @@ const MARKETS = {
 // spreads: the median XM quoted on each market (what the test paid)
 const TFS = { H1: 60, H4: 240 };
 const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
+// the upgrade (8 Dec): trailing stop and the big-picture charts
+const TRAIL = { mult: 1.5, act: 1 };            // follow 1.5 average candles behind the best price, from +1 x the stop
+const BIG_MIN = 60;                             // the daily / 4-hour reading needs 60 closed candles (up to 120)
 // When a candle is judged: from 15 minutes after its close, once Yahoo's futures prices (about 10 minutes
 // late) have the whole candle, up to 45 minutes (runs come every 15-30 minutes, so each candle is seen once).
 // User, 7 Dec 2026 evening: "apply the 15 minute wait to chart reader" (before that it judged at 0-30 minutes,
@@ -36,15 +51,17 @@ const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
 const SETTLE_MS = 15 * 60000;    // too early: the candle may not be complete at Yahoo yet
 const FRESH_MS = 45 * 60000;     // a candle that closed longer ago than this is too late to enter
 
-// What the page shows: the test of the rule, per $10 at risk after XM's spread, on six unseen months.
+// What the page shows: the test of the upgraded rule, per $10 at risk after XM's spread (chartread_upgrade.js).
 const BACKTEST = {
-  at: '2026-12-07', from: '2026-06-03', to: '2026-12-06', per10: 0.43, trades: 486, trendOnly: -0.14,
+  at: '2026-12-08', from: '2026-06-03', to: '2026-12-07', per10: 4.04, se10: 1.43, trades: 183,
+  train: { from: '2024-07-17', to: '2026-05-31', per10: 0.64, trades: 592 },
+  textbook: { per10: 0.40, se10: 0.70, trades: 479, train: -0.40, trainTrades: 1529 },
   markets: [
-    { key: 'GOLD', name: 'Gold', per10: 1.12, trades: 86 },
-    { key: 'SILVER', name: 'Silver', per10: -0.77, trades: 94 },
-    { key: 'NASDAQ', name: 'Nasdaq 100', per10: -1.12, trades: 92 },
-    { key: 'OIL', name: 'Crude oil (WTI)', per10: 3.21, trades: 76 },
-    { key: 'BTC', name: 'Bitcoin', per10: 0.33, trades: 138 },
+    { key: 'GOLD', name: 'Gold', per10: 2.41, trades: 33, train: 4.59, trainTrades: 108 },
+    { key: 'SILVER', name: 'Silver', per10: 7.76, trades: 39, train: 0.64, trainTrades: 114 },
+    { key: 'NASDAQ', name: 'Nasdaq 100', per10: 0.45, trades: 29, train: -1.61, trainTrades: 108 },
+    { key: 'OIL', name: 'Crude oil (WTI)', per10: 3.20, trades: 30, train: -1.02, trainTrades: 103 },
+    { key: 'BTC', name: 'Bitcoin', per10: 4.78, trades: 52, train: 0.58, trainTrades: 159 },
   ],
 };
 
@@ -117,14 +134,48 @@ function recheck(j, price) {
   return bad ? `the price moved on since the candle closed: ${bad}` : null;
 }
 
-// Yahoo prices: closed hourly bars (three months) for every market; five-minute bars (five days) for the
+// The upgrade's checks on a setup the textbook rule took (8 Dec). hourly: closed hourly bars; at: the candle's
+// closing time. Daily candles start at 22:00 UTC (the futures day), 4-hour candles as the chart's.
+function bucket(k, ms, off) {
+  const out = [];
+  let cur = null;
+  for (const b of k) {
+    const s0 = Math.floor((b[0] - off) / ms) * ms + off;
+    if (!cur || cur[0] !== s0) { if (cur) out.push(cur); cur = [s0, b[1], b[2], b[3], b[4]]; }
+    else { if (b[2] > cur[2]) cur[2] = b[2]; if (b[3] < cur[3]) cur[3] = b[3]; cur[4] = b[4]; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function trendAt(hourly, ms, off, at) {
+  const cs = bucket(hourly, ms, off).filter((c) => c[0] + ms <= at);     // closed candles only, as the test read them
+  if (cs.length < BIG_MIN) return null;
+  const w = cs.slice(-WIN), zz = chartread.zigzag(w, 1.5 * chartread.atr(w)), tr = chartread.trendOf(w, zz.pivots);
+  return { s: tr.s, word: tr.word };
+}
+function topDown(j, c, hourly, at) {
+  const side = j.side === 'BUY' ? 1 : -1;
+  const d1 = trendAt(hourly, 24 * HOUR, 22 * HOUR, at), h4 = trendAt(hourly, 4 * HOUR, 0, at);
+  const zz = chartread.zigzag(c, 1.5 * j.atr);
+  const dv = chartread.divergenceOf(c, zz, side, j.atr), fz = chartread.fibZoneOf(j.wave, j.info.fib);
+  const info = { ...j.info, d1: d1 ? d1.word : 'not enough daily candles', d1s: d1 ? d1.s : null, h4: h4 ? h4.word : 'not enough 4-hour candles', h4s: h4 ? h4.s : null,
+    rsi: dv.word, rsiDiv: dv.kind, fibz: fz.word, fibOk: !!fz.s };
+  const agree = (r) => r && r.s * side >= 1;
+  let why = null;
+  if (!agree(d1) || !agree(h4)) why = `the big picture does not agree: daily chart ${info.d1}, 4-hour chart ${info.h4}`;
+  else if (!dv.s && !fz.s) why = `no RSI divergence and the pullback is outside the Fibonacci golden zone (${fz.word.replace(/^a /, '')})`;
+  if (why) return { ...j, take: false, why, info };
+  return { ...j, info, why: `daily and 4-hour ${side > 0 ? 'up' : 'down'}trends, ${j.why}, ${dv.s ? dv.kind + ' RSI divergence' : 'Fibonacci golden zone'}` };
+}
+
+// Yahoo prices: closed hourly bars (six months: the daily chart needs 120 days) for every market; five-minute bars (five days) for the
 // markets with an open trade, to see exactly when a stop or target was reached.
 async function load({ fetchChart, nowMs = Date.now(), fine = [] } = {}) {
   const fc = fetchChart || require('./market').fetchChart;
   const keys = Object.keys(MARKETS), out = {};
   await Promise.all(keys.map(async (mk) => {
     try {
-      const h = await fc(MARKETS[mk].yahoo, '60m', '3mo');
+      const h = await fc(MARKETS[mk].yahoo, '60m', '6mo');
       const hourly = h.candles.filter((b) => b.t + HOUR <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
       let five = [];
       if (fine.includes(mk)) {
@@ -140,25 +191,37 @@ async function load({ fetchChart, nowMs = Date.now(), fine = [] } = {}) {
 // Exit of an open own trade: the first bar after it opened that reaches the stop (checked first) or the
 // target, up to the 48th candle of its chart; at that candle's close if neither. A sell closes one spread
 // above the level. px = load()[market].
-function exitOf(p, px, nowMs) {
+// Upgraded trades (p.own.trail, from 8 Dec) have no target: from the stop they started with (trail.sl0), the stop
+// moves at each hourly close to 1.5 average candles behind the best price so far, once the best price is one stop
+// distance in profit. walk() also returns where the stop is now (sl), so the page can show it.
+function walk(p, px, nowMs) {
   if (!px || !p.own) return null;
-  const openMs = Date.parse(p.opened_at), side = p.direction === 'BUY' ? 1 : -1;
+  const openMs = Date.parse(p.opened_at), side = p.direction === 'BUY' ? 1 : -1, tr = p.own.trail || null;
   const after = px.hourly.filter((b) => b[0] >= openMs);
   const holdBars = HOLD * p.own.tf / 60;
   const deadline = after.length >= holdBars ? after[holdBars - 1][0] + HOUR : Infinity;
   const fineFrom = px.five.length ? px.five[0][0] : Infinity;
   const bars = [...after.filter((b) => b[0] + HOUR <= fineFrom).map((b) => [b[0], b[2], b[3], b[4], HOUR]),
     ...px.five.filter((b) => b[0] >= openMs).map((b) => [b[0], b[2], b[3], b[4], 300000])];
-  const sp = p.spread || 0, close = (price, reason, at) => ({ price: side < 0 ? round(price + sp, 5) : price, reason, at: Math.min(at, nowMs) });
-  let lastBefore = null;
+  const sp = p.spread || 0, close = (price, reason, at) => ({ exit: { price: side < 0 ? round(price + sp, 5) : price, reason, at: Math.min(at, nowMs) } });
+  const sl0 = tr ? tr.sl0 : p.sl, sd = Math.abs(p.entry - sl0);
+  let stop = sl0, best = p.entry, lastBefore = null;
   for (const [t, h, l, cl, len] of bars) {
     if (t + len > deadline) break;
-    if (side > 0 ? l <= p.sl : h >= p.sl) return close(p.sl, 'stop-loss', t + len);
-    if (side > 0 ? h >= p.tp : l <= p.tp) return close(p.tp, 'elliott-target', t + len);
+    if (side > 0 ? l <= stop : h >= stop) return close(stop, tr && stop !== sl0 ? 'trailing-stop' : 'stop-loss', t + len);
+    if (!tr && (side > 0 ? h >= p.tp : l <= p.tp)) return close(p.tp, 'elliott-target', t + len);
     lastBefore = cl;
+    if (!tr) continue;
+    best = side > 0 ? Math.max(best, h) : Math.min(best, l);
+    // the stop moves only at an hourly close (as tested on hourly bars)
+    if ((t + len) % HOUR === 0 && side * (best - p.entry) >= tr.act * sd) {
+      const ts = Number((best - side * tr.mult * tr.atr).toPrecision(8));   // saved as it is used: the exit price = the stop shown
+      stop = side > 0 ? Math.max(stop, ts) : Math.min(stop, ts);
+    }
   }
   if (deadline <= nowMs) return close(lastBefore != null ? lastBefore : px.price, 'time-limit', deadline);
-  return null;
+  return { sl: stop };
 }
+function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
-module.exports = { MARKETS, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, resample, latestCandle, judge, recheck, load, exitOf };
+module.exports = { MARKETS, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, TRAIL, resample, latestCandle, judge, topDown, recheck, load, walk, exitOf };
