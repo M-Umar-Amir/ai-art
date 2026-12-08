@@ -30,6 +30,19 @@
 // hourly bars start at half past the hour (US stocks, Hang Seng) are read on that offset (offsetOf): their 1-hour and
 // 4-hour candles close at :30, as in the test (chartread_upgrade45.js). The five of version 1 have offset 0, so
 // nothing changes for them.
+// FIX, 8 Dec 2026 evening (user: "the chart reader 41 is doing below expectation, the closed trade is in loss, and
+// chart reader 5 also below expectation please fix"). The two losing trades of the upgraded rule (silver sell 01:25,
+// FTSE buy 12:24) had both opened after the price moved toward the stop while the bot waited for Yahoo, so XM's
+// spread took 16% and 21% of a stop only half an average candle wide. Two limits, both chosen on the picking
+// period alone (ml-lab/scripts/chartread_fix.js, chartread_fix_v1.js):
+//   - both versions: no trade when XM's spread would be more than 10% of the stop distance, measured from the live
+//     price it enters at (spreadCheck). In the test every share above 10% lost, on the picking period and the six
+//     unseen months alike. Version 1: picked +$0.64 -> +$1.71 per $10 at risk, unseen +$4.04 -> +$3.76 (the same
+//     within its +-1.3). Version 2: see below.
+//   - version 2 does not trade currencies (SKIP41): they lost on the picking period (-$1.14 over 1,442 trades) and
+//     the unseen months (-$1.27), with or without the spread limit. It still reads them, so its log shows what it
+//     passed on. Version 2 with both: picked -$0.11 -> +$0.55, unseen +$0.47 -> +$1.68, and on the last 11 weeks
+//     replayed on 5-minute prices entering 25 minutes after the close, as live does: -$0.33 -> +$1.68.
 // Prices are Yahoo's (futures for gold, silver, Nasdaq and oil; delayed about 10 minutes). Entry, stop,
 // target and exit all use that one price feed, so the account is consistent; XM's own prices differ by a
 // little basis.
@@ -52,6 +65,9 @@ const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
 // the upgrade (8 Dec): trailing stop and the big-picture charts
 const TRAIL = { mult: 1.5, act: 1 };            // follow 1.5 average candles behind the best price, from +1 x the stop
 const BIG_MIN = 60;                             // the daily / 4-hour reading needs 60 closed candles (up to 120)
+// the fix (8 Dec evening): XM's spread at most this share of the stop distance; groups version 2 does not trade
+const MAX_SPREAD_OF_STOP = 0.10;
+const SKIP41 = { fx: 'currencies' };
 // When a candle is judged: from 15 minutes after its close, once Yahoo's futures prices (about 10 minutes
 // late) have the whole candle, up to 45 minutes (runs come every 15-30 minutes, so each candle is seen once).
 // User, 7 Dec 2026 evening: "apply the 15 minute wait to chart reader" (before that it judged at 0-30 minutes,
@@ -60,17 +76,20 @@ const BIG_MIN = 60;                             // the daily / 4-hour reading ne
 const SETTLE_MS = 15 * 60000;    // too early: the candle may not be complete at Yahoo yet
 const FRESH_MS = 45 * 60000;     // a candle that closed longer ago than this is too late to enter
 
-// What the page shows: the test of the upgraded rule, per $10 at risk after XM's spread (chartread_upgrade.js).
+// What the page shows: the test of the upgraded rule with the spread limit (8 Dec evening), per $10 at risk after
+// XM's spread (chartread_fix_v1.js); `upgrade` = the same test before the limit (chartread_upgrade.js).
 const BACKTEST = {
-  at: '2026-12-08', from: '2026-06-03', to: '2026-12-07', per10: 4.04, se10: 1.43, trades: 183,
-  train: { from: '2024-07-17', to: '2026-05-31', per10: 0.64, trades: 592 },
+  at: '2026-12-08', from: '2026-06-03', to: '2026-12-07', per10: 3.76, se10: 1.29, trades: 164,
+  train: { from: '2024-07-17', to: '2026-05-31', per10: 1.71, trades: 438 },
+  maxSpreadOfStop: MAX_SPREAD_OF_STOP,
+  upgrade: { per10: 4.04, se10: 1.43, trades: 183, train: 0.64, trainTrades: 592 },
   textbook: { per10: 0.40, se10: 0.70, trades: 479, train: -0.40, trainTrades: 1529 },
   markets: [
-    { key: 'GOLD', name: 'Gold', per10: 2.41, trades: 33, train: 4.59, trainTrades: 108 },
-    { key: 'SILVER', name: 'Silver', per10: 7.76, trades: 39, train: 0.64, trainTrades: 114 },
-    { key: 'NASDAQ', name: 'Nasdaq 100', per10: 0.45, trades: 29, train: -1.61, trainTrades: 108 },
-    { key: 'OIL', name: 'Crude oil (WTI)', per10: 3.20, trades: 30, train: -1.02, trainTrades: 103 },
-    { key: 'BTC', name: 'Bitcoin', per10: 4.78, trades: 52, train: 0.58, trainTrades: 159 },
+    { key: 'GOLD', name: 'Gold', per10: 2.41, trades: 33, train: 4.23, trainTrades: 107 },
+    { key: 'SILVER', name: 'Silver', per10: 8.53, trades: 36, train: 2.73, trainTrades: 63 },
+    { key: 'NASDAQ', name: 'Nasdaq 100', per10: 0.83, trades: 28, train: 1.20, trainTrades: 73 },
+    { key: 'OIL', name: 'Crude oil (WTI)', per10: 3.06, trades: 27, train: -1.25, trainTrades: 73 },
+    { key: 'BTC', name: 'Bitcoin', per10: 3.09, trades: 40, train: 1.05, trainTrades: 122 },
   ],
 };
 
@@ -149,6 +168,19 @@ function recheck(j, price) {
   const side = j.side === 'BUY' ? 1 : -1;
   const bad = geometry(price * side, j.stop * side, j.target * side, j.atr);
   return bad ? `the price moved on since the candle closed: ${bad}` : null;
+}
+// The fix (8 Dec evening): XM's spread as a share of the stop distance from the live price it would enter at
+// (the price, not the buy's fill: as the test measured it). Over 10%: no trade.
+function spreadCheck(j, price, spread) {
+  const side = j.side === 'BUY' ? 1 : -1, sd = side * (price - j.stop);
+  if (!(spread > 0) || !(sd > 0)) return null;
+  const share = spread / sd;
+  return share > MAX_SPREAD_OF_STOP + 1e-9
+    ? `XM's spread would be ${Math.round(share * 100)}% of the stop distance (the limit is ${Math.round(MAX_SPREAD_OF_STOP * 100)}%)` : null;
+}
+// Version 2 only: a group of markets it reads but does not trade (the fix, 8 Dec evening).
+function skip41(group) {
+  return SKIP41[group] ? `it does not trade ${SKIP41[group]}: they lost in both test periods` : null;
 }
 
 // The upgrade's checks on a setup the textbook rule took (8 Dec). hourly: closed hourly bars; at: the candle's
@@ -244,5 +276,5 @@ function walk(p, px, nowMs) {
 }
 function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
-module.exports = { MARKETS, ALL, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, TRAIL, resample, offsetOf, latestCandle,
-  judge, topDown, recheck, load, walk, exitOf };
+module.exports = { MARKETS, ALL, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, TRAIL, MAX_SPREAD_OF_STOP, SKIP41,
+  resample, offsetOf, latestCandle, judge, topDown, recheck, spreadCheck, skip41, load, walk, exitOf };

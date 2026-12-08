@@ -344,7 +344,8 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.equal(ta.log[0].act, 'took');
   assert.equal(ta.stats.seen, 1);
   assert.ok(s.bots.lp.log.some((e) => e.id === 'tp-OWN1'), 'the other bots still see it');
-  assert.equal(s.own_rule.trades, 183);
+  assert.equal(s.own_rule.trades, 164, 'the test of the rule with the spread limit (8 Dec evening)');
+  assert.ok(s.meta.ta_fix && s.meta.ta_fix.maxSpreadOfStop === 0.1 && s.meta.ta_fix.skip41.includes('fx'));
   assert.ok(s.meta.ta_top && s.meta.ta_top.trail.mult === 1.5);
 
   assert.ok(s.meta.ta_settle && s.meta.ta_settle.wait_min === 15);
@@ -642,6 +643,54 @@ test('version 2 takes the same gold trade as version 1 on its own $5,000, and a 
   assert.equal(x.kind, 2);
   assert.equal(x.candles[x.decision.index][0] + HOUR, U(10, 30), 'the decision candle closed at 10:30');
   assert.equal(x.replay.same, true);
+});
+
+// ---- the fix (user, 8 Dec evening: "below expectation ... please fix") ----
+test('the spread limit: no trade when XM\'s spread is more than 10% of the stop distance from the live price', () => {
+  const buy = { side: 'BUY', stop: 100 }, sell = { side: 'SELL', stop: 100 };
+  assert.equal(own.spreadCheck(buy, 101, 0.1), null, 'exactly 10% is allowed');
+  assert.match(own.spreadCheck(buy, 101, 0.11), /XM's spread would be 11% of the stop distance \(the limit is 10%\)/);
+  assert.match(own.spreadCheck(buy, 100.5, 0.1), /20%/, 'the price moved toward the stop: the same spread is a bigger share');
+  assert.equal(own.spreadCheck(sell, 98, 0.15), null);
+  assert.match(own.spreadCheck(sell, 99.5, 0.15), /30%/);
+  assert.equal(own.spreadCheck(buy, 101, 0), null);
+  assert.equal(own.skip41('fx'), 'it does not trade currencies: they lost in both test periods');
+  assert.equal(own.skip41('index'), null);
+  assert.equal(own.BACKTEST41.all.n, 32);
+  assert.equal(own.BACKTEST41.groups.find((g) => g.key === 'fx').skipped, true);
+});
+
+test('version 1 passes on a gold setup whose stop is so tight that the spread would be over 10% of it, and says why', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const { candles } = wave2Candles(HOUR, 2900, 0.05, 60);      // the same chart at a twentieth of the size: a ~2-dollar stop
+  const last = candles[candles.length - 1][4];
+  const feeds = goldFeeds(candles, last, 20);
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  const r = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.equal(r.own_checked, 1);
+  const s = await experiment.state();
+  const e = s.bots.ta.log.find((x) => /^own-GOLD-H1-/.test(x.id));
+  assert.ok(e, JSON.stringify(s.bots.ta.log.slice(0, 2)));
+  assert.equal(e.act, 'passed', JSON.stringify(e));
+  assert.match(e.why, /XM's spread would be \d+% of the stop distance \(the limit is 10%\)/);
+  assert.equal(s.bots.ta.open.length, 0);
+  assert.equal(s.bots.ta41.open.length, 0, 'version 2 pays the same spread on gold: it passes too');
+});
+
+test('version 2 reads a currency setup but does not trade it; version 1 never sees currencies', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  const fx = wave2Candles(HOUR, 1.1, 0.001, 60), fl = fx.candles[fx.candles.length - 1][4];
+  const feeds = { 'EURUSD=X': { hourly: [...withHistory(fx.candles, 0.4), [U(10), fl, fl + 0.001, fl - 0.001, fl]], price: fl } };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
+  const r = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
+  assert.deepEqual([r.own_checked, r.own41_checked], [0, 1]);
+  const s = await experiment.state();
+  const e = s.bots.ta41.log.find((x) => /^o41-EURUSD-H1-/.test(x.id));
+  assert.ok(e, JSON.stringify(s.bots.ta41.log.slice(0, 2)));
+  assert.equal(e.act, 'passed');
+  assert.equal(e.why, 'it does not trade currencies: they lost in both test periods');
+  assert.match(e.ta.wave, /wave 2/, 'it still shows what it read');
+  assert.equal(s.bots.ta41.open.length, 0);
 });
 
 test('the chart reader reads hourly bars that start at :30 on that offset, and moves a trailing stop at those closes', () => {

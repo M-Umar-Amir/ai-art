@@ -282,6 +282,9 @@ async function run(opts = {}) {
     // the chart reader's upgrade from this run on (user, 8 Dec): daily + 4-hour agree, RSI divergence or Fibonacci zone,
     // trailing stop instead of the Elliott target (trades already open keep their target)
     if (!meta.ta_top) { meta = { ...meta, ta_top: { from: isoOf(nowMs), trail: own.TRAIL } }; await db().set(X.meta, meta); }
+    // the fix (user, 8 Dec evening: "below expectation ... please fix"): both versions skip a trade whose spread is over
+    // 10% of its stop; version 2 no longer trades currencies (trades already open run on as they are)
+    if (!meta.ta_fix) { meta = { ...meta, ta_fix: { from: isoOf(nowMs), maxSpreadOfStop: own.MAX_SPREAD_OF_STOP, skip41: Object.keys(own.SKIP41) } }; await db().set(X.meta, meta); }
     // the model bot switched to its own trades, the learned-points bot got its two limits (7 Dec night)
     // (its Tradepedia trades still open close at the latest price, then its own account starts at $5,000;
     // meta.model_own is written once that is saved, step 5)
@@ -462,13 +465,17 @@ async function run(opts = {}) {
       stats[b].seen++;
       if (jd.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: jd.none }); return; }
       let why = jd.take ? null : jd.why;
+      if (!why && b === 'ta41') why = own.skip41(m.group);                // the fix (8 Dec evening): no currencies
       if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
       if (!why) why = own.recheck(jd, px.price);
-      if (why) { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why }); return; }
+      const pass = (w) => { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: w }); };
+      if (why) return pass(why);
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: px.price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
       const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg);
+      why = own.spreadCheck(jd, px.price, spread);                        // the fix (8 Dec evening): spread <= 10% of the stop
+      if (why) return pass(why);
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false }, now);
       if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); return; }
       const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
