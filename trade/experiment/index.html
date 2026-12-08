@@ -773,7 +773,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('usdNote').hidden = false;
     $('usdNote').innerHTML = on.length
       ? `The dollar moved ${pctS(D.usd.ch24)} in 24 hours. With each market's link, that points to ${on.map((k) => `${MKNAME[k]} ${pctS(D.markets[k].points)}`).join(', ')}. The dollar bot takes signals on ${on.length > 1 ? 'those markets' : 'that market'} only the same way.`
-      : 'None of the five markets has a clear link with the dollar right now, so the dollar bot is waiting. Signals on these markets still show what the dollar said in every bot\'s list, so we can check later whether it would have helped.';
+      : 'None of the five markets has a clear link with the dollar right now, so the dollar bot is waiting. Signals on these markets still show what the dollar said in its list, so we can check later whether it would have helped.';
     drawUsd();
   }
   function drawUsd() {
