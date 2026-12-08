@@ -60,6 +60,9 @@ const MARKETS = {
 // Version 2's 41 markets: the five above as they are, the rest with XM's spread as a share of the price (bp).
 const ALL = Object.fromEntries(universe.LIST.map(([key, name, group, symbol, yahoo, bp]) =>
   [key, MARKETS[key] ? { ...MARKETS[key], group, bp } : { name, yahoo, symbol, group, bp }]));
+// What version 2 reads and trades since 8 Dec night: the A+ grade of the ChatGPT list (20 markets; ALL stays whole for
+// the trades it opened before). Version 1's five are all A+.
+const V2 = Object.fromEntries(universe.APLUS.map((k) => [k, ALL[k]]));
 const TFS = { H1: 60, H4: 240 };
 const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
 // the upgrade (8 Dec): trailing stop and the big-picture charts
@@ -276,5 +279,5 @@ function walk(p, px, nowMs) {
 }
 function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
-module.exports = { MARKETS, ALL, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, TRAIL, MAX_SPREAD_OF_STOP, SKIP41,
+module.exports = { MARKETS, ALL, V2, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, TRAIL, MAX_SPREAD_OF_STOP, SKIP41,
   resample, offsetOf, latestCandle, judge, topDown, recheck, spreadCheck, skip41, load, walk, exitOf };

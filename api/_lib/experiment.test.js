@@ -346,6 +346,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.ok(s.bots.lp.log.some((e) => e.id === 'tp-OWN1'), 'the other bots still see it');
   assert.equal(s.own_rule.trades, 164, 'the test of the rule with the spread limit (8 Dec evening)');
   assert.ok(s.meta.ta_fix && s.meta.ta_fix.maxSpreadOfStop === 0.1 && s.meta.ta_fix.skip41.includes('fx'));
+  assert.ok(s.meta.ta41_aplus && s.meta.ta41_aplus.markets.length === 20);
   assert.ok(s.meta.ta_top && s.meta.ta_top.trail.mult === 1.5);
 
   assert.ok(s.meta.ta_settle && s.meta.ta_settle.wait_min === 15);
@@ -603,18 +604,18 @@ test('a candle first seen more than 45 minutes after its close is too late for b
 });
 
 // ---- 8 Dec: version 2 of the chart reader ("ta41"): the same rule on all 41 markets of api/_lib/universe41.js ----
-test('version 2 takes the same gold trade as version 1 on its own $5,000, and a US stock on its half-past-the-hour candles that version 1 never trades', async () => {
+test('version 2 takes the same gold trade as version 1 on its own $5,000, and an A+ US stock on its half-past-the-hour candles that version 1 never trades', async () => {
   mem.clear(); writes.length = 0; record = new Map();
-  mem.set('tp:catalog', { at: Date.now(), map: { Tesla: ['5.Equities/US', 2] } });   // XM's symbol list (Redis on the site)
+  mem.set('tp:catalog', { at: Date.now(), map: { Apple: ['5.Equities/US', 2] } });   // XM's symbol list (Redis on the site)
   const g = wave2Candles(HOUR, 2900, 1, 60), gl = g.candles[g.candles.length - 1][4];
   const feeds = goldFeeds(g.candles, gl);
-  // Tesla: the same chart at a tenth of the size; its hourly bars start at :30, the last one closes at 10:30
+  // Apple: the same chart at a tenth of the size; its hourly bars start at :30, the last one closes at 10:30
   const t = wave2Candles(HOUR, 300, 0.1, 60), half = 30 * 60000;
   const tc = withHistory(t.candles.map(([tm, o, h, l, c]) => [tm + half, o, h, l, c]), 40), tl = tc[tc.length - 1][4];
-  feeds.TSLA = { hourly: [...tc, [U(10, 30), tl, tl + 0.1, tl - 0.1, tl]], price: tl };
+  feeds.AAPL = { hourly: [...tc, [U(10, 30), tl, tl + 0.1, tl - 0.1, tl]], price: tl };
   await experiment.run({ now: new Date(U(9, 55)), fetchDetail, fetchChart: yahoo({}) });
   const r1 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
-  assert.deepEqual([r1.own_checked, r1.own41_checked], [1, 1], 'gold for both (Tesla\'s candle that closed at 09:30 is too late)');
+  assert.deepEqual([r1.own_checked, r1.own41_checked], [1, 1], 'gold for both (Apple\'s candle that closed at 09:30 is too late)');
   let s = await experiment.state();
   assert.equal(s.starts.ta41, 5000);
   assert.ok(s.meta.bots_started.ta41);
@@ -623,26 +624,33 @@ test('version 2 takes the same gold trade as version 1 on its own $5,000, and a 
   assert.match(v2.id, /^o41-GOLD-H1-/);
   assert.deepEqual([v2.entry, v2.sl, v2.volume, v2.spread, v2.target], [v1.entry, v1.sl, v1.volume, v1.spread, 'trailing'], 'the same trade on its own account');
   assert.equal(s.bots.ta41.log[0].act, 'took');
-  // 10:50: Tesla's candle that closed at 10:30 (20 minutes ago)
+  // 10:50: Apple's candle that closed at 10:30 (20 minutes ago)
   const r2 = await experiment.run({ now: new Date(U(10, 50)), fetchDetail, fetchChart: yahoo(feeds) });
   assert.deepEqual([r2.own_checked, r2.own41_checked], [0, 1]);
   s = await experiment.state();
-  assert.equal(s.bots.ta.open.length, 1, 'version 1 does not trade Tesla');
-  const ts = s.bots.ta41.open.find((p) => p.own.mk === 'TSLA');
+  assert.equal(s.bots.ta.open.length, 1, 'version 1 does not trade Apple');
+  const ts = s.bots.ta41.open.find((p) => p.own.mk === 'AAPL');
   assert.ok(ts, JSON.stringify(s.bots.ta41.log.slice(0, 2)));
-  assert.equal(ts.symbol, 'Tesla');
-  assert.equal(ts.market, 'Tesla');
+  assert.equal(ts.symbol, 'Apple');
+  assert.equal(ts.market, 'Apple');
   assert.equal(ts.direction, 'BUY');
   assert.equal(ts.own.off, half);
   assert.equal(ts.own.candle, new Date(U(10, 30)).toISOString());
-  assert.equal(ts.spread, Math.round(6.97 / 1e4 * tl * 100) / 100, "XM's spread as a share of the price");
+  assert.equal(ts.spread, Math.round(6.01 / 1e4 * tl * 100) / 100, "XM's spread as a share of the price");
   assert.ok(ts.risk_amount >= 40 && ts.risk_amount <= 60, `1% of $5,000, got ${ts.risk_amount}`);
   assert.equal(s.own_rule41.groups.length, 6);
-  // "Why this trade?" rebuilds Tesla's chart on the same half-hour candles
+  // "Why this trade?" rebuilds Apple's chart on the same half-hour candles
   const x = await experiment.explain({ bot: 'ta41', id: ts.id, fetchChart: yahoo(feeds), nowMs: U(11) });
   assert.equal(x.kind, 2);
   assert.equal(x.candles[x.decision.index][0] + HOUR, U(10, 30), 'the decision candle closed at 10:30');
   assert.equal(x.replay.same, true);
+});
+
+test('version 2 reads only the 20 markets ChatGPT graded A+ (user, 8 Dec night): Tesla (grade A) is not read', () => {
+  assert.equal(Object.keys(own.V2).length, 20);
+  assert.ok(!own.V2.TSLA && own.ALL.TSLA, 'Tesla stays known, so its earlier trades can still be explained');
+  for (const k of Object.keys(own.MARKETS)) assert.ok(own.V2[k], k + ' of version 1 is A+');
+  assert.equal(own.BACKTEST41.grade, 'A+');
 });
 
 // ---- the fix (user, 8 Dec evening: "below expectation ... please fix") ----
@@ -656,7 +664,7 @@ test('the spread limit: no trade when XM\'s spread is more than 10% of the stop 
   assert.equal(own.spreadCheck(buy, 101, 0), null);
   assert.equal(own.skip41('fx'), 'it does not trade currencies: they lost in both test periods');
   assert.equal(own.skip41('index'), null);
-  assert.equal(own.BACKTEST41.all.n, 32);
+  assert.equal(own.BACKTEST41.all.n, 16);
   assert.equal(own.BACKTEST41.groups.find((g) => g.key === 'fx').skipped, true);
 });
 

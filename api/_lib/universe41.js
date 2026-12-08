@@ -49,31 +49,38 @@ const LIST = [
   ['SOL', 'Solana', 'crypto', 'SOLUSD', 'SOL-USD', 11.67],
 ];
 
+// Version 2 on the A+ grade only (user, 8 Dec 2026 night: "make chart reader 41 reduced to a+ class from gpt conversation"):
+// ChatGPT's EWP Top 100 ranks 1-20. It reads and trades only these; LIST stays whole so trades it opened earlier on the
+// other markets can still be explained. Currencies among them are read, not traded (ownsignals.SKIP41).
+const APLUS = ['SPX', 'DJI', 'NASDAQ', 'GOLD', 'SILVER', 'BTC', 'DXY', 'EURUSD', 'USDJPY', 'GBPUSD', 'OIL', 'COPPER', 'ETH', 'NVDA', 'AAPL', 'MSFT', 'AMZN',
+  'DAX', 'NI225', 'AUDUSD'];
+
 // The test, per $10 at risk after XM's spread: picked on the prices up to 31 May 2026 (from 2024; crypto from Dec 2024),
-// then 3 Jun - 7 Dec 2026, six months it had never seen. Since the fix of 8 Dec evening (ownsignals.js): no currencies,
-// and no trade when XM's spread is over 10% of the stop distance (ml-lab/scripts/chartread_fix.js, out/fix.log).
-// all = the 32 markets it trades, newOnes = the 27 of them that version 1 does not trade, five = version 1's markets,
-// before = all 41 without the fix (chartread_upgrade45.js). groups: currencies are still listed (skipped: true).
+// then 3 Jun - 7 Dec 2026, six months it had never seen (ml-lab/scripts/chartread_fix.js section 6, out/fix.log). The rule
+// as it runs since 8 Dec night: the A+ markets without currencies (16), no trade when XM's spread is over 10% of the stop.
+// all = the 16 it trades, newOnes = the 11 of them that version 1 does not trade, five = version 1's markets, before = all
+// 41 as version 2 started (8 Dec morning), live11w = the last 11 weeks replayed on 5-minute prices entering as late as live.
 const BACKTEST41 = {
   at: '2026-12-08',
   from: '2026-06-03',
   to: '2026-12-07',
   trainTo: '2026-05-31',
+  grade: 'A+',
   maxSpreadOfStop: 0.1,
-  all: { per10: 1.68, se10: 0.66, trades: 542, train: 0.55, trainTrades: 1890, n: 32 },
-  newOnes: { per10: 0.88, se10: 0.75, trades: 393, train: 0.3, trainTrades: 1467, n: 27 },
+  all: { per10: 2.08, se10: 0.89, trades: 321, train: 0.85, trainTrades: 1067, n: 16 },
+  newOnes: { per10: 0.6, se10: 1.15, trades: 172, train: 0.47, trainTrades: 644, n: 11 },
   five: { per10: 3.79, se10: 1.36, trades: 149, train: 1.44, trainTrades: 423 },
   before: { per10: 0.47, se10: 0.5, trades: 1169, train: -0.11, trainTrades: 4203, n: 41 },
-  live11w: { before: -0.33, after: 1.68, se10: 0.88, trades: 227 },
+  live11w: { before: -0.33, after: 1.37, trades: 121 },
   groups: [
-    { key: 'index', name: 'Indexes', n: 13, per10: 1.11, se10: 1.06, trades: 232, train: 0.14, trainTrades: 814 },
-    { key: 'metal', name: 'Metals', n: 4, per10: 5.73, se10: 2.41, trades: 64, train: 3.48, trainTrades: 186 },
-    { key: 'energy', name: 'Oil', n: 2, per10: 3.57, se10: 1.67, trades: 57, train: -0.23, trainTrades: 179 },
-    { key: 'crypto', name: 'Crypto', n: 3, per10: 1.7, se10: 1.31, trades: 85, train: 0.49, trainTrades: 217 },
-    { key: 'stock', name: 'US stocks', n: 10, per10: -0.58, se10: 1.43, trades: 104, train: 0.44, trainTrades: 494 },
-    { key: 'fx', name: 'Currencies', n: 9, per10: -1.27, se10: 0.96, trades: 143, train: 0.04, trainTrades: 708, skipped: true,
-      before: { per10: -1.27, train: -1.14, trainTrades: 1442 } },
+    { key: 'index', name: 'Indexes', n: 6, per10: 1.58, se10: 1.44, trades: 136, train: 0.47, trainTrades: 483 },
+    { key: 'metal', name: 'Metals', n: 3, per10: 5.68, se10: 2.45, trades: 63, train: 3.55, trainTrades: 185 },
+    { key: 'energy', name: 'Oil', n: 1, per10: 2.69, se10: 2.39, trades: 28, train: -1.11, trainTrades: 91 },
+    { key: 'crypto', name: 'Crypto', n: 2, per10: 1.53, se10: 1.66, trades: 53, train: 0.73, trainTrades: 130 },
+    { key: 'stock', name: 'US stocks', n: 4, per10: -1.46, se10: 1.95, trades: 41, train: 0.16, trainTrades: 178 },
+    { key: 'fx', name: 'Currencies', n: 4, per10: -1.92, se10: 1.34, trades: 71, train: -0.08, trainTrades: 354, skipped: true,
+      before: { per10: -2.69, train: -1.01, trainTrades: 640 } },
   ],
 };
 
-module.exports = { LIST, BACKTEST41 };
+module.exports = { LIST, APLUS, BACKTEST41 };

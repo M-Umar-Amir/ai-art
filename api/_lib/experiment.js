@@ -14,7 +14,8 @@
 //             rule on 1-hour and 4-hour charts of gold, silver, Nasdaq 100, WTI crude and Bitcoin, with
 //             its own stop and target. Its last Tradepedia-based trades still close on Tradepedia's record.
 //   - "ta41"  version 2 of the chart reader ($5,000, added 8 Dec; user: "2 versions, first version is to keep current 5,
-//             second version includes all"): the same rule on all 41 markets of api/_lib/universe41.js.
+//             second version includes all"): the same rule on all 41 markets of api/_lib/universe41.js; since the night
+//             of 8 Dec (user: "make chart reader 41 reduced to a+ class") only the 20 graded A+ (own.V2), currencies read only.
 // lp and model take a trade when they expect a profit after XM's spread of at least MIN_EDGE of the risk.
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
@@ -285,6 +286,8 @@ async function run(opts = {}) {
     // the fix (user, 8 Dec evening: "below expectation ... please fix"): both versions skip a trade whose spread is over
     // 10% of its stop; version 2 no longer trades currencies (trades already open run on as they are)
     if (!meta.ta_fix) { meta = { ...meta, ta_fix: { from: isoOf(nowMs), maxSpreadOfStop: own.MAX_SPREAD_OF_STOP, skip41: Object.keys(own.SKIP41) } }; await db().set(X.meta, meta); }
+    // version 2 on the A+ grade only (user, 8 Dec night): from this run it reads and trades only those 20 markets
+    if (!meta.ta41_aplus) { meta = { ...meta, ta41_aplus: { from: isoOf(nowMs), markets: Object.keys(own.V2) } }; await db().set(X.meta, meta); }
     // the model bot switched to its own trades, the learned-points bot got its two limits (7 Dec night)
     // (its Tradepedia trades still open close at the latest price, then its own account starts at $5,000;
     // meta.model_own is written once that is saved, step 5)
@@ -307,7 +310,9 @@ async function run(opts = {}) {
     // the chart reader's own trades: Yahoo prices (also what it reads for new trades, step 4)
     let ownPx = null;
     const trailMoves = [];
-    try { ownPx = await own.load({ fetchChart: opts.fetchChart, nowMs, markets: own.ALL, fine: [...new Set(ownOpen.map((x) => x.p.own.mk))] }); } catch (e) { ownPx = null; }
+    // version 2 reads the A+ markets (8 Dec night) plus any market where a trade is still open
+    const ownMkts = { ...own.V2, ...Object.fromEntries(ownOpen.map((x) => [x.p.own.mk, own.ALL[x.p.own.mk]]).filter(([, m]) => m)) };
+    try { ownPx = await own.load({ fetchChart: opts.fetchChart, nowMs, markets: ownMkts, fine: [...new Set(ownOpen.map((x) => x.p.own.mk))] }); } catch (e) { ownPx = null; }
     for (const { b, p } of ownOpen) {
       const px = ownPx && ownPx[p.own.mk];
       if (!px) continue;
@@ -492,7 +497,7 @@ async function run(opts = {}) {
     const ownSeenW = {}, modelSeenW = {}, ownSeen41W = {};
     let ownChecked = 0, modelChecked = 0, own41Checked = 0;
     // version 1's five first, in their usual order, then the rest of the 41
-    for (const mk of [...Object.keys(own.MARKETS), ...Object.keys(own.ALL).filter((k) => !own.MARKETS[k])]) {
+    for (const mk of [...Object.keys(own.MARKETS), ...Object.keys(own.V2).filter((k) => !own.MARKETS[k])]) {
       const px = ownPx && ownPx[mk], v1 = !!own.MARKETS[mk];
       if (!px) continue;
       for (const [tfName, tf] of Object.entries(own.TFS)) {
@@ -508,7 +513,7 @@ async function run(opts = {}) {
           ownSeenW[sk] = cand.t;
           if (nowMs - cand.t <= own.FRESH_MS) { ownChecked++; await judgeOwn('ta', mk, own.MARKETS[mk], tfName, tf, cand, px); }
         }
-        if (Number(ownSeen41[sk] || 0) < cand.t) {
+        if (own.V2[mk] && Number(ownSeen41[sk] || 0) < cand.t) {
           ownSeen41W[sk] = cand.t;
           if (nowMs - cand.t <= own.FRESH_MS) { own41Checked++; await judgeOwn('ta41', mk, own.ALL[mk], tfName, tf, cand, px); }
         }
