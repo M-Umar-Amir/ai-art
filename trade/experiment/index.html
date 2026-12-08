@@ -89,17 +89,43 @@ a{color:var(--blue-text)}
 h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02em}
 .sub{font-size:14px;color:var(--text-2);margin:4px 0 0}
 
-/* intro */
-.intro{display:grid;gap:16px}
-.intro p{margin:0;max-width:72ch}
+/* the rule cards inside "How the four bots work" */
 .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0;padding:0;list-style:none}
 .rules li{background:var(--fill-2);border-radius:12px;padding:12px 16px;font-size:14px}
 .rules b{display:block;font-size:15px}
 
-/* bots */
-.bots{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:760px){.bots{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
-@media (min-width:1140px){.bots .big{font-size:36px}}
+/* bots: the chart reader is the main bot (one big card), the other three are small cards below it */
+.page-note{margin:0 0 -8px;font-size:14px;color:var(--text-2)}
+.hero{display:grid;gap:24px;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 8%,var(--surface)) 0,var(--surface) 200px)}
+@media (min-width:980px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:40px;padding:32px}}
+.hero-main,.hero-side{display:grid;gap:16px;align-content:start;min-width:0}
+.eyebrow{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text);background:color-mix(in srgb,var(--c) 18%,transparent);border-radius:999px;padding:4px 10px;margin:0 0 8px}
+.hero h2{font-size:28px}
+.hero .sub{font-size:15px}
+.hero .big{font-size:56px;letter-spacing:-.035em}
+@media (max-width:600px){.hero .big{font-size:40px}.hero h2{font-size:24px}}
+.hero-chart{position:relative;height:240px}
+.hero-chart svg{display:block;width:100%;height:100%;overflow:visible}
+.hero-chart .tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--text);border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.18);padding:8px 12px;font-size:13px;line-height:1.5;white-space:nowrap;border:1px solid var(--sep);top:8px;transform:translate(-50%,0)}
+.others-head{display:flex;justify-content:space-between;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin-bottom:16px}
+.others-head h2{font-size:17px}
+.others-head .sub{margin:0}
+.others{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
+@media (min-width:720px){.others{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.bot.minor{padding:16px 20px;gap:12px;border-top-width:3px}
+.minor h3{font-size:16px;font-weight:700;margin:0;letter-spacing:-.01em}
+.minor .sub{font-size:13px;margin-top:2px}
+.minor .big{font-size:24px;margin-top:0;letter-spacing:-.02em}
+.minor .big-sub{font-size:13px}
+.minor .stats{grid-template-columns:repeat(3,minmax(0,1fr));padding-top:12px;row-gap:8px}
+.minor .stats dt{font-size:12px}
+.minor .stats dd{font-size:16px}
+.minor .pill{justify-self:start}
+.minor details{border-top:1px solid var(--sep)}
+.more-in{display:grid;gap:12px;padding-bottom:4px}
+.minor summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:14px;font-weight:600;color:var(--blue-text)}
+.minor .funnel,.minor .check{font-size:13px}
+.minor .rules-t{font-size:13px}
 .reads{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:14px;color:var(--text-2)}
 .reads b{color:var(--text);font-weight:600}
 .rules-t{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
@@ -120,7 +146,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 @media (max-width:600px){.big{font-size:34px}}
 .big-sub{font-size:14px;color:var(--text-2);margin-top:4px;font-variant-numeric:tabular-nums}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border-top:1px solid var(--sep);padding-top:16px;margin:0}
-@media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}}
+@media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}.minor .stats{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:8px}}
 .stats div{min-width:0}
 .stats dt{font-size:13px;color:var(--text-2)}
 .stats dd{margin:2px 0 0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
@@ -243,6 +269,8 @@ dialog.why-dlg::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-w
 details.how{font-size:15px}
 details.how summary{cursor:pointer;font-weight:700;font-size:17px;list-style-position:outside}
 details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:80ch}
+.how-p{margin:16px 0 0;max-width:80ch}
+details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
 
 /* login */
 .login{min-height:100vh;display:grid;place-items:center;padding:24px}
@@ -289,36 +317,51 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   </header>
 
   <main class="layout">
-    <section class="card intro" aria-labelledby="introTitle">
-      <div>
-        <h2 id="introTitle">Four test bots on paper money</h2>
-        <p class="sub" id="started">Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
-      </div>
-      <p>Two bots see the same Tradepedia signals as the desk and decide by themselves whether to trade, each on its own $1,000 paper account: one follows the <b>learned points</b>, one the <b>US dollar</b>. Two bots do not use Tradepedia at all and have $5,000 each: they find their own trades on gold, silver, the Nasdaq, crude oil and Bitcoin. The <b>chart reader</b> uses the textbook Elliott wave rule; the <b>model bot</b> lets a model, trained on two years of prices, pick among the same wave setups. The point is to see which one would actually make money.</p>
-      <ul class="rules">
-        <li><b>When it buys or sells</b>Learned points: only when it expects a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk), never when XM's spread is over a quarter of the stop, and at most 2 crypto trades the same way. Model bot: on a wave 2 or wave 4 setup when its model expects at least 15% of the risk after the spread. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way. Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the trend is clear, the price is in a likely wave 2 or wave 4 pullback, and the last candle is not against it. Its stop goes where the wave count would be proven wrong, its target where Elliott projects the next wave.</li>
-        <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
-        <li><b>When it closes</b>Tradepedia bots: on Tradepedia's own record (target 1, the stop, or Tradepedia closing early), the same as the desk's paper account. Chart reader and model bot: at their stop or target, or after 48 candles.</li>
-      </ul>
-    </section>
+    <p class="page-note" id="started">Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
 
-    <div class="bots" id="bots"></div>
+    <div id="bots"></div>
+
+    <section aria-labelledby="othersTitle">
+      <div class="others-head">
+        <h2 id="othersTitle">The other test bots</h2>
+        <p class="sub">Smaller tests that run beside the chart reader, for comparison. Open Details for how each one decides.</p>
+      </div>
+      <div class="others" id="others"></div>
+    </section>
 
     <section class="card" aria-labelledby="chartTitle">
       <div class="chart-head">
         <div>
-          <h2 id="chartTitle">Change since the start</h2>
-          <p class="sub">In % of each bot's starting money, so the $5,000 chart reader and the $1,000 bots compare fairly. Each step is a closed trade; open trades count once they close.</p>
+          <h2 id="chartTitle">The chart reader against the other bots</h2>
+          <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 bots and the $1,000 bots compare fairly. Each step is a closed trade; open trades count once they close.</p>
         </div>
         <div class="legend" id="legend">
-          <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
+          <span style="--c:var(--c-ta)"><i style="height:4px"></i><b style="color:var(--text);font-weight:600">Chart reader</b></span>
           <span style="--c:var(--c-model)"><i></i>Model bot</span>
+          <span style="--c:var(--c-lp)"><i></i>Learned points bot</span>
           <span style="--c:var(--c-usd)"><i></i>Dollar bot</span>
-          <span style="--c:var(--c-ta)"><i></i>Chart reader</span>
           <span><i class="dash"></i>Start (0%)</span>
         </div>
       </div>
       <div class="chart" id="chart" role="img" aria-label="Change of each bot's balance since its start, in %"></div>
+    </section>
+
+    <section class="card" aria-labelledby="tradesTitle">
+      <div class="trades-head">
+        <h2 id="tradesTitle">Trades and decisions</h2>
+        <div class="seg" role="group" aria-label="Which bot">
+          <button type="button" data-bot="ta" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader</button>
+          <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
+          <button type="button" data-bot="lp" aria-pressed="false"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
+          <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
+        </div>
+      </div>
+      <div class="seg tabs" role="tablist" aria-label="List">
+        <button type="button" role="tab" data-tab="open" aria-selected="true">Open</button>
+        <button type="button" role="tab" data-tab="closed" aria-selected="false">Closed</button>
+        <button type="button" role="tab" data-tab="log" aria-selected="false">Every decision</button>
+      </div>
+      <div id="list" role="tabpanel"></div>
     </section>
 
     <section class="card" aria-labelledby="usdTitle">
@@ -348,22 +391,16 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
       <p class="read"><b>How to read the link:</b> +1 means the market always moves the same way as the dollar, −1 always the opposite way, 0 no link at all. Under 0.3 either way is weak: the dollar explains less than a tenth of the market's moves. The dollar bot trades a market only when its link is at least 0.3 either way over 30 days, still pointing the same way over the last 7 days, and the dollar has moved at least 0.1% in 24 hours.</p>
     </section>
 
-    <section class="card" aria-labelledby="tradesTitle">
-      <div class="trades-head">
-        <h2 id="tradesTitle">Trades and decisions</h2>
-        <div class="seg" role="group" aria-label="Which bot">
-          <button type="button" data-bot="lp" aria-pressed="true"><span class="swatch" style="--c:var(--c-lp)"></span>Learned points</button>
-          <button type="button" data-bot="model" aria-pressed="false"><span class="swatch" style="--c:var(--c-model)"></span>Model</button>
-          <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
-          <button type="button" data-bot="ta" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader</button>
-        </div>
-      </div>
-      <div class="seg tabs" role="tablist" aria-label="List">
-        <button type="button" role="tab" data-tab="open" aria-selected="true">Open</button>
-        <button type="button" role="tab" data-tab="closed" aria-selected="false">Closed</button>
-        <button type="button" role="tab" data-tab="log" aria-selected="false">Every decision</button>
-      </div>
-      <div id="list" role="tabpanel"></div>
+    <section class="card">
+      <details class="how">
+        <summary>How the four bots work</summary>
+        <p class="how-p">The <b>chart reader</b> is the main bot. It does not use Tradepedia: it finds its own trades on gold, silver, the Nasdaq, crude oil and Bitcoin with the textbook Elliott wave rule, on $5,000 of paper money. Three smaller tests run beside it. The <b>model bot</b> (also $5,000) lets a model, trained on two years of prices, pick among the same wave setups. Two bots see the same Tradepedia signals as the desk and decide by themselves whether to trade, each on its own $1,000: one follows the <b>learned points</b>, one the <b>US dollar</b>. The point is to see which one would actually make money.</p>
+        <ul class="rules">
+          <li><b>When it buys or sells</b>Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the trend is clear, the price is in a likely wave 2 or wave 4 pullback, and the last candle is not against it. Its stop goes where the wave count would be proven wrong, its target where Elliott projects the next wave. Model bot: on a wave 2 or wave 4 setup when its model expects at least 15% of the risk after the spread. Learned points: only when it expects a profit after XM's spread of at least 15% of the risk (about $1.50 when $10 is at risk), never when XM's spread is over a quarter of the stop, and at most 2 crypto trades the same way. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way.</li>
+          <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once.</li>
+          <li><b>When it closes</b>Chart reader and model bot: at their stop or target, or after 48 candles. Tradepedia bots: on Tradepedia's own record (target 1, the stop, or Tradepedia closing early), the same as the desk's paper account.</li>
+        </ul>
+      </details>
     </section>
 
     <section class="card">
@@ -405,7 +442,8 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
 (() => {
   const API = '/api/trade-exp';
   const $ = (id) => document.getElementById(id);
-  const BOTS = ['lp', 'model', 'usd', 'ta'];
+  const BOTS = ['ta', 'model', 'lp', 'usd'];       // the chart reader first: it is the main bot
+  const OTHERS = ['model', 'lp', 'usd'];           // small cards under it
   const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader' };
   const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: 'Finds its own trades: Elliott wave 2 and 4 pullbacks with the trend' };
@@ -426,7 +464,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     if (a < 0.1) return 'no link'; return `${a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong'}, ${r < 0 ? 'opposite' : 'same way'}`; };
   const leanChip = (side, pts) => `<span class="lean ${side === 'BUY' ? 'buy' : 'sell'}">${side === 'BUY' ? '↑ Buy' : '↓ Sell'}${pts != null ? ` · ${pctS(pts)}` : ''}</span>`;
   const whyShort = (w) => (/too weak/.test(w || '') ? 'link too weak' : /hardly moved/.test(w || '') ? 'dollar hardly moved' : w || 'no view');
-  let key = null, S = null, bot = 'lp', tab = 'open', shown = 25, timer = null;
+  let key = null, S = null, bot = 'ta', tab = 'open', shown = 25, timer = null;
 
   // ---- login (same key and storage as the desk) ----
   const k = new URLSearchParams(location.hash.slice(1)).get('k');
@@ -469,8 +507,8 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     return s;
   }
 
-  // ---- bot cards ----
-  function botCard(b) {
+  // ---- bot cards: one big card for the chart reader, small cards for the other three ----
+  function botFacts(b) {
     const d = S.bots[b], start = startBal(b);
     const closed = phaseClosed(b);
     const won = closed.filter((c) => c.pnl > 0).length;
@@ -487,29 +525,138 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     }
     if (b === 'usd') check = dollarCheck();
     if (b === 'ta') check = chartCheck(d);
-    return `<article class="card bot" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
-      <div class="bot-head">
-        <div>
-          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${NAMES[b]}</h2></div>
-          <p class="sub">${FOLLOWS[b]}</p>
+    const pill = L && L.own ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? `Trained ${when(L.trained_at).replace(/,.*$/, '')}` : 'Not trained yet'}</span>` : L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : b === 'ta' ? `<span class="pill">Started with ${usd(start).replace('.00', '')}</span>` : '';
+    const since = `<span class="${tone(net)}">${usd(net, true)}</span> since ${LATE.includes(b) && S.meta && S.meta.bots_started && S.meta.bots_started[b] ? `it started ${when(S.meta.bots_started[b])}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}`;
+    const funnel = `${ownBot(b) ? `Checked <b>${st.seen}</b> closed candles` : b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin, Nasdaq or WTI crude signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${b === 'ta' ? 'too few candles' : 'no score'} <b>${st.no_score}</b>` : ''}`;
+    const table = b === 'ta' ? ownTable() : b === 'model' && L && L.own ? labTable(L.lab) : '';
+    const why = ownBot(b) && whyList(b).length ? `<button class="why-btn bot-why" type="button" data-whybot="${b}">See every trade explained (${whyList(b).length})</button>` : '';
+    return { d, start, closed, won, avg, pill, since, funnel, check, table, why };
+  }
+  const wonTxt = (f) => (f.closed.length ? Math.round(f.won / f.closed.length * 100) + '%' : '–');
+  // the main bot: big balance, its own balance chart, its rule's test
+  function heroCard() {
+    const b = 'ta', f = botFacts(b);
+    return `<article class="card bot hero" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
+      <div class="hero-main">
+        <div class="bot-head">
+          <div>
+            <p class="eyebrow">Main bot</p>
+            <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${NAMES[b]}</h2></div>
+            <p class="sub">${FOLLOWS[b]}</p>
+          </div>
+          ${f.pill}
         </div>
-        ${L && L.own ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? `Trained ${when(L.trained_at).replace(/,.*$/, '')}` : 'Not trained yet'}</span>` : L ? `<span class="pill ${L.ready ? 'ok' : 'no'}">${L.ready ? 'Passes its own check' : 'Not passing its check yet'}</span>` : b === 'usd' ? dollarPill() : b === 'ta' ? `<span class="pill">Started with ${usd(start).replace('.00', '')}</span>` : ''}
+        <div>
+          <div class="label">Balance</div>
+          <div class="big">${usd(f.d.balance)}</div>
+          <div class="big-sub">${f.since}</div>
+        </div>
+        <dl class="stats">
+          <div><dt>Closed trades</dt><dd>${f.closed.length}</dd></div>
+          <div><dt>Won</dt><dd>${wonTxt(f)}</dd></div>
+          <div><dt>Open now</dt><dd>${f.d.open.length}</dd></div>
+          <div><dt>Per trade</dt><dd class="${tone(f.avg)}">${f.avg == null ? '–' : usd(f.avg, true)}</dd></div>
+        </dl>
+        <p class="funnel">${f.funnel}</p>
+        ${f.check ? `<p class="check">${f.check}</p>` : ''}
+        ${f.why}
+      </div>
+      <div class="hero-side">
+        <div>
+          <h3 class="mini">Balance since it started</h3>
+          <p class="sub">In dollars. Each step is a closed trade.</p>
+        </div>
+        <div class="hero-chart" id="heroChart" role="img" aria-label="The chart reader's balance since it started"></div>
+        ${f.table}
+      </div>
+    </article>`;
+  }
+  // the other bots: balance and three numbers; the rest folds into Details
+  function miniCard(b) {
+    const f = botFacts(b);
+    return `<article class="card bot minor" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
+      <div>
+        <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h3 id="h-${b}">${NAMES[b]}</h3></div>
+        <p class="sub">${FOLLOWS[b]}</p>
       </div>
       <div>
-        <div class="label">Balance</div>
-        <div class="big">${usd(d.balance)}</div>
-        <div class="big-sub"><span class="${tone(net)}">${usd(net, true)}</span> since ${LATE.includes(b) && S.meta && S.meta.bots_started && S.meta.bots_started[b] ? `it started ${when(S.meta.bots_started[b])}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}</div>
+        <div class="big">${usd(f.d.balance)}</div>
+        <div class="big-sub">${f.since}</div>
       </div>
       <dl class="stats">
-        <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
-        <div><dt>Won</dt><dd>${closed.length ? Math.round(won / closed.length * 100) + '%' : '–'}</dd></div>
-        <div><dt>Open now</dt><dd>${d.open.length}</dd></div>
-        <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
+        <div><dt>Closed</dt><dd>${f.closed.length}</dd></div>
+        <div><dt>Won</dt><dd>${wonTxt(f)}</dd></div>
+        <div><dt>Open</dt><dd>${f.d.open.length}</dd></div>
       </dl>
-      <p class="funnel">${ownBot(b) ? `Checked <b>${st.seen}</b> closed candles` : b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin, Nasdaq or WTI crude signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${b === 'ta' ? 'too few candles' : 'no score'} <b>${st.no_score}</b>` : ''}</p>
-      ${check ? `<p class="check">${check}</p>` : ''}${b === 'ta' ? ownTable() : b === 'model' && L && L.own ? labTable(L.lab) : ''}
-      ${ownBot(b) && whyList(b).length ? `<button class="why-btn bot-why" type="button" data-whybot="${b}">See every trade explained (${whyList(b).length})</button>` : ''}
+      ${f.pill}
+      <details data-more="${b}">
+        <summary>Details</summary>
+        <div class="more-in">
+          <p class="funnel">${f.funnel}${f.avg == null ? '' : ` · <b class="${tone(f.avg)}">${usd(f.avg, true)}</b> per trade`}</p>
+          ${f.check ? `<p class="check">${f.check}</p>` : ''}${f.table}
+          ${f.why}
+        </div>
+      </details>
     </article>`;
+  }
+
+  // ---- the chart reader's balance in dollars, with what each step was ----
+  function drawHero() {
+    const box = $('heroChart');
+    if (!box || !S.meta) return;
+    const b = 'ta', start = startBal(b), t0 = startOf(b);
+    const cl = [...phaseClosed(b)].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
+    const pts = [[t0, start, null]];
+    let bal = start;
+    for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), Math.round(bal * 100) / 100, c]); }
+    const now = Date.now(), t1 = Math.max(now, t0 + 3600000);
+    const W = Math.max(280, box.clientWidth), H = box.clientHeight, small = W < 560;
+    const pad = { l: 64, r: 12, t: 12, b: 28 };
+    let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+    const span = Math.max(start * 0.02, hi - lo); lo -= span * 0.2; hi += span * 0.2;
+    const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
+    const y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
+    const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((s) => (hi - lo) / s <= 5) || 1000;
+    let grid = '';
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+      grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
+        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
+    }
+    const ticks = [t0, t0 + (t1 - t0) / 2, t1].map((t, i) => (i === 1 && small ? '' : `<text x="${x(t)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : when(new Date(t).toISOString())}</text>`)).join('');
+    let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
+    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0]).toFixed(1)}V${y(pts[i][1]).toFixed(1)}`;
+    d += `H${x(now).toFixed(1)}`;
+    const area = `${d}V${y(lo)}H${x(t0)}Z`;
+    const last = pts.at(-1);
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}
+      <path d="${area}" fill="color-mix(in srgb, var(--c-ta) 12%, transparent)" stroke="none"/>
+      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <text x="${pad.l + 6}" y="${y(start) - 6}" font-size="12" fill="var(--text-2)">Start ${usd(start).replace('.00', '')}</text>
+      <path d="${d}" fill="none" stroke="var(--c-ta)" stroke-width="2.5" stroke-linejoin="round"/>
+      ${pts.slice(1).map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="var(--c-ta)" stroke="var(--surface)" stroke-width="2"/>`).join('')}
+      <circle cx="${x(now)}" cy="${y(last[1])}" r="5" fill="var(--c-ta)" stroke="var(--surface)" stroke-width="2"/>
+      ${ticks}
+      <line id="hxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
+      <rect id="hhit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/></svg>
+      ${cl.length ? '' : '<div class="chart-empty">No closed trades yet. The line moves when the first trade closes.</div>'}<div class="tip" id="htip" hidden></div>`;
+    box.setAttribute('aria-label', `The chart reader's balance since it started: ${usd(start)} to ${usd(last[1])} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
+    const hit = box.querySelector('#hhit'), xh = box.querySelector('#hxh'), tip = box.querySelector('#htip');
+    const move = (ev) => {
+      const r = box.getBoundingClientRect();
+      const px = Math.min(Math.max((ev.clientX - r.left) * (W / r.width), pad.l), W - pad.r);
+      const t = t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
+      if (t > now) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; return; }
+      let p = pts[0];
+      for (const q of pts) { if (q[0] <= t) p = q; else break; }
+      xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+      const c = p[2];
+      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b><br>Balance <b>${usd(p[1])}</b> (${usd(p[1] - start, true)})${c ? `<br>Last close: ${esc(c.market || c.symbol)} ${side(c.direction).toLowerCase()} <b class="${tone(c.pnl)}">${usd(c.pnl, true)}</b>` : ''}`;
+      tip.hidden = false;
+      tip.style.left = `${Math.min(Math.max(px * r.width / W, 120), r.width - 120)}px`;
+    };
+    hit.addEventListener('pointermove', move);
+    hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
   }
 
   // ---- the model bot's own model (since 7 Dec night) ----
@@ -685,12 +832,12 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     for (let i = 1; i < order.length; i++) if (order[i].y - order[i - 1].y < 18) order[i].y = order[i - 1].y + 18;
     const endY = Object.fromEntries(order.map((o) => [o.b, o.y]));
     const label = (b) => (W < 560 ? '' : `<circle cx="${x(now)}" cy="${y(lines[b].at(-1)[1])}" r="4" fill="${COLOR[b]}" stroke="var(--surface)" stroke-width="2"/>
-      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"><tspan font-weight="600">${SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
+      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"${b === 'ta' ? '' : ' opacity=".8"'}><tspan font-weight="${b === 'ta' ? 700 : 500}">${SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
     const any = BOTS.some((b) => lines[b].length > 1);
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
       ${grid}
       <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
-      ${[...BOTS].reverse().map((b) => `<path d="${path(lines[b])}" fill="none" stroke="${COLOR[b]}" stroke-width="2" stroke-linejoin="round"/>`).join('')}
+      ${[...BOTS].reverse().map((b) => `<path d="${path(lines[b])}" fill="none" stroke="${COLOR[b]}" stroke-width="${b === 'ta' ? 3.5 : 1.5}" stroke-linejoin="round"/>`).join('')}
       ${BOTS.map(label).join('')}${ticks}
       <line id="xh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
       <rect id="hit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/>
@@ -936,7 +1083,9 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
   $('why').addEventListener('click', (e) => { if (e.target === $('why')) $('why').close(); });
   $('why').addEventListener('close', () => { whyAt = null; });
   $('list').addEventListener('click', (e) => { const btn = e.target.closest('[data-why]'); if (btn) openWhy(bot, btn.dataset.why); });
-  $('bots').addEventListener('click', (e) => { const btn = e.target.closest('[data-whybot]'); if (btn) { const l = whyList(btn.dataset.whybot); if (l.length) openWhy(btn.dataset.whybot, l[0].id); } });
+  const whyFromCard = (e) => { const btn = e.target.closest('[data-whybot]'); if (btn) { const l = whyList(btn.dataset.whybot); if (l.length) openWhy(btn.dataset.whybot, l[0].id); } };
+  $('bots').addEventListener('click', whyFromCard);
+  $('others').addEventListener('click', whyFromCard);
   document.querySelectorAll('[data-bot]').forEach((b) => b.addEventListener('click', () => {
     bot = b.dataset.bot; shown = 25;
     document.querySelectorAll('[data-bot]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -950,13 +1099,17 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
 
   // ---- page ----
   function render() {
-    if (S.meta) $('started').textContent = `Started ${when(S.meta.started_at)}. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
+    if (S.meta) $('started').textContent = `Experiment started ${when(S.meta.started_at)}. Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
     const last = S.snap && S.snap.at;
     const stale = last && Date.now() - Date.parse(last) > 45 * 60000;
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
-    $('bots').innerHTML = BOTS.map(botCard).join('');
+    $('bots').innerHTML = heroCard();
+    const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
+    $('others').innerHTML = OTHERS.map(miniCard).join('');
+    openMore.forEach((b) => { const x = document.querySelector(`#others details[data-more="${b}"]`); if (x) x.open = true; });
+    drawHero();
     drawChart();
     renderUsd();
     renderList();
@@ -984,7 +1137,7 @@ details.how ul{margin:16px 0 0;padding-left:20px;display:grid;gap:8px;max-width:
     timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
   }
   let rT = null;
-  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) { drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S) { drawHero(); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } }, 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); });
   if (key) start(); else lock('');
 })();
