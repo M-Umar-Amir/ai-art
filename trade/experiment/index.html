@@ -44,7 +44,7 @@
 *{box-sizing:border-box}
 html,body{margin:0}
 body{font:16px/1.5 var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
-button,input{font:inherit;color:inherit;letter-spacing:inherit}
+button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 button{cursor:pointer}
 a{color:var(--blue-text)}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:8px}
@@ -157,6 +157,72 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .funnel{font-size:14px;color:var(--text-2);margin:0}
 .funnel b{color:var(--text);font-weight:600}
 .check{font-size:14px;margin:0;background:var(--fill-2);border-radius:12px;padding:12px 16px}
+
+/* the Trading Assistant (9 Dec): the client's setups, alerts, chat, record */
+.asst{display:grid;gap:16px;border-top:4px solid var(--blue)}
+.asst-head{display:grid;gap:16px}
+@media (min-width:960px){.asst-head{grid-template-columns:minmax(0,1fr) minmax(0,480px);align-items:start}}
+.asst-head .sub{max-width:72ch}
+@media (min-width:960px){.asst .asst-head .stats{border-top:0;padding-top:0}}
+.asst-alerts{display:grid;gap:8px}
+.alert{display:flex;gap:12px;align-items:flex-start;background:var(--fill-2);border-radius:12px;padding:12px 16px;font-size:14px}
+@media (max-width:600px){.alert{flex-wrap:wrap}}
+.alert .k{flex:none;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--fill);color:var(--text-2);white-space:nowrap}
+.alert.bad .k{background:var(--red-soft);color:var(--red)}
+.alert.good .k{background:var(--green-soft);color:var(--green)}
+.alert.warn .k{background:var(--amber-soft);color:var(--amber)}
+.alert .t{flex:1;min-width:min(240px,100%)}
+.alert time{display:block;color:var(--text-2);font-size:13px}
+.alert .btn{min-height:40px;font-size:14px;padding:0 16px;flex:none}
+.setups{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));margin-top:16px}
+.setup{border:1px solid var(--sep);border-radius:16px;padding:16px;display:grid;gap:12px;align-content:start;min-width:0}
+.setup-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.setup h3{font-size:17px;line-height:1.3;margin:0;letter-spacing:-.01em}
+.setup .meta{font-size:13px;color:var(--text-2);margin:2px 0 0}
+.lv{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px 12px;margin:0}
+.lv dt{font-size:13px;color:var(--text-2)}
+.lv dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.checks{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:6px;font-size:14px}
+.checks li{display:flex;gap:8px}
+.checks .i{flex:none;width:18px;text-align:center;font-weight:700}
+.checks .yes .i{color:var(--green)} .checks .no .i{color:var(--red)} .checks .na .i{color:var(--text-2)}
+.setup .note{font-size:14px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.setup .links{display:flex;gap:12px;flex-wrap:wrap;font-size:14px}
+.setup details{font-size:14px}
+.setup details summary{cursor:pointer;color:var(--text-2)}
+.setup details ol{margin:8px 0 0;padding-left:20px;display:grid;gap:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts .btn{min-height:44px;font-size:14px;padding:0 16px}
+.past{margin-top:24px}
+.past summary{cursor:pointer;font-weight:600}
+.aform{display:grid;gap:16px;margin-top:16px;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr))}
+.aform fieldset{grid-column:1/-1;border:0;border-top:1px solid var(--sep);padding:16px 0 0;margin:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr))}
+.aform legend{font-weight:700;font-size:15px;padding:0 8px 0 0;color:var(--text)}
+.field{display:grid;gap:4px;align-content:start;font-size:14px;font-weight:500;color:var(--text-2)}
+.field input,.field select,.field textarea{width:100%;min-height:44px;border:1px solid transparent;border-radius:12px;background:var(--fill-2);padding:0 12px;font-size:16px;color:var(--text)}
+.field textarea{padding:10px 12px;min-height:88px;resize:vertical;line-height:1.5}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--blue);outline:0}
+.field .hint{font-size:13px;font-weight:400}
+.field.wide{grid-column:1/-1}
+.tick{grid-column:1/-1;display:flex;gap:10px;align-items:flex-start;font-size:15px}
+.tick input{width:20px;height:20px;margin-top:2px;flex:none}
+.form-end{grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.form-msg{font-size:14px;margin:0}
+.chatlog{display:grid;gap:12px;max-height:520px;overflow:auto;margin-top:16px;padding:4px 2px}
+.msg{max-width:min(80ch,92%);padding:12px 16px;border-radius:16px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.you{justify-self:end;background:var(--blue);color:#fff}
+.msg.assistant{justify-self:start;background:var(--fill-2)}
+.msg time{display:block;font-size:12px;opacity:.8;margin-top:4px}
+.chatform{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
+.chatform .field{flex:1}
+.learn{display:grid;gap:24px;margin-top:16px}
+@media (min-width:960px){.learn{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.learn h3{font-size:17px;margin:0 0 8px}
+.learn ul{margin:0;padding-left:20px;display:grid;gap:6px;font-size:15px}
+.learn ul.rules-list{list-style:none;padding:0;margin-top:12px}
+.rules-list li{display:flex;gap:8px;justify-content:space-between;align-items:center;background:var(--fill-2);border-radius:12px;padding:4px 4px 4px 16px}
+.ruleform{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
+.ruleform .field{flex:1}
 
 /* chart */
 .chart-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
@@ -332,6 +398,70 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     <p class="page-note" id="started">Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
 
     <div id="bots"></div>
+
+    <section class="card asst" id="asst" aria-labelledby="asstTitle">
+      <div class="asst-head">
+        <div>
+          <div class="bot-name"><span class="swatch" style="--c:var(--blue)" aria-hidden="true"></span><h2 id="asstTitle">Trading assistant</h2></div>
+          <p class="sub">Share your setups: entry, stop, take profit, trailing stop, your wave count and Fibonacci levels, plus links to your snapshots or videos. The chart reader gives a second opinion. Every 15 minutes it checks Yahoo prices and alerts you here and on the MT5 phone app: when a count is invalidated or confirmed, when an entry is reached, and when a chart reader finds a setup. It trades only when you agree, on its own $5,000 paper account at 1% risk. It never uses Tradepedia signals.</p>
+        </div>
+        <dl class="stats" id="asstStats"></dl>
+      </div>
+      <div class="asst-alerts" id="asstAlerts" aria-live="polite"></div>
+      <div class="seg tabs" role="tablist" aria-label="Trading assistant">
+        <button type="button" role="tab" id="at-setups" data-atab="setups" aria-controls="ap-setups" aria-selected="true">Setups</button>
+        <button type="button" role="tab" id="at-new" data-atab="new" aria-controls="ap-new" aria-selected="false" tabindex="-1">New setup</button>
+        <button type="button" role="tab" id="at-chat" data-atab="chat" aria-controls="ap-chat" aria-selected="false" tabindex="-1">Chat</button>
+        <button type="button" role="tab" id="at-alerts" data-atab="alerts" aria-controls="ap-alerts" aria-selected="false" tabindex="-1">All alerts</button>
+        <button type="button" role="tab" id="at-learn" data-atab="learn" aria-controls="ap-learn" aria-selected="false" tabindex="-1">What it learned</button>
+      </div>
+      <div id="ap-setups" role="tabpanel" aria-labelledby="at-setups"></div>
+      <div id="ap-new" role="tabpanel" aria-labelledby="at-new" hidden>
+        <form class="aform" id="asstForm" novalidate>
+          <label class="field">Market<select name="market" id="af-market" required></select></label>
+          <label class="field">Buy or sell<select name="direction"><option value="BUY">Buy</option><option value="SELL">Sell</option></select></label>
+          <label class="field">Chart<select name="tf"><option value="M15">15 minutes</option><option value="H1" selected>1 hour</option><option value="H4">4 hours</option><option value="D1">Daily</option></select></label>
+          <label class="field">Enter<select name="entry_type" id="af-etype"><option value="limit">At a price (pullback)</option><option value="stop">On a break</option><option value="market">Now (I tap Trade it)</option></select></label>
+          <label class="field" id="af-entry-f">Entry price<input name="entry" inputmode="decimal" autocomplete="off"></label>
+          <label class="field">Stop-loss<input name="sl" inputmode="decimal" autocomplete="off" required><span class="hint">Sets the size: 1% of the account if it is hit.</span></label>
+          <label class="field">Take profit 1<input name="tp1" inputmode="decimal" autocomplete="off"><span class="hint">The rulebook asks for 1:2 or more.</span></label>
+          <label class="field">Take profit 2<input name="tp2" inputmode="decimal" autocomplete="off"><span class="hint">Kept as a note: the trade closes at take profit 1.</span></label>
+          <label class="field">Trailing stop<select name="trail" id="af-trail"><option value="none">None</option><option value="breakeven">Break-even</option><option value="atr">Average candles behind</option><option value="distance">Fixed distance behind</option></select><span class="hint">Moves once the trade is 1:1 in profit, behind the best price.</span></label>
+          <label class="field" id="af-tval-f" hidden><span id="af-tval-l">How many average candles</span><input name="trail_value" inputmode="decimal" autocomplete="off"></label>
+          <fieldset>
+            <legend>Your count</legend>
+            <label class="field">Wave<input name="wave" maxlength="12" placeholder="e.g. 2, 4 or C" autocomplete="off"></label>
+            <label class="field">Invalidation<input name="invalidation" inputmode="decimal" autocomplete="off"><span class="hint">The count is wrong past here. It alerts you.</span></label>
+            <label class="field">Confirmation<input name="confirmation" inputmode="decimal" autocomplete="off"><span class="hint">The count is confirmed once this is taken.</span></label>
+            <label class="field">Valid for (hours)<input name="valid_hours" inputmode="numeric" value="72" autocomplete="off"></label>
+            <label class="field wide">Fibonacci levels<input name="fib" maxlength="300" placeholder="e.g. 0.618 at 3,703 · 1.618 extension at 3,990" autocomplete="off"></label>
+            <label class="field wide">Notes<textarea name="notes" maxlength="1500" placeholder="Why you like it, and what would change your mind"></textarea></label>
+            <label class="field wide">Snapshot or video links<textarea name="media" maxlength="1900" placeholder="e.g. https://www.tradingview.com/x/… (one per line)"></textarea><span class="hint">Paste a TradingView snapshot link or a picture link in the chat to have it read.</span></label>
+          </fieldset>
+          <label class="tick"><input type="checkbox" name="auto"><span>Trade it by itself when the entry is reached. If this is not ticked, it alerts you and waits for your "Trade it".</span></label>
+          <div class="form-end"><button class="btn primary" type="submit" id="af-save">Save and get a second opinion</button><p class="form-msg" id="af-msg" role="status"></p></div>
+        </form>
+      </div>
+      <div id="ap-chat" role="tabpanel" aria-labelledby="at-chat" hidden>
+        <div class="chatlog" id="chatLog" aria-live="polite"></div>
+        <form class="chatform" id="chatForm">
+          <label class="field"><span class="sr">Message</span><textarea name="message" id="chatMsg" rows="2" maxlength="2000" placeholder="Ask about a setup, a market or your record. Paste a TradingView snapshot link to have it read."></textarea></label>
+          <button class="btn primary" type="submit" id="chatSend">Send</button>
+        </form>
+      </div>
+      <div id="ap-alerts" role="tabpanel" aria-labelledby="at-alerts" hidden></div>
+      <div id="ap-learn" role="tabpanel" aria-labelledby="at-learn" hidden>
+        <div class="learn">
+          <div id="learnRec"></div>
+          <div>
+            <h3>Your rules</h3>
+            <p class="sub">It follows these in the chat. Add what you would tell someone trading for you.</p>
+            <ul class="rules-list" id="rulesList"></ul>
+            <form class="ruleform" id="ruleForm"><label class="field"><span class="sr">A new rule</span><input name="add" maxlength="300" placeholder="e.g. No new trades inside triangles" autocomplete="off"></label><button class="btn" type="submit">Add</button></form>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section aria-labelledby="othersTitle">
       <div class="others-head">
@@ -1236,9 +1366,172 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     renderUsd();
     renderList();
   }
+  // ---- the Trading Assistant (9 Dec): the client's setups, alerts, chat and record (exp:asst:*, no Tradepedia) ----
+  let AS = null;
+  async function apiPost(op, body) {
+    const res = await fetch(`${API}?op=${op}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    if (res.status === 401) { lock('That key did not work.'); throw new Error('locked'); }
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    return j;
+  }
+  const apx = (v) => (v == null || v === '' ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 6 }));
+  const TFW = { M15: '15-minute', H1: '1-hour', H4: '4-hour', D1: 'daily' };
+  const STATUS = { watching: ['Watching', ''], ready: ['Entry reached', 'no'], open: ['Trade open', 'ok'], closed: ['Closed', ''], invalidated: ['Invalidated', 'no'], expired: ['Expired', ''], cancelled: ['Cancelled', ''] };
+  const KIND = { invalidated: ['Invalidated', 'bad'], confirmed: ['Confirmed', 'good'], entry: ['Entry reached', 'warn'], opened: ['Traded', 'good'], closed: ['Closed', ''], trail: ['Stop moved', ''], reader: ['Chart reader setup', ''], expired: ['Expired', ''], info: ['Note', 'warn'] };
+  const TRAILW = (t) => (!t || t.kind === 'none' ? 'none' : t.kind === 'breakeven' ? 'to break-even at 1:1' : t.kind === 'atr' ? `${apx(t.value)} average candles behind, from 1:1` : `${apx(t.value)} behind the best price, from 1:1`);
+  function alertRow(a) {
+    const [w, c] = KIND[a.kind] || ['Alert', ''];
+    const use = a.kind === 'reader' && a.data ? `<button class="btn" type="button" data-use="${esc(a.id)}">Use as my setup</button>` : '';
+    return `<div class="alert ${c}"><span class="k">${w}</span><div class="t">${esc(a.text)}<time datetime="${esc(a.at)}">${when(a.at)}</time></div>${use}</div>`;
+  }
+  function setupCard(s) {
+    const [sw, sc] = STATUS[s.status] || [s.status, ''];
+    const res = s.result ? ` <span class="${tone(s.result.pnl)}">${usd(s.result.pnl, true)}</span>` : '';
+    const O = s.opinion || {}, R = O.reading;
+    const checks = (O.checks || []).map((c) => `<li class="${c.ok === true ? 'yes' : c.ok === false ? 'no' : 'na'}"><span class="i" aria-hidden="true">${c.ok === true ? '✓' : c.ok === false ? '✕' : '•'}</span><span><span class="sr">${c.ok === true ? 'Good: ' : c.ok === false ? 'Problem: ' : ''}</span>${esc(c.text)}</span></li>`).join('');
+    const pos = AS.account.open.find((p) => p.setup === s.id);
+    const lv = [['Entry', s.entry_type === 'market' ? 'now' : `${apx(s.entry)} (${s.entry_type === 'limit' ? 'at a price' : 'on a break'})`], ['Stop-loss', apx(s.sl)], ['Take profit', s.tp1 != null ? apx(s.tp1) + (s.tp2 != null ? ` · ${apx(s.tp2)}` : '') : '–'],
+      ['Invalidation', apx(s.invalidation)], ['Confirmation', apx(s.confirmation) + (s.confirmed ? ' ✓ taken' : '')], ['Trailing stop', TRAILW(s.trail)]];
+    if (pos) lv.unshift(['Traded at', apx(pos.entry)], ['Stop now', apx(pos.sl)], ['Price', apx(pos.mark)]);
+    const live = ['watching', 'ready'].includes(s.status);
+    const acts = [
+      live ? `<button class="btn primary" type="button" data-act="trade" data-id="${esc(s.id)}">Trade it</button>` : '',
+      s.status === 'open' ? `<button class="btn" type="button" data-act="close" data-id="${esc(s.id)}">Close now</button>` : '',
+      live ? `<button class="btn" type="button" data-act="auto" data-id="${esc(s.id)}">${s.auto ? 'Trades by itself: on' : 'Trades by itself: off'}</button>` : '',
+      live ? `<button class="btn" type="button" data-act="recheck" data-id="${esc(s.id)}">Check again</button>` : '',
+      live ? `<button class="btn ghost" type="button" data-act="cancel" data-id="${esc(s.id)}">Cancel</button>` : ''].join('');
+    const opinion = checks ? `<div><p class="label">Second opinion${O.at ? `, ${when(O.at)}` : ''}${O.price != null ? ` (price ${apx(O.price)})` : ''}</p><ul class="checks">${checks}</ul>${O.none ? `<p class="meta">No chart reading: ${esc(O.none)}.</p>` : ''}${R && R.adx != null ? `<p class="meta">Wilder's ADX ${R.adx}, for information only (as a filter it did not help in the tests).</p>` : ''}</div>` : '';
+    const media = s.media && s.media.length ? `<div class="links">${s.media.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${/youtu|vimeo|loom|\.mp4/i.test(u) ? 'Video' : 'Snapshot'} ${i + 1}</a>`).join('')}</div>` : '';
+    const events = s.events && s.events.length ? `<details><summary>What happened (${s.events.length})</summary><ol>${s.events.map((e) => `<li>${when(e.at)}: ${esc(e.text)}</li>`).join('')}</ol></details>` : '';
+    return `<article class="setup">
+      <div class="setup-top"><div><h3>${side(s.direction)} ${esc(s.market)} · ${TFW[s.tf] || esc(s.tf)}${s.wave ? ` · wave ${esc(s.wave)}` : ''}</h3>
+        <p class="meta">From ${esc(s.from)}, ${when(s.created_at)}${live ? ` · valid until ${when(s.valid_until)}` : ''}</p></div><span class="pill ${sc}">${sw}${res}</span></div>
+      <dl class="lv">${lv.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
+      ${opinion}${s.fib ? `<p class="note"><b>Fibonacci:</b> ${esc(s.fib)}</p>` : ''}${s.notes ? `<p class="note">${esc(s.notes)}</p>` : ''}${media}${events}
+      ${acts ? `<div class="acts">${acts}</div>` : ''}
+    </article>`;
+  }
+  function renderAsst() {
+    if (!AS) return;
+    const A = AS.account, rec = AS.record, net = A.equity - A.start;
+    $('asstStats').innerHTML = `<div><dt>Account</dt><dd class="num">${usd(A.equity)}</dd></div><div><dt>Since start</dt><dd class="num ${tone(net)}">${usd(net, true)}</dd></div>
+      <div><dt>Trades closed</dt><dd class="num">${rec.n}</dd></div><div><dt>Average result</dt><dd class="num ${tone(rec.avgR || 0)}">${rec.avgR == null ? '–' : `${rTxt(rec.avgR)}R`}</dd></div>`;
+    const recent = AS.alerts.filter((a) => Date.now() - Date.parse(a.at) < 24 * 3600000).slice(0, 3);
+    $('asstAlerts').innerHTML = recent.length ? recent.map(alertRow).join('') : '<p class="funnel">No alerts in the last 24 hours.</p>';
+    const live = AS.setups.filter((s) => ['watching', 'ready', 'open'].includes(s.status)), past = AS.setups.filter((s) => !live.includes(s));
+    const openPast = document.querySelector('#ap-setups details.past[open]');
+    $('ap-setups').innerHTML = (live.length ? `<div class="setups">${live.map(setupCard).join('')}</div>`
+      : '<p class="funnel" style="margin-top:16px">No live setups. Add one under <b>New setup</b>, or tap <b>Use as my setup</b> on a chart reader alert.</p>')
+      + (past.length ? `<details class="past"${openPast ? ' open' : ''}><summary>Past setups (${past.length})</summary><div class="setups">${past.map(setupCard).join('')}</div></details>` : '');
+    $('ap-alerts').innerHTML = AS.alerts.length ? `<div class="asst-alerts" style="margin-top:16px">${AS.alerts.map(alertRow).join('')}</div>` : '<p class="funnel" style="margin-top:16px">No alerts yet.</p>';
+    renderChat();
+    const ORDER = ['market', 'side', 'chart', 'wave', 'reader', 'fib', 'rr'];
+    const g = rec.groups.slice().sort((a, b) => ORDER.indexOf(a.by) - ORDER.indexOf(b.by) || b.n - a.n);
+    $('learnRec').innerHTML = `<h3>Your record</h3><ul>${rec.notes.map((n) => `<li>${esc(n)}</li>`).join('')}<li>${rec.invalidated} count${rec.invalidated === 1 ? ' was' : 's were'} invalidated before an entry (nothing traded).</li></ul>
+      ${g.length ? `<table><thead><tr><th scope="col">What</th><th scope="col" class="r">Trades</th><th scope="col" class="r">Won</th><th scope="col" class="r">Average</th></tr></thead><tbody>${g.map((x) => `<tr><td>${esc(x.key)}</td><td class="r num">${x.n}</td><td class="r num">${x.won}</td><td class="r num ${tone(x.avgR)}">${rTxt(x.avgR)}R</td></tr>`).join('')}</tbody></table>` : ''}
+      <p class="sub">R is the result as a multiple of the risk: +2R made twice what the stop would have lost.</p>`;
+    $('rulesList').innerHTML = AS.rules.length ? AS.rules.map((r, i) => `<li><span>${esc(r.text)}</span><button class="btn ghost" type="button" data-rule="${i}" aria-label="Remove the rule: ${esc(r.text)}">Remove</button></li>`).join('') : '<li><span class="muted">None yet.</span></li>';
+    const sel = $('af-market');
+    if (!sel.options.length) {
+      const G = { metal: 'Metals', energy: 'Energy', index: 'Indexes', crypto: 'Crypto', stock: 'US stocks', fx: 'Currencies' };
+      sel.innerHTML = Object.keys(G).map((g) => `<optgroup label="${G[g]}">${AS.markets.filter((m) => m.group === g).map((m) => `<option value="${esc(m.k)}">${esc(m.name)}</option>`).join('')}</optgroup>`).join('');
+      sel.value = 'GOLD';
+    }
+  }
+  function renderChat() {
+    const log = $('chatLog'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.innerHTML = AS.chat.length ? AS.chat.map((m) => `<div class="msg ${m.role === 'you' ? 'you' : 'assistant'}">${esc(m.text)}${m.note ? `\n\n${esc(m.note)}` : ''}<time datetime="${esc(m.at)}">${m.role === 'you' ? 'You' : 'Assistant'}, ${when(m.at)}</time></div>`).join('')
+      : '<p class="funnel">Ask it about your setups, a market or your record. It knows your rules, your live setups, the latest alerts and what the tests kept and dropped, and it reads the chart reader\'s view of any market you name.</p>';
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+  async function refreshAsst() {
+    try { AS = await api('asst'); renderAsst(); }
+    catch (e) { if (e.message !== 'locked') $('asstAlerts').innerHTML = `<p class="funnel">The assistant could not load: ${esc(e.message)}</p>`; }
+  }
+  function setAtab(t) {
+    document.querySelectorAll('[data-atab]').forEach((b) => { const on = b.dataset.atab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+    ['setups', 'new', 'chat', 'alerts', 'learn'].forEach((x) => { $(`ap-${x}`).hidden = x !== t; });
+    if (t === 'chat') { const log = $('chatLog'); log.scrollTop = log.scrollHeight; }
+  }
+  document.querySelectorAll('[data-atab]').forEach((b) => b.addEventListener('click', () => setAtab(b.dataset.atab)));
+  document.querySelector('#asst [role="tablist"]').addEventListener('keydown', (e) => {
+    const tabs = [...document.querySelectorAll('[data-atab]')], i = tabs.indexOf(document.activeElement);
+    if (i < 0 || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; n.focus(); setAtab(n.dataset.atab);
+  });
+  const syncForm = () => {
+    const f = $('asstForm'), et = f.entry_type.value, tr = f.trail.value;
+    $('af-entry-f').hidden = et === 'market';
+    $('af-tval-f').hidden = !(tr === 'atr' || tr === 'distance');
+    $('af-tval-l').textContent = tr === 'atr' ? 'How many average candles (e.g. 1.5)' : 'Distance in price (e.g. 15 for gold)';
+  };
+  $('af-etype').addEventListener('change', syncForm);
+  $('af-trail').addEventListener('change', syncForm);
+  syncForm();
+  $('asstForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target, b = $('af-save'), msg = $('af-msg');
+    const body = Object.fromEntries(new FormData(f).entries());
+    body.auto = f.auto.checked;
+    body.media = String(body.media || '').split(/\s+/).filter(Boolean);
+    if (f.dataset.from) body.from = f.dataset.from;
+    b.disabled = true; b.textContent = 'Reading the chart…'; msg.textContent = ''; msg.className = 'form-msg';
+    try {
+      await apiPost('asst-setup', body);
+      f.reset(); delete f.dataset.from; syncForm(); $('af-market').value = 'GOLD';
+      await refreshAsst(); setAtab('setups'); toast('Saved. The second opinion is on the setup card.');
+    } catch (err) { if (err.message !== 'locked') { msg.textContent = err.message; msg.className = 'form-msg neg'; } }
+    finally { b.disabled = false; b.textContent = 'Save and get a second opinion'; }
+  });
+  const CONFIRM = { trade: 'Open this trade now on the assistant\'s paper account, at 1% risk?', close: 'Close this trade now at the current price?', cancel: 'Cancel this setup?' };
+  $('asst').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-act]');
+    if (a) {
+      if (CONFIRM[a.dataset.act] && !confirm(CONFIRM[a.dataset.act])) return;
+      a.disabled = true;
+      try {
+        const j = await apiPost('asst-act', { id: a.dataset.id, act: a.dataset.act });
+        await refreshAsst();
+        toast(a.dataset.act === 'trade' ? `Traded at ${apx(j.position.entry)}` : a.dataset.act === 'close' ? `Closed: ${usd(j.closed.pnl, true)}` : a.dataset.act === 'recheck' ? 'Checked again' : 'Done');
+      } catch (err) { if (err.message !== 'locked') toast(err.message); a.disabled = false; }
+      return;
+    }
+    const u = e.target.closest('[data-use]');
+    if (u) {
+      const al = AS.alerts.find((x) => x.id === u.dataset.use), d = al && al.data;
+      if (!d) return;
+      const f = $('asstForm');
+      f.reset(); f.dataset.from = d.bot === 'ta41' ? 'chart reader A+' : 'chart reader 5';
+      f.market.value = d.market; f.direction.value = d.direction; f.tf.value = d.tf || 'H1'; f.entry_type.value = 'limit';
+      f.entry.value = d.entry ?? ''; f.sl.value = d.sl ?? ''; f.tp1.value = d.tp1 ?? ''; f.wave.value = d.wave || ''; f.invalidation.value = d.invalidation ?? ''; f.confirmation.value = d.confirmation ?? '';
+      syncForm(); setAtab('new'); $('at-new').focus();
+      $('af-msg').textContent = 'Filled in from the chart reader. Change anything, then save.'; $('af-msg').className = 'form-msg';
+      return;
+    }
+    const r = e.target.closest('[data-rule]');
+    if (r) { try { await apiPost('asst-rule', { remove: Number(r.dataset.rule) }); await refreshAsst(); } catch (err) { if (err.message !== 'locked') toast(err.message); } }
+  });
+  $('ruleForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = e.target.add.value.trim(); if (!v) return;
+    try { await apiPost('asst-rule', { add: v }); e.target.reset(); await refreshAsst(); } catch (err) { if (err.message !== 'locked') toast(err.message); }
+  });
+  $('chatForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const t = $('chatMsg'), b = $('chatSend'), v = t.value.trim(); if (!v || b.disabled) return;
+    b.disabled = true; b.textContent = 'Thinking…';
+    AS.chat.push({ role: 'you', text: v, at: new Date().toISOString() }); renderChat(); $('chatLog').scrollTop = $('chatLog').scrollHeight;
+    try { await apiPost('asst-chat', { message: v }); t.value = ''; await refreshAsst(); $('chatLog').scrollTop = $('chatLog').scrollHeight; }
+    catch (err) { if (err.message !== 'locked') { AS.chat.pop(); renderChat(); toast(`No answer: ${err.message}`); } }
+    finally { b.disabled = false; b.textContent = 'Send'; }
+  });
+  $('chatMsg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('chatForm').requestSubmit(); } });
   let toastT = null;
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4000); }
   async function refresh() {
+    refreshAsst();
     try { S = await api('state'); render(); }
     catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
   }
@@ -1246,7 +1539,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const b = $('checkBtn'); b.disabled = true; b.textContent = 'Checking…';
     try {
       const j = await api('run', 'POST');
-      S = j.state; render();
+      S = j.state; render(); refreshAsst();
       const r = j.run || {};
       toast(r.skipped ? 'A check is already running. Try again in a minute.' : `Checked: ${r.signals} new signals, ${r.opened} trades opened, ${r.closed} closed`);
     } catch (e) { if (e.message !== 'locked') toast(`Check failed: ${e.message}`); }

@@ -491,4 +491,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { BOTS, REMOVED, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, exitOf, run, state, explain };
+module.exports = { BOTS, REMOVED, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, run, state, explain };

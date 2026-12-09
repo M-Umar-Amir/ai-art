@@ -1,0 +1,168 @@
+// node --test api/_lib/assistant.test.js — the Trading Assistant on epical.art/trade/experiment (in-memory Redis, offline
+// Yahoo prices and AI writer; the real sizing, chart reading and exit rules).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const mem = new Map();
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const redis = {
+  get: async (k) => clone(mem.get(k)) ?? null,
+  mget: async (...ks) => ks.flat().map((k) => clone(mem.get(k)) ?? null),
+  set: async (k, v, o = {}) => { if (o.nx && mem.has(k)) return null; mem.set(k, clone(v)); return 'OK'; },
+  del: async (...ks) => { let n = 0; for (const k of ks.flat()) n += mem.delete(k) ? 1 : 0; return n; },
+  incrbyfloat: async (k, by) => { const v = Number(mem.get(k) || 0) + Number(by); mem.set(k, v); return v; },
+  hset: async (k, obj) => { const h = mem.get(k) || {}; Object.assign(h, clone(obj)); mem.set(k, h); return 1; },
+  hgetall: async (k) => { const h = mem.get(k); return h && Object.keys(h).length ? clone(h) : null; },
+  hdel: async (k, f) => { const h = mem.get(k) || {}; const had = f in h; delete h[f]; return had ? 1 : 0; },
+  lpush: async (k, ...vs) => { const l = mem.get(k) || []; for (const v of vs) l.unshift(clone(v)); mem.set(k, l); return l.length; },
+  lrange: async (k, a, b) => clone((mem.get(k) || []).slice(a, b < 0 ? undefined : b + 1)),
+  ltrim: async (k, a, b) => { mem.set(k, (mem.get(k) || []).slice(a, b + 1)); return 'OK'; },
+};
+const store = require('./store');
+require.cache[require.resolve('./store')].exports = { ...store, db: () => redis };
+const asst = require('./assistant');
+
+const HOUR = 3600000, U = (h, m = 0) => Date.UTC(2026, 11, 9, h, m);
+// a gold uptrend for 10 days, then a 1-hour wave 1 up and a wave 2 pullback ending at 10:00
+function goldHours() {
+  const out = []; let p = 3500, t = U(10) - 260 * HOUR;
+  const seg = (n, move) => { for (let k = 0; k < n; k++) { const o = p, c = p + move / n, w = Math.abs(move / n) * 0.3 + 0.4; out.push([t, o, Math.max(o, c) + w, Math.min(o, c) - w, c]); p = c; t += HOUR; } };
+  for (let k = 0; k < 60; k++) seg(4, k % 2 ? -6 : 10);
+  seg(12, 80); seg(8, -52);
+  return out;
+}
+const toRows = (a) => a.map(([t, o, h, l, c]) => ({ t, o, h, l, c }));
+// Yahoo offline: hourly bars for 60m, five-minute bars for 5m and 15m requests
+function yahoo(feed) {
+  return async (sym, iv) => {
+    if (sym !== 'GC=F') throw new Error('no prices');
+    const rows = iv === '60m' ? feed.hourly : feed.five;
+    return { price: feed.price, candles: toRows(rows) };
+  };
+}
+
+test('a setup: the market by its alias, the checks, and the chart reader\'s second opinion', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [[U(10), last, last + 1, last - 1, last]], price: last };
+  const bad = await asst.addSetup({ market: 'XAUUSD', direction: 'BUY', tf: 'H1', entry_type: 'limit', entry: last, sl: last + 5 }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  assert.match(bad.error, /stop must be below/);
+  assert.match((await asst.addSetup({ market: 'Tesla Motors', direction: 'BUY', sl: 1 }, { nowMs: U(10, 20) })).error, /markets the chart readers know/);
+  const { setup: s } = await asst.addSetup({ market: 'XAUUSD', direction: 'BUY', tf: 'H1', entry_type: 'limit', entry: last - 4, sl: last - 30, tp1: last + 60,
+    invalidation: last - 26, confirmation: last + 20, wave: '2', fib: '0.618 = 3,703', notes: 'wave 2 into the golden zone', media: 'https://www.tradingview.com/x/AbCdEf12/ ftp://no' },
+  { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  assert.equal(s.mk, 'GOLD');
+  assert.equal(s.status, 'watching');
+  assert.deepEqual(s.media, ['https://www.tradingview.com/x/AbCdEf12/']);
+  assert.equal(s.opinion.reading.verdict, 'agrees', JSON.stringify(s.opinion.reading));
+  const txt = s.opinion.checks.map((c) => c.text).join(' ');
+  assert.match(txt, /beyond your invalidation/);
+  assert.match(txt, /Take profit pays 2\.\d+ times/);
+  assert.match(txt, /chart reader agrees/);
+  assert.match(txt, /about \$50 if the stop is hit/);
+  // a stop inside the count is flagged
+  const { setup: s2 } = await asst.addSetup({ market: 'gold', direction: 'BUY', tf: 'H1', entry_type: 'market', sl: last - 10, invalidation: last - 26 }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  assert.ok(s2.opinion.checks.some((c) => c.ok === false && /inside your count/.test(c.text)));
+});
+
+test('it alerts when the count is invalidated, and on the confirmation; nothing is traded', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [], price: last };
+  const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'limit', entry: last - 10, sl: last - 30, invalidation: last - 26, confirmation: last + 15 },
+    { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  feed.five = [[U(10, 25), last, last + 16, last - 1, last + 14]];
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 35) });
+  let st = await asst.state({ nowMs: U(10, 35) });
+  assert.match(st.alerts[0].text, /Confirmation: Gold took/);
+  feed.five.push([U(10, 40), last, last, last - 27, last - 25]);
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 50) });
+  st = await asst.state({ nowMs: U(10, 50) });
+  assert.equal(st.setups.find((x) => x.id === s.id).status, 'invalidated');
+  assert.match(st.alerts[0].text, /^EWP invalidated: Gold reached/);
+  assert.equal(st.account.open.length, 0);
+  assert.equal(st.record.invalidated, 1);
+  // the MT5 EA gets each alert once
+  const lines = await asst.eaAlerts(U(10, 51));
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /^ALERT\|[a-z0-9]+\|EWP invalidated/);
+  assert.deepEqual(await asst.eaAlerts(U(10, 52)), []);
+});
+
+test('entry reached: it asks first; "Trade it" opens a 1% paper trade; break-even at +1R; the take profit closes it and the record learns', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [], price: last };
+  const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'limit', entry: last - 5, sl: last - 25, tp1: last + 40, trail: 'breakeven', wave: '2' },
+    { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  feed.five = [[U(10, 25), last, last + 1, last - 6, last - 5]];
+  feed.price = last - 5;
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 35) });
+  let st = await asst.state({ nowMs: U(10, 35) });
+  assert.equal(st.setups[0].status, 'ready');
+  assert.match(st.alerts[0].text, /Entry reached: Gold buy/);
+  assert.equal(st.account.open.length, 0, 'waits for the OK');
+  const t = await asst.act({ id: s.id, act: 'trade' }, { fetchChart: yahoo(feed), nowMs: U(10, 36) });
+  assert.ok(!t.error, t.error);
+  const p = t.position;
+  assert.equal(p.entry, Math.round((last - 5 + 0.35) * 100) / 100, 'a buy fills one XM spread above the price');
+  assert.ok(p.risk_amount >= 40 && p.risk_amount <= 60, `1% of $5,000 within the lot steps (±20%), got ${p.risk_amount}`);
+  // +1R (20) reached: the stop goes to the entry
+  feed.five.push([U(10, 40), last - 5, last + 18, last - 5, last + 17]);
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 50) });
+  st = await asst.state({ nowMs: U(10, 50) });
+  assert.equal(st.account.open[0].sl, p.entry);
+  assert.match(st.alerts[0].text, /stop moved to .* \(break-even\)/);
+  // the take profit
+  feed.five.push([U(10, 55), last + 17, last + 41, last + 16, last + 40]);
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 5) });
+  st = await asst.state({ nowMs: U(11, 5) });
+  assert.equal(st.account.open.length, 0);
+  const c = st.account.closed[0];
+  assert.equal(c.reason, 'take-profit');
+  assert.ok(c.pnl > 0 && c.r > 1.5);
+  assert.equal(st.setups[0].status, 'closed');
+  assert.equal(st.record.n, 1);
+  assert.ok(st.record.groups.some((g) => g.by === 'wave' && g.key === 'wave 2' && g.n === 1));
+  assert.equal(st.account.balance, Math.round((5000 + c.pnl) * 100) / 100);
+});
+
+test('a sell with a distance trail; the exit pays the spread; a trade cannot open past its stop', () => {
+  const p = { direction: 'SELL', entry: 100, sl: 105, tp: null, spread: 0.4, opened_at: new Date(U(10)).toISOString(), trail: { kind: 'distance', value: 3, sl0: 105 } };
+  const five = [[U(10, 5), 100, 100.2, 94, 94.5], [U(10, 10), 94.5, 97.5, 94.4, 97]];
+  assert.deepEqual(asst.walk(p, { hourly: [], five: five.slice(0, 1) }, U(10, 10)), { sl: 97 }, '+1R (5) reached at 94: the stop follows 3 above the best price');
+  assert.deepEqual(asst.walk(p, { hourly: [], five }, U(10, 15)).exit, { price: 97.4, reason: 'trailing-stop', at: U(10, 15) });
+});
+
+test('the chart readers\' new setups become alerts the client can copy; chat answers with their context and reads a snapshot', async () => {
+  mem.clear();
+  await redis.set(asst.A.seen, U(10));
+  const pos = { id: 'own-GOLD-H1-1', market: 'Gold', direction: 'BUY', entry: 3700, sl: 3680, tf: 'H1', opened_at: new Date(U(10, 20)).toISOString(),
+    own: { mk: 'GOLD', tf: 60, wave: 2 }, levels: { invalid: 3681, confirm: 3720, target: 3760 } };
+  await redis.hset('exp:ta:pos', { [pos.id]: pos });
+  await redis.hset('exp:ta41:pos', { ['o41-GOLD-H1-1']: { ...pos, id: 'o41-GOLD-H1-1' } });
+  await asst.check({ fetchChart: async () => { throw new Error('offline'); }, nowMs: U(10, 30) });
+  let st = await asst.state({ nowMs: U(10, 30) });
+  const reader = st.alerts.filter((a) => a.kind === 'reader');
+  assert.equal(reader.length, 1, 'version 1 and 2 taking the same setup is one alert');
+  assert.deepEqual([reader[0].data.market, reader[0].data.invalidation, reader[0].data.confirmation, reader[0].data.tp1], ['GOLD', 3681, 3720, 3760]);
+  await asst.check({ fetchChart: async () => { throw new Error('offline'); }, nowMs: U(10, 45) });
+  assert.equal((await asst.state()).alerts.filter((a) => a.kind === 'reader').length, 1, 'not again');
+
+  await asst.setRules({ add: 'Only buy gold after a 0.618 pullback' });
+  let sent = null;
+  const fetchImpl = async (url, o) => { sent = JSON.parse(o.body); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Looks fine.' } }] }) }; };
+  const r = await asst.chat({ message: 'What about this one? https://www.tradingview.com/x/AbCdEf12/' }, { fetchImpl, fetchChart: async () => { throw new Error('offline'); }, nowMs: U(10, 50) });
+  assert.equal(r.reply.text, 'Looks fine.');
+  assert.match(sent.messages[0].content, /Only buy gold after a 0\.618 pullback/);
+  assert.match(sent.messages[0].content, /invalidation level/);
+  assert.deepEqual(sent.messages[sent.messages.length - 1].content[1], { type: 'image_url', image_url: { url: 'https://s3.tradingview.com/snapshots/a/AbCdEf12.png' } });
+  // the picture fails: it answers from the words and says so
+  let n = 0;
+  const flaky = async (url, o) => { n++; const b = JSON.parse(o.body); return Array.isArray(b.messages[b.messages.length - 1].content) ? { ok: false, status: 400 } : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'From your words.' } }] }) }; };
+  const r2 = await asst.chat({ message: 'and this https://example.com/c.png' }, { fetchImpl: flaky, fetchChart: async () => { throw new Error('offline'); }, nowMs: U(11) });
+  assert.equal(n, 2);
+  assert.match(r2.reply.note, /could not open the picture/);
+  st = await asst.state();
+  assert.deepEqual(st.chat.map((m) => m.role), ['you', 'assistant', 'you', 'assistant']);
+});

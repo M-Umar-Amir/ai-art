@@ -3,9 +3,13 @@
 // (api/_lib/experiment.js). The 15-minute job is api/trade-exp-poll.mjs.
 //   TRADE_APPROVER_KEY  GET op=state (everything the page shows), GET op=explain&bot=&id= (one own trade
 //                       redrawn: "Why this trade?"), POST op=run (check now)
+//                       The Trading Assistant (api/_lib/assistant.js, 9 Dec): GET op=asst; POST op=asst-setup (a new setup),
+//                       op=asst-act { id, act: trade | cancel | close | recheck | auto }, op=asst-rule { add | remove },
+//                       op=asst-chat { message }
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
+const assistant = require('./_lib/assistant');
 
 function sameSecret(given, expected) {
   if (!given || !expected) return false;
@@ -26,8 +30,17 @@ module.exports = async (req, res) => {
       const out = await experiment.explain({ bot: String(req.query.bot || ''), id: String(req.query.id || '') });
       return res.status(out.status || (out.error ? 502 : 200)).json(out);
     }
+    if (req.method === 'GET' && op === 'asst') return res.status(200).json(await assistant.state());
+    if (req.method === 'POST' && op.startsWith('asst-')) {
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const out = op === 'asst-setup' ? await assistant.addSetup(b) : op === 'asst-act' ? await assistant.act(b)
+        : op === 'asst-rule' ? await assistant.setRules(b) : op === 'asst-chat' ? await assistant.chat(b) : { error: 'unknown operation' };
+      metric('trade.asst.op', 1, { op, outcome: out.error ? 'refused' : 'ok' });
+      return res.status(out.error ? 400 : 200).json(out);
+    }
     if (req.method === 'POST' && op === 'run') {
       const run = await experiment.run();
+      try { await assistant.check(); } catch (e) { console.error('[trade-exp] assistant', e.message); }
       metric('trade.exp.run', 1, { trigger: 'page', outcome: run.skipped ? 'busy' : 'ok' });
       return res.status(200).json({ run, state: await experiment.state() });
     }

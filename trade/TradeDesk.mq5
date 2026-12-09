@@ -13,6 +13,12 @@
 //| the same desk trade are closed, keeping the first; a close from the    |
 //| desk closes every copy of that trade.                                  |
 //|                                                                        |
+//| 1.11 (9 Dec 2026): shows the Trading Assistant's alerts (count         |
+//| invalidated, confirmation taken, entry reached, stop moved, chart      |
+//| reader setups) and pushes them to the MT5 phone app. Push needs your   |
+//| MetaQuotes ID in Tools > Options > Notifications. Alerts never place   |
+//| or change a trade.                                                     |
+//|                                                                        |
 //| Setup: Tools > Options > Expert Advisors > tick "Allow algorithmic     |
 //| trading" and "Allow WebRequest for listed URL", add                    |
 //| https://www.epical.art . Attach to ONE chart, paste the agent token.   |
@@ -20,7 +26,7 @@
 //| Register a Virtual Server > Migrate); the allowed URL migrates too.    |
 //+------------------------------------------------------------------------+
 #property copyright "Epical Studio"
-#property version   "1.10"
+#property version   "1.11"
 #property description "Places epical.art/trade fills on an MT5 demo account."
 #include <Trade\Trade.mqh>
 
@@ -31,6 +37,8 @@ input bool   DemoOnly     = true;      // Refuse to run on a real-money account
 input double MaxRiskPct   = 2.0;       // Never risk more than this % per trade
 input long   Magic        = 26120501;  // Tags this EA's trades
 input string SymbolSuffix = "";        // e.g. ".m" if the broker adds one
+input bool   ShowAlerts   = true;      // Show the Trading Assistant's alerts in MT5
+input bool   PushAlerts   = true;      // Also push them to the MT5 phone app
 
 CTrade trade;
 int    g_polls = 0;
@@ -270,7 +278,23 @@ void Poll()
         }
       else if(k >= 2 && f[0] == "CLOSE")
          HandleClose(f[1]);
+      else if(k >= 3 && f[0] == "ALERT")
+         HandleAlert(f[1], f[2]);
      }
+  }
+
+// A Trading Assistant alert: shown once (and pushed to the phone). It never trades.
+void HandleAlert(const string id, const string text)
+  {
+   if(IsDone("A" + id))
+      return;
+   MarkDone("A" + id);
+   string msg = "Trading Assistant: " + text;
+   Print(msg);
+   if(ShowAlerts)
+      Alert(msg);
+   if(PushAlerts && TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED))
+      SendNotification(StringSubstr(msg, 0, 255));
   }
 
 //+------------------------------------------------------------------+

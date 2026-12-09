@@ -5,12 +5,15 @@
 import { handleSchedule } from '@vercel/schedules';
 import { metric } from '@vercel/functions';
 import experiment from './_lib/experiment.js';
+import assistant from './_lib/assistant.js';
 
 export const POST = handleSchedule(async (meta) => {
   const started = Date.now();
   try {
     const summary = await experiment.run();
     console.log('[trade-exp]', meta.executionId, JSON.stringify(summary));
+    // the Trading Assistant (9 Dec): its own setups and alerts; a failure there never stops the bots
+    try { console.log('[trade-asst]', JSON.stringify(await assistant.check())); } catch (e) { console.error('[trade-asst]', e.message); metric('trade.asst.check', 1, { outcome: 'error' }); }
     metric('trade.exp.run', 1, { trigger: 'schedule', outcome: summary.skipped ? 'busy' : summary.opened || summary.closed ? 'traded' : 'none' });
   } catch (err) {
     metric('trade.exp.run', 1, { trigger: 'schedule', outcome: 'error' });

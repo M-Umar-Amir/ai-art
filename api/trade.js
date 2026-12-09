@@ -406,6 +406,8 @@ async function eaSync(req, res, b) {
   const lines = [`OK|${Math.floor(now / 1000)}`, `KILL|${kill ? 1 : 0}`];
   for (const o of orders) lines.push(['ORDER', o.id, o.symbol, o.side, o.sl, o.tp, o.risk, Math.floor((o.at + 10 * 60000) / 1000)].join('|'));
   for (const c of (inbox && inbox.closes) || []) lines.push(`CLOSE|${c}`);
+  // the Trading Assistant's alerts (9 Dec): EA 1.11 shows them and pushes them to the MT5 phone app; older EAs skip them
+  try { lines.push(...await require('./_lib/assistant').eaAlerts(now)); } catch (e) { /* alerts never block orders */ }
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.status(200).send(lines.join('\n') + '\n');
 }
