@@ -3,6 +3,8 @@ import { $, $$, html, raw, esc, ICON, toast, openDialog, confirmDialog, download
 import { listProjects, getProject, saveProject, deleteProject, getSettings, saveSettings, forgetKeys, projectAssets, putAsset, assetURL } from './store.js';
 import { STEPS, stepOf, STATUS, newProject } from './model.js';
 import { TOOLS, EDGE_VOICES } from './providers.js';
+import { SUBS } from './handoff.js';
+const HO_PREF = { text: 'hoText', image: 'hoImage', video: 'hoVideo', voice: 'hoVoice' };
 import { dropBrandCache } from './kit.js';
 import { appIcon, STEP_ICON, THEMES, getTheme, setTheme } from './look.js';
 
@@ -287,7 +289,7 @@ async function homePage() {
           </a>`) : html`<p class="empty">No brand jobs yet. Start one with a website link or a PDF.</p>`}</div>
       </section>
     </div>
-    <p class="muted small" style="margin-top:32px">Each client's files are kept privately in this browser and never used for another brand. Back up a job (from its menu) to move it to another computer. Free tools work today; paid tools plug in under <a href="#/settings">Tools &amp; keys</a>.</p>`);
+    <p class="muted small" style="margin-top:32px">Each client's files are kept privately in this browser and never used for another brand. Back up a job (from its menu) to move it to another computer. The AI work runs on your own subscriptions: the studio writes each prompt, you run it in ChatGPT, Midjourney, Kling or ElevenLabs and bring the result back. Change tools under <a href="#/settings">Tools &amp; keys</a>.</p>`);
   for (const p of list) logoThumb(p).then((src) => { const el = main.querySelector(`[data-logo="${p.id}"]`); if (el && src) el.innerHTML = `<img alt="" src="${esc(src)}">`; });
   const drop = $('#pdfDrop');
   const setFile = (f) => { if (f && /pdf$/i.test(f.type || f.name)) { pendingFile = f; $('#pdfName').textContent = f.name; } else if (f) toast('That is not a PDF', 'bad'); };
@@ -317,7 +319,7 @@ function settingsPage() {
     : html`<label class="field"><span>${f.label}</span><input type="${f.secret ? 'password' : 'text'}" name="${f.k}" value="${s[f.k] || ''}" autocomplete="off" spellcheck="false"></label>`;
   main.innerHTML = String(html`
     <div class="page-h"><div><p class="eyebrow">Settings</p><h1>Tools &amp; keys</h1>
-      <p class="lead">Each job has a free tool that works today. Paid tools plug in with your own key; keys stay in this browser and go straight to that provider, never to our server.</p>
+      <p class="lead">Every job runs on your own subscriptions by default: the studio writes the prompt, you run it in your logged-in tool and bring the answer back. No API costs and no bots. Free tools and pay-per-use API keys stay available below; keys stay in this browser and go straight to that provider, never to our server.</p>
       <p class="muted small" id="setState" aria-live="polite" style="margin-top:8px">Changes are saved on this device as you make them.</p></div></div>
     <form id="settings" class="stack-lg">
       <section class="card"><h2 class="h2">Reviewer</h2><p class="muted small" style="margin-bottom:12px">Recorded on every approval.</p>
@@ -333,6 +335,7 @@ function settingsPage() {
                 <span><b>${o.name}</b> <span class="tag ${/free/i.test(o.tag) ? 'free' : 'paid'}">${o.tag}</span><br><span class="muted small">${o.note}</span></span></label>
               ${o.fields ? html`<div class="fields" style="margin:12px 0 0 30px">${o.fields.map(field)}</div>` : ''}
               ${cap === 'voice' && o.id === 'edge' ? html`<div class="fields" style="margin:12px 0 0 30px">${field({ k: 'edgeVoice', label: 'Default voice', options: EDGE_VOICES })}</div>` : ''}
+              ${o.id === 'handoff' && SUBS[cap] && SUBS[cap].length > 1 ? html`<div class="fields" style="margin:12px 0 0 30px;max-width:360px">${field({ k: HO_PREF[cap], label: 'Open first', options: SUBS[cap].map((t) => [t.id, t.name]) })}</div>` : ''}
             </div>`)}
           </fieldset>
           ${T.planned ? html`<p class="muted small" style="margin-top:12px"><b>Planned slots:</b> ${T.planned.join(' · ')}. Each one plugs in here when we pick the vendor.</p>` : ''}

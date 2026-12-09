@@ -14,6 +14,41 @@ export function pickMime() {
   return (window.MediaRecorder && opts.find((m) => MediaRecorder.isTypeSupported(m))) || '';
 }
 export const extOf = (mime) => (/mp4/.test(mime) ? 'mp4' : 'webm');
+
+// ---------- filmed clips (made in the team's video subscription, dropped back in) ----------
+// A clip stands in for the scene's picture: a muted <video> drawn frame by frame, so the layout, words and logo stay ours.
+export async function clipVideo(id) {
+  const blob = await assetBlob(id);
+  if (!blob) return null;
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.src = URL.createObjectURL(blob);
+  try {
+    await new Promise((ok, no) => {
+      const t = setTimeout(() => no(new Error('A filmed clip took too long to load')), 20000);
+      v.onloadeddata = () => { clearTimeout(t); ok(); };
+      v.onerror = () => { clearTimeout(t); no(new Error('A filmed clip cannot be played in this browser: bring it back as MP4')); };
+    });
+  } catch (e) { URL.revokeObjectURL(v.src); throw e; }
+  v.width = v.videoWidth; v.height = v.videoHeight; // cover()/contain() read width and height
+  return v;
+}
+const posters = new Map();
+// One still frame of a clip, for storyboards and scene thumbnails.
+export function clipPoster(id) {
+  if (!id) return Promise.resolve(null);
+  if (!posters.has(id)) posters.set(id, (async () => {
+    const v = await clipVideo(id);
+    if (!v) return null;
+    try {
+      await new Promise((ok) => { v.onseeked = ok; v.currentTime = Math.min(0.8, (v.duration || 2) / 2); setTimeout(ok, 4000); });
+      const c = newCanvas(v.videoWidth, v.videoHeight);
+      c.getContext('2d').drawImage(v, 0, 0);
+      return c;
+    } finally { URL.revokeObjectURL(v.src); v.removeAttribute('src'); }
+  })().catch(() => null));
+  return posters.get(id);
+}
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const easeIO = (x) => { x = Math.min(1, Math.max(0, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 
@@ -133,13 +168,14 @@ function chime(ac, outNode, at, mood) {
 }
 
 // Voice lines for scenes: one call per line, so every line starts with its scene.
-export async function voiceLines(scenes, voice, onStep) {
-  const out = [];
+export async function voiceLines(scenes, voice, onStep, title = '') {
+  const out = [], n = scenes.filter((s) => (s.vo || '').trim()).length;
+  let k = 0;
   for (let i = 0; i < scenes.length; i++) {
     const line = (scenes[i].vo || '').trim();
     if (!line) { out.push(null); continue; }
     onStep && onStep(i);
-    out.push(await speak(line, voice));
+    out.push(await speak(line, voice, `${title ? `${title} · ` : ''}voice line ${++k} of ${n}`));
   }
   return out;
 }
@@ -150,6 +186,7 @@ export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal }
   if (!mime) throw new Error('This browser cannot record video. Use Chrome or Edge on a computer.');
   const { W, H } = FORMATS[piece.format] || FORMATS['16:9'];
   const ac = new AudioContext({ sampleRate: 48000 });
+  const vids = [];
   try {
     // voice lines -> durations
     const vo = [];
@@ -162,7 +199,12 @@ export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal }
     for (const s of scenes) { s.start = t; t += s.dur - XF; }
     const total = t + XF;
     // pictures
-    for (let i = 0; i < scenes.length; i++) { const s = scenes[i]; if (s.kind === 'post') s.img = s.spec.noPhoto ? null : await postPhoto(B, s.spec, i); }
+    for (let i = 0; i < scenes.length; i++) {
+      const s = scenes[i];
+      if (s.kind !== 'post') continue;
+      if (s.spec.clip) { s.vid = await clipVideo(s.spec.clip); if (s.vid) { vids.push(s.vid); s.img = s.vid; continue; } }
+      s.img = s.spec.noPhoto ? null : await postPhoto(B, s.spec, i);
+    }
     // audio graph: voice normalised, music ducked under it, gentle limiter
     const dest = ac.createMediaStreamDestination();
     const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.ratio.value = 4; lim.attack.value = 0.005; lim.release.value = 0.2;
@@ -199,12 +241,18 @@ export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal }
     const parts = [];
     rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
     const done = new Promise((ok) => { rec.onstop = ok; });
-    const frame = (time) => {
+    const frame = (time, live = true) => {
       ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
       let cap = '', capA = 0;
       for (const s of scenes) {
         const local = time - s.start;
         if (local < 0 || local > s.dur) continue;
+        if (s.vid && live && !s.vidOn) {
+          // play the clip from its start when its scene begins; a short clip plays a little slower, then holds its last frame
+          s.vidOn = true; s.vid.currentTime = 0;
+          s.vid.playbackRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur));
+          s.vid.play().catch(() => {});
+        }
         const a = s.start === 0 ? 1 : Math.min(1, local / XF);
         ctx.save(); ctx.globalAlpha = a;
         if (s.kind === 'sting') drawSting(ctx, B, W, H, local, s.dur);
@@ -215,7 +263,7 @@ export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal }
       }
       drawCaption(ctx, B, W, H, cap, capA);
     };
-    frame(0);
+    frame(0, false);
     rec.start(1000);
     track.requestFrame && track.requestFrame();
     let last = -1;
@@ -233,7 +281,10 @@ export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal }
     }).finally(() => { if (rec.state !== 'inactive') rec.stop(); });
     await done;
     return { blob: new Blob(parts, { type: mime.split(';')[0] }), mime: mime.split(';')[0], seconds: total, W, H };
-  } finally { ac.close().catch(() => {}); }
+  } finally {
+    ac.close().catch(() => {});
+    vids.forEach((v) => { v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute('src'); });
+  }
 }
 
 // A still of one scene, for storyboards.
@@ -242,6 +293,9 @@ export async function sceneStill(B, scene, format, i = 0, at = 99) {
   const c = newCanvas(W, H), ctx = c.getContext('2d');
   if (scene.kind === 'sting') drawSting(ctx, B, W, H, 3, 4);
   else if (scene.kind === 'end') drawEnd(ctx, B, W, H, 3, scene.spec);
-  else drawPost(ctx, B, scene.spec, W, H, { photo: scene.spec.noPhoto ? null : await postPhoto(B, scene.spec, i), anim: at < 99 ? { time: at, dur: scene.dur || 4 } : undefined });
+  else {
+    const photo = (scene.spec.clip && await clipPoster(scene.spec.clip)) || (scene.spec.noPhoto ? null : await postPhoto(B, scene.spec, i));
+    drawPost(ctx, B, scene.spec, W, H, { photo, anim: at < 99 ? { time: at, dur: scene.dur || 4 } : undefined });
+  }
   return c;
 }

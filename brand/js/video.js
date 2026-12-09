@@ -1,9 +1,10 @@
 // Step 4 · Video: logo sting, motion posts and a reel, recorded in this browser with voice-over, music and captions.
-import { $, html, raw, esc, ICON, toast, download, slug, uid, openDialog, pickFile, when } from './util.js';
+import { $, html, raw, esc, ICON, toast, download, slug, uid, openDialog, pickFile, when, newCanvas, canvasBlob } from './util.js';
 import { putAsset, assetBlob, assetURL, deleteAsset, getSettings } from './store.js';
-import { brandContext, personality, dropBrandCache } from './kit.js';
+import { brandContext, personality, dropBrandCache, cover } from './kit.js';
 import { aiText, EDGE_VOICES, toolName, noteFallback } from './providers.js';
-import { postIdeas, LAYOUTS, THEMES } from './posts.js';
+import { handoffVideo } from './handoff.js';
+import { postIdeas, postPhoto, needsPhoto, LAYOUTS, THEMES } from './posts.js';
 import { FORMATS, renderPiece, voiceLines, sceneStill, extOf, pickMime } from './motion.js';
 import { choosePicture } from './images.js';
 
@@ -49,7 +50,7 @@ export async function voLines(B, heads, seconds = 15) {
   const b = B.brief, n = heads.length;
   try {
     const j = await aiText({
-      json: true, purpose: 'volume',
+      json: true, purpose: 'volume', task: 'Voice-over lines',
       system: 'You write voice-over scripts for short brand videos. Natural spoken English, in the brand\'s tone. Never invent prices, numbers, awards or claims.',
       prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, summary: b.summary, tone: b.tone, offers: b.offers })}\nThe video has ${n} scenes with these on-screen headlines: ${JSON.stringify(heads)}, then an end card with the logo. Total length about ${seconds} seconds (about ${Math.round(seconds * 2.3)} words in all). Return JSON {"lines": [${n + 1} strings: one spoken line per scene, then the closing line that says the brand name]}. Do not repeat the on-screen words exactly.`,
     });
@@ -58,9 +59,28 @@ export async function voLines(B, heads, seconds = 15) {
   return [...heads.map((h) => h.replace(/[.!?]*$/, '.')), `${b.name}.${b.tagline ? ` ${b.tagline.replace(/[.!?]*$/, '.')}` : ''}`];
 }
 
+// ---------- filmed shots: the prompt and start frame for the team's video tool ----------
+export function shotPrompt(B, sc) {
+  const b = B.brief;
+  const what = String(sc.visual || sc.spec.headline || b.summary || '').trim().replace(/[.\s]+$/, '');
+  const where = [b.industry, b.location].filter(Boolean).join(', ');
+  return [`${what}.`, where ? `Setting: ${where}.` : '',
+    'Look: real-life footage, natural light, cinematic, shallow depth of field, one gentle camera move.',
+    'No text, no words, no captions, no logos and no watermark: the brand\'s words and logo are added afterwards.'].filter(Boolean).join('\n');
+}
+export async function startFrame(B, sc, format, i) {
+  const photo = sc.spec.noPhoto ? null : await postPhoto(B, sc.spec, i);
+  if (!photo) return null;
+  const { W, H } = FORMATS[format] || FORMATS['16:9'];
+  const c = newCanvas(W, H);
+  cover(c.getContext('2d'), photo, 0, 0, W, H);
+  return canvasBlob(c, 'image/png');
+}
+
 // ---------- one piece: settings, scenes, record, result ----------
 export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) {
   const s = getSettings();
+  const filmOn = s.video === 'handoff';
   const el = document.createElement('section');
   el.className = 'card';
   const outURL = it.out ? await assetURL(it.out.asset) : '';
@@ -86,7 +106,9 @@ export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) 
           ${sc.kind === 'post' ? html`<div class="row" style="gap:8px"><input type="text" data-sc="headline" value="${sc.spec.headline || ''}" aria-label="On-screen words for scene ${i + 1}" style="flex:1;min-width:160px">
             <select data-sc="layout" aria-label="Layout" style="width:auto">${LAYOUTS.map(([k, l]) => html`<option value="${k}"${sc.spec.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select>
             <select data-sc="theme" aria-label="Colour" style="width:auto">${THEMES.map(([k, l]) => html`<option value="${k}"${sc.spec.theme === k ? raw(' selected') : ''}>${l}</option>`)}</select>
-            <button class="btn sm" type="button" data-a="pic">Picture</button></div>` : ''}
+            <button class="btn sm" type="button" data-a="pic">Picture</button>
+            ${filmOn ? html`<button class="btn sm" type="button" data-a="film">${raw(ICON.play)} ${sc.spec.clip ? 'Film again' : 'Film with AI'}</button>` : ''}</div>
+          ${sc.spec.clip ? html`<div class="row" style="gap:8px"><span class="tag ai">Filmed shot</span><button class="btn sm ghost" type="button" data-a="unfilm">Remove the filmed shot</button></div>` : ''}` : ''}
           ${it.voice ? html`<input type="text" data-sc="vo" value="${sc.vo || ''}" placeholder="Voice-over line for this scene" aria-label="Voice-over for scene ${i + 1}">` : ''}
         </div>
       </li>`)}</ol>`}
@@ -127,9 +149,19 @@ export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) 
     try {
       if (a === 'del' && onDelete) onDelete();
       if (a === 'pic') { const sc = sceneOf(b); if (await choosePicture(ctx, B, sc.spec, sc.spec.headline)) { ctx.touch(); Object.assign(B, await brandContext(ctx.p)); rerender(); } }
+      if (a === 'film') {
+        const sc = sceneOf(b), i = it.scenes.indexOf(sc);
+        const clip = await handoffVideo({ task: `${it.title} · scene ${i + 1}`, prompt: shotPrompt(B, sc), format: it.format, dur: sc.dur, frame: () => startFrame(B, sc, it.format, i) });
+        sc.spec.clip = await putAsset(ctx.p.id, clip, { kind: 'ai-clip', name: `scene-${i + 1}.${/webm/.test(clip.type) ? 'webm' : 'mp4'}` });
+        if (it.role === 'vertical') sc.spec.clipOwn = true;
+        if (!needsPhoto(sc.spec.layout)) sc.spec.layout = 'photo';
+        ctx.touch(); toast('Shot added: record the video to see it in place', 'good');
+        return rerender();
+      }
+      if (a === 'unfilm') { const sc = sceneOf(b); sc.spec.clip = null; sc.spec.clipOwn = false; ctx.touch(); return rerender(); }
       if (a === 'dl') { const blob = await assetBlob(it.out.asset); download(blob, `${slug(B.name)}-${slug(it.title)}-${it.format.replace(':', 'x')}.${extOf(it.out.mime)}`); }
       if (a === 'rec') await record(it, ctx, B, el, rerender);
-    } catch (err) { console.error(err); toast(err.message, 'bad'); }
+    } catch (err) { if (!err.cancelled) console.error(err); toast(err.message, err.cancelled ? '' : 'bad'); }
   });
   return el;
 }
@@ -140,7 +172,7 @@ async function record(it, ctx, B, el, rerender) {
     let voBlobs = [];
     if (it.voice && it.scenes.some((x) => (x.vo || '').trim())) {
       status.textContent = 'Making the voice-over…';
-      voBlobs = await voiceLines(it.scenes, it.vname, (i) => { status.textContent = `Voice line ${i + 1}…`; });
+      voBlobs = await voiceLines(it.scenes, it.vname, (i) => { status.textContent = `Voice line ${i + 1}…`; }, it.title);
     }
     status.textContent = 'Recording: keep this tab in front';
     const mood = personality(B.brief);

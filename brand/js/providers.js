@@ -1,13 +1,18 @@
-// The tools behind each job, as plug-in slots. Free tools work today; paid tools plug in with your own key
-// (kept in this browser only, sent straight to that provider, never to our server).
-// To add a paid tool later: add an entry to TOOLS with its settings fields and write its adapter below.
+// The tools behind each job, as plug-in slots. The default is "your subscription": the studio writes the prompt and a
+// person runs it in their own logged-in ChatGPT / Claude / Gemini / Midjourney / Kling / ElevenLabs (handoff.js).
+// Free tools and pay-per-use API keys (kept in this browser only, sent straight to that provider) remain as options.
+// To add a tool later: add an entry to TOOLS with its settings fields and write its adapter below.
 import { getSettings } from './store.js';
 import { api } from './util.js';
+import { handoffText, handoffImage, handoffVoice } from './handoff.js';
+
+const SUB = 'Your plan';
 
 export const TOOLS = {
   text: {
     label: 'Writing (briefs, copy, scripts, plans)',
     options: [
+      { id: 'handoff', name: 'Your AI subscription (ChatGPT, Claude or Gemini)', short: 'your AI subscription', tag: SUB, note: 'The studio writes each prompt; you run it in your own logged-in ChatGPT, Claude or Gemini and paste the answer back. No API costs, no bots, nothing stored about your accounts.' },
       { id: 'pollinations', name: 'Free AI writer (Pollinations)', tag: 'Free', note: 'No key needed; about 1,000 requests a day. The text of the brief is sent to pollinations.ai, so use offline rules for confidential clients.' },
       { id: 'rules', name: 'Offline rules (no AI)', tag: 'Free', note: 'Nothing leaves this browser. The copy is plainer: built from the brief with fixed patterns.' },
       { id: 'claude', name: 'Claude (your Anthropic key)', tag: 'Paid', note: 'The roadmap choice: Opus 5.5 for briefs and scripts, Sonnet 5.5 for volume copy. Called straight from this browser.',
@@ -19,6 +24,7 @@ export const TOOLS = {
   image: {
     label: 'Pictures (AI images for posts and shots)',
     options: [
+      { id: 'handoff', name: 'Your image subscription (ChatGPT, Gemini, Midjourney, Ideogram or Firefly)', short: 'your image subscription', tag: SUB, note: 'Brand photos and free stock come first. When a post needs a new picture, the studio writes the prompt in the right shape for your tool; you make it there and drop it back in. The logo and the words are still added by us.' },
       { id: 'compositor', name: 'Brand compositor (built in)', tag: 'Free', note: 'No AI: client photos, free stock photos and the brand\'s own graphics, composed here.' },
       { id: 'pollinations', name: 'Free AI images (Pollinations)', tag: 'Free, often busy', note: 'Works without a key when the free service has room; a Pollinations key (enter.pollinations.ai) makes it reliable. Prompts are sent to pollinations.ai.',
         fields: [{ k: 'pollKey', label: 'Pollinations key (optional)', secret: true }] },
@@ -30,6 +36,7 @@ export const TOOLS = {
   voice: {
     label: 'Voice-over',
     options: [
+      { id: 'handoff', name: 'Your voice subscription (ElevenLabs)', short: 'your ElevenLabs subscription', tag: SUB, note: 'Each voice line is copied for you; make it in ElevenLabs with the same voice every time and drop the audio file back in, one line per scene.' },
       { id: 'edge', name: 'Free neural voices (Microsoft Edge)', tag: 'Free', note: 'Made on our server from the script text. Fine for drafts and social; use a licensed voice for broadcast.' },
       { id: 'eleven', name: 'ElevenLabs (your key)', tag: 'Paid', note: 'Commercial licence voices (the roadmap choice for commercials). Not yet tested with a live key.',
         fields: [{ k: 'elevenKey', label: 'ElevenLabs API key', secret: true }, { k: 'elevenVoice', label: 'Voice ID' }] },
@@ -38,9 +45,10 @@ export const TOOLS = {
   video: {
     label: 'Video',
     options: [
-      { id: 'canvas', name: 'Motion renderer (built in)', tag: 'Free', note: 'Logo stings, motion posts, reels and animatic spots, recorded in this browser in real time.' },
+      { id: 'handoff', name: 'Filmed shots from your video subscription (Kling, Flow/Veo, Runway, Sora, Higgsfield or Hailuo)', short: 'your video subscription', tag: SUB, note: 'Any scene can be filmed: the studio writes the shot prompt and gives you its start frame; you make the clip there and drop it back in. The studio then cuts the clips with the voice-over, music, words and end card.' },
+      { id: 'canvas', name: 'Motion graphics only (built in)', tag: 'Free', note: 'Logo stings, motion posts, reels and animatic spots from the brand\'s photos, recorded in this browser in real time. No filmed shots.' },
     ],
-    planned: ['Wan 3.0 (AI-filmed shots)', 'MiniMax H3', 'Gemini Omni Flash', 'Cloud rendering for long spots'],
+    planned: ['Cloud rendering for long spots'],
   },
 };
 export const EDGE_VOICES = [
@@ -50,9 +58,10 @@ export const EDGE_VOICES = [
   ['ur-PK-UzmaNeural', 'Uzma, Urdu'], ['ur-PK-AsadNeural', 'Asad, Urdu'],
 ];
 
-// A step fell back to the brief because the AI writer failed: say so once, briefly.
+// A step fell back to the brief because the AI writer failed or the hand-off was skipped: say so once, briefly.
 let lastNote = 0;
 export function noteFallback(e) {
+  if (e && e.cancelled) { import('./util.js').then(({ toast }) => toast('Skipped: these words come from the brief for now. Use the rewrite button to run the prompt later.')); return; }
   console.warn('AI writer failed; used the brief instead:', e && e.message);
   if (Date.now() - lastNote < 20000) return;
   lastNote = Date.now();
@@ -60,20 +69,22 @@ export function noteFallback(e) {
 }
 export class NoAI extends Error { constructor() { super('Offline rules are selected'); this.noAI = true; } }
 export const usingAI = () => getSettings().text !== 'rules';
+export const isHandoff = (kind) => getSettings()[kind] === 'handoff';
 export function toolName(kind) {
-  const s = getSettings(), o = TOOLS[kind].options.find((x) => x.id === s[kind]);
-  return o ? o.name : TOOLS[kind].options[0].name;
+  const s = getSettings(), o = TOOLS[kind].options.find((x) => x.id === s[kind]) || TOOLS[kind].options[0];
+  return o.short || o.name;
 }
 
 // ---------- writing ----------
 // aiText({ system, prompt, json, purpose }) -> string, or a parsed object when json is true.
 // purpose 'volume' uses the lighter Claude model when Opus is selected (roadmap: Sonnet for volume copy).
-export async function aiText({ system, prompt, json = false, purpose = 'main', maxTokens = 8000 }) {
+export async function aiText({ system, prompt, json = false, purpose = 'main', maxTokens = 8000, task = '' }) {
   const s = getSettings();
   const sys = system + (json ? '\nReply with one JSON object only, no other text.' : '');
   let out;
   if (s.text === 'rules') throw new NoAI();
-  if (s.text === 'claude') out = await claudeText(s, sys, prompt, purpose, maxTokens);
+  if (s.text === 'handoff') out = await handoffText({ system, prompt, json, task, check: json ? parseJSON : null });
+  else if (s.text === 'claude') out = await claudeText(s, sys, prompt, purpose, maxTokens);
   else if (s.text === 'openai') out = await openaiText(s.oaBase, s.oaKey, s.oaModel, sys, prompt, json);
   else out = await pollinationsText(sys, prompt, json);
   return json ? parseJSON(out) : out.trim();
@@ -160,8 +171,9 @@ async function claudeText(s, system, prompt, purpose, maxTokens) {
 
 // ---------- pictures ----------
 export const aiImagesOn = () => getSettings().image !== 'compositor';
-export async function aiImage(prompt, w = 1024, h = 1024) {
+export async function aiImage(prompt, w = 1024, h = 1024, task = '') {
   const s = getSettings();
+  if (s.image === 'handoff') return handoffImage({ prompt, w, h, task });
   if (s.image === 'openai') {
     if (!s.imgKey || !s.imgModel) throw new Error('Add the image API key and model name in Tools & keys');
     const size = w > h * 1.2 ? '1536x1024' : h > w * 1.2 ? '1024x1536' : '1024x1024';
@@ -209,10 +221,11 @@ export async function stockSearch(q, page = 1) {
 }
 
 // ---------- voice ----------
-export async function speak(textIn, voice) {
+export async function speak(textIn, voice, task = '') {
   const s = getSettings();
   const text = String(textIn || '').trim().slice(0, 2500);
   if (!text) throw new Error('There is no voice-over text');
+  if (s.voice === 'handoff') return handoffVoice({ text, task });
   if (s.voice === 'eleven') {
     if (!s.elevenKey || !s.elevenVoice) throw new Error('Add the ElevenLabs key and voice ID in Tools & keys');
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(s.elevenVoice)}`, {

@@ -83,14 +83,26 @@ export function assetImage(id) {
 const SKEY = 'epical.brandstudio.settings';
 export const DEFAULT_SETTINGS = {
   reviewer: '',
-  text: 'pollinations', image: 'compositor', voice: 'edge', video: 'canvas',
+  text: 'handoff', image: 'handoff', voice: 'edge', video: 'handoff',
+  hoText: 'chatgpt', hoImage: 'chatgpt', hoVideo: 'kling', hoVoice: 'elevenlabs',
   claudeModel: 'claude-opus-5-5', anthropicKey: '',
   oaBase: 'https://api.openai.com/v1', oaKey: '', oaModel: '',
   imgBase: 'https://api.openai.com/v1', imgKey: '', imgModel: '',
   pollKey: '', elevenKey: '', elevenVoice: '', edgeVoice: 'en-GB-SoniaNeural',
 };
 export function getSettings() {
-  try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch (e) { return { ...DEFAULT_SETTINGS }; }
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SKEY) || '{}') || {}; } catch (e) { saved = {}; }
+  // 9 Dec 2026: the studio runs on the team's own subscriptions. Move a device that was on the old free defaults over,
+  // once; a device that chose a paid key (Claude, OpenAI, ElevenLabs) keeps it.
+  if (saved.v !== 2) {
+    if (!saved.text || saved.text === 'pollinations') saved.text = 'handoff';
+    if (!saved.image || saved.image === 'compositor' || saved.image === 'pollinations') saved.image = 'handoff';
+    if (!saved.video || saved.video === 'canvas') saved.video = 'handoff';
+    saved.v = 2;
+    try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
+  }
+  return { ...DEFAULT_SETTINGS, ...saved };
 }
 export function saveSettings(s) { localStorage.setItem(SKEY, JSON.stringify(s)); }
 export function forgetKeys() {

@@ -4,7 +4,7 @@ import { $, html, raw, esc, ICON, toast, download, textBlob, slug, newCanvas, ui
 import { putAsset, assetURL } from './store.js';
 import { brandContext, dropBrandCache } from './kit.js';
 import { zipBlob, pngOf, jpgOf } from './exporter.js';
-import { aiText, aiImage, aiImagesOn, usingAI, toolName } from './providers.js';
+import { aiText, aiImage, aiImagesOn, usingAI, toolName, isHandoff } from './providers.js';
 import { drawPost, postPhoto, postIdeas, LAYOUTS, THEMES, SIZES, needsPhoto } from './posts.js';
 import { stockDialog } from './pickers.js';
 
@@ -29,7 +29,7 @@ export async function choosePicture(ctx, B, spec, hint = '') {
       ${B.photos.length ? html`<div class="photo-grid" id="cp">${B.photos.map((ph, i) => html`<button type="button" class="photo" data-i="${i}" aria-pressed="${spec.photo === ph._asset && !spec.bg}"><img alt="Brand photo ${i + 1}" src="${urls[i]}"><span class="badge">${raw(ICON.check)}</span></button>`)}</div>` : html`<div class="empty">No brand photos yet. Add some in the brief, or use the options below.</div>`}
       <div class="row" style="margin-top:8px">
         <button class="btn" type="button" data-pick="stock">${raw(ICON.search)} Free stock photo</button>
-        <button class="btn" type="button" data-pick="ai"${ai ? '' : raw(' disabled')}>${raw(ICON.spark)} Make a picture with AI</button>
+        <button class="btn" type="button" data-pick="ai"${ai ? '' : raw(' disabled')}>${raw(ICON.spark)} ${isHandoff('image') ? 'Make one in your image tool' : 'Make a picture with AI'}</button>
         <button class="btn ghost" type="button" data-pick="none">No picture</button>
       </div>
       <div id="aiBox" hidden class="stack" style="margin-top:8px"><label class="field"><span>Describe the picture (no words or logos: they are added later)</span><textarea id="aiPrompt" rows="3"></textarea></label></div>`,
@@ -59,9 +59,11 @@ export async function choosePicture(ctx, B, spec, hint = '') {
     return true;
   }
   if (choice.ai) {
-    toast('Making the picture: this can take up to a minute…');
-    const prompt = `${aiPrompt || hint}. Photographic, no text, no letters, no words, no logos, no watermark.`;
-    const blob = await aiImage(prompt, 1024, 1024);
+    if (!isHandoff('image')) toast('Making the picture: this can take up to a minute…');
+    const prompt = `${String(aiPrompt || hint).trim().replace(/[.\s]+$/, '')}. Photographic, no text, no letters, no words, no logos, no watermark.`;
+    let blob;
+    try { blob = await aiImage(prompt, 1024, 1024, hint ? `Picture for "${String(hint).slice(0, 40)}"` : 'Picture'); }
+    catch (e) { if (e.cancelled) { toast(e.message); return false; } throw e; }
     spec.bg = await putAsset(p.id, blob, { kind: 'ai-picture', name: 'ai-picture.jpg' });
     spec.bgPrompt = aiPrompt; spec.noPhoto = false;
     return true;
@@ -161,7 +163,7 @@ async function postsTab(view, ctx) {
       if (a === 'pic') { if (await choosePicture(ctx, B, x, x.headline)) { ctx.touch(); const B2 = await brandContext(p); Object.assign(B, B2); drawOne(x, i); } }
       if (a === 'again') {
         busy(btn, true, '');
-        const j = await aiText({ json: true, purpose: 'volume', system: 'You are the senior copywriter at a creative studio. Never invent prices, discounts, numbers, testimonials or reviews.', prompt: `BRIEF: ${JSON.stringify({ name: B.brief.name, tagline: B.brief.tagline, summary: B.brief.summary, tone: B.brief.tone, offers: B.brief.offers })}\nRewrite this social post with a fresh angle, same topic: ${JSON.stringify({ headline: x.headline, sub: x.sub, cta: x.cta })}\nReturn JSON {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "caption": max 45 words}` });
+        const j = await aiText({ json: true, purpose: 'volume', task: 'Rewrite one post', system: 'You are the senior copywriter at a creative studio. Never invent prices, discounts, numbers, testimonials or reviews.', prompt: `BRIEF: ${JSON.stringify({ name: B.brief.name, tagline: B.brief.tagline, summary: B.brief.summary, tone: B.brief.tone, offers: B.brief.offers })}\nRewrite this social post with a fresh angle, same topic: ${JSON.stringify({ headline: x.headline, sub: x.sub, cta: x.cta })}\nReturn JSON {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "caption": max 45 words}` });
         Object.assign(x, { headline: j.headline || x.headline, sub: j.sub ?? x.sub, cta: j.cta ?? x.cta, caption: j.caption || x.caption });
         ctx.touch(); postsTab(view, ctx);
       }

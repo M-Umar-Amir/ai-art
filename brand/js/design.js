@@ -29,7 +29,7 @@ async function bookWords(B, force = false) {
   let out = null;
   try {
     const j = await aiText({
-      json: true, purpose: 'main',
+      json: true, purpose: 'main', task: 'Brand book words',
       system: 'You are a senior brand strategist writing a brand guidelines book. Use only facts from the brief; never invent history, awards, numbers or claims. Plain, confident English.',
       prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, about: b.about, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location })}\nReturn JSON: {"story": 2 short paragraphs on who the brand is and why it exists, "promise": one sentence, "voice": [3 to 4 objects {"word": a tone word, "means": one sentence on how to write that way}], "dos": [4 short writing rules], "donts": [4 short things to avoid], "samples": [3 example lines in the brand voice, no prices or made-up facts], "photo": [4 short rules for the photography style]}`,
     });
@@ -430,7 +430,7 @@ async function webCopy(B, force) {
   let out = null;
   try {
     const j = await aiText({
-      json: true, purpose: 'volume',
+      json: true, purpose: 'volume', task: 'Website words',
       system: 'You are a senior web copywriter. Clear, specific, warm. Never invent prices, numbers, awards, years or testimonials; use only facts in the brief.',
       prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, about: b.about, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location })}\nReturn JSON for a one-page website: {"hero": {"headline": max 8 words, "sub": max 24 words, "cta": max 3 words}, "offers": [up to 6 {"name", "desc": max 18 words}], "about": {"title": max 6 words, "body": max 70 words}, "values": [up to 3 {"title", "desc": max 14 words}], "closing": {"headline": max 8 words, "cta": max 3 words}}`,
     });

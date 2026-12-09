@@ -238,7 +238,7 @@ export async function postIdeas(B, n = 9, extra = '') {
   const b = B.brief;
   try {
     const j = await aiText({
-      json: true, purpose: 'volume',
+      json: true, purpose: 'volume', task: `${n} social posts`,
       system: 'You are the senior copywriter at a creative studio. You write short, specific social copy in the brand\'s voice. Never invent prices, discounts, awards, numbers, statistics, testimonials or reviews. Use only facts from the brief.',
       prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location, website: b.contact && b.contact.website })}\n${extra}\nWrite ${n} different social posts as JSON {"posts":[...]}. Each post: {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "tag": one word or "", "layout": one of ${LAYOUTS.map((l) => l[0]).join(', ')}, "theme": one of brand, light, dark, "caption": the post caption, max 45 words, with up to 3 hashtags}. Mix the layouts; use "statement" for a value or belief, "product" and "split" for offers, "announce" for news.`,
     });

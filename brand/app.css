@@ -394,3 +394,17 @@ dialog.dlg::backdrop{background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(8px)
 .gate-msg{color:var(--bad);font-size:14px;font-weight:600}
 .gate-msg:empty{display:none}
 @media (max-width:480px){ .gate-card{padding:26px;border-radius:24px} }
+
+/* hand-off sheet: run a prompt in your own subscription, bring the result back (js/handoff.js) */
+.ho-steps{list-style:none;margin:0;padding:0;display:grid;gap:24px}
+.ho-steps>li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:16px;align-items:start}
+.ho-n{width:32px;height:32px;border-radius:999px;display:grid;place-items:center;font-weight:700;font-size:15px;background:var(--accent-soft);color:var(--accent-text)}
+.ho-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ho-body>.seg{align-self:flex-start}
+.ho-prompt{font-family:var(--mono);font-size:13px;line-height:1.55;min-height:120px}
+.ho-preview{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.ho-preview img,.ho-preview video{max-width:100%;max-height:320px;border-radius:var(--r-sm);background:#000}
+.ho-preview audio{width:100%}
+.ho-err{color:var(--bad);font-size:14px;margin:0}
+.ho-err:empty{display:none}
+@media (max-width:560px){.ho-steps>li{grid-template-columns:24px minmax(0,1fr);gap:12px}.ho-n{width:24px;height:24px;font-size:13px}}

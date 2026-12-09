@@ -1,8 +1,9 @@
 // Step 5 · Commercial / DVC: the script, a storyboard and an animatic spot with voice-over, plus social cutdowns.
-// Filmed or AI-filmed shots replace the animatic frames later (Wan 3.0, MiniMax H3 and others plug in under Tools & keys).
+// Any shot can be filmed in the team's video subscription (Kling, Flow/Veo, Runway, Sora, Higgsfield, Hailuo) and
+// dropped back in: the clip replaces that frame's picture; the words, logo and end card stay ours.
 import { $, html, raw, esc, ICON, toast, download, textBlob, slug, uid } from './util.js';
 import { brandContext, text } from './kit.js';
-import { aiText, usingAI, toolName, TOOLS, noteFallback } from './providers.js';
+import { aiText, usingAI, toolName, isHandoff, noteFallback } from './providers.js';
 import { pagesPDF, zipBlob, pngOf } from './exporter.js';
 import { LAYOUTS } from './posts.js';
 import { pieceCard } from './video.js';
@@ -43,7 +44,9 @@ export async function render(view, ctx) {
         <div class="grid" style="--min:220px" id="board">${sc.scenes.map((s, i) => html`<figure style="margin:0"><div class="thumb plain" data-fr="${i}" style="min-height:120px;padding:0;overflow:hidden"></div><figcaption class="small" style="margin-top:6px"><b>${i + 1}.</b> ${s.visual || ''}</figcaption></figure>`)}</div>
       </section>
       <div id="anim"></div>
-      <div class="notice"><span>${raw(ICON.spark)}</span><span><b>Filmed shots plug in later.</b> The animatic uses the brand's photos and motion graphics. When a video model is added under Tools & keys (${TOOLS.video.planned.join(', ')}), each shot's "What we see" line becomes its prompt; the logo, words and end card stay ours.</span></div>
+      <div class="notice"><span>${raw(ICON.play)}</span><span>${isHandoff('video')
+        ? html`<b>Film any shot with your video subscription.</b> Press "Film with AI" on a scene in the animatic above: the studio writes the shot prompt from "What we see" and gives you the start frame. Drop the clip back in and record again. The logo, words and end card stay ours.`
+        : html`<b>Filmed shots:</b> choose "Filmed shots from your video subscription" under <a href="#/settings">Tools &amp; keys</a> to film any scene in Kling, Flow (Veo), Runway, Sora, Higgsfield or Hailuo.`}</span></div>
     </div>`);
   const total = () => sc.scenes.reduce((a, s) => a + (+s.dur || 0), 0);
   const showTotal = () => { const t = total(); $('#tot').textContent = `Total ${t.toFixed(1)} s (aim for ${S.length} s)${Math.abs(t - S.length) > 1.5 ? ': adjust the seconds' : ''}`; };
@@ -94,12 +97,14 @@ function buildPieces(sc, old) {
   const toScene = (s, i, keep) => {
     if (i === last) return { kind: 'end', dur: s.dur, vo: s.vo, spec: { line: s.super || '' } };
     const k = keep && keep.scenes[i] && keep.scenes[i].kind === 'post' ? keep.scenes[i].spec : {};
-    return { kind: 'post', dur: s.dur, vo: s.vo, spec: { layout: k.layout || ['photo', 'split', 'photo', 'product', 'frame'][i % 5], theme: k.theme || 'brand', headline: s.super || '', sub: '', cta: '', photo: k.photo || null, bg: k.bg || null, noPhoto: k.noPhoto } };
+    return { kind: 'post', dur: s.dur, vo: s.vo, visual: s.visual || '', spec: { layout: k.layout || ['photo', 'split', 'photo', 'product', 'frame'][i % 5], theme: k.theme || 'brand', headline: s.super || '', sub: '', cta: '', photo: k.photo || null, bg: k.bg || null, noPhoto: k.noPhoto, clip: k.clip || null } };
   };
   const m = prev('master');
   const master = { id: m ? m.id : uid('s_'), role: 'master', title: 'Animatic spot (16:9)', format: '16:9', kind: 'spot', captions: m ? m.captions : false, voice: true, music: m ? m.music : 'pad', vname: m && m.vname, out: m && m.out, scenes: sc.scenes.map((s, i) => toScene(s, i, m)) };
   const v = prev('vertical');
-  const vertical = { id: v ? v.id : uid('s_'), role: 'vertical', title: 'Vertical cutdown (9:16)', format: '9:16', kind: 'spot', captions: v ? v.captions : true, voice: true, music: v ? v.music : 'pad', vname: v && v.vname, out: v && v.out, scenes: master.scenes.map((s) => ({ ...s, spec: { ...s.spec } })) };
+  // the cutdown follows the master's frames; a shot filmed for 9:16 on the cutdown itself stays
+  const ownClip = (i) => { const vs = v && v.scenes[i] && v.scenes[i].spec; return vs && vs.clipOwn && vs.clip ? { clip: vs.clip, clipOwn: true } : {}; };
+  const vertical = { id: v ? v.id : uid('s_'), role: 'vertical', title: 'Vertical cutdown (9:16)', format: '9:16', kind: 'spot', captions: v ? v.captions : true, voice: true, music: v ? v.music : 'pad', vname: v && v.vname, out: v && v.out, scenes: master.scenes.map((s, i) => ({ ...s, spec: { ...s.spec, ...ownClip(i) } })) };
   const bu = prev('bumper');
   const first = master.scenes[0];
   const bumper = { id: bu ? bu.id : uid('s_'), role: 'bumper', title: '6-second bumper (16:9)', format: bu ? bu.format : '16:9', kind: 'spot', captions: false, voice: false, music: bu ? bu.music : 'pad', out: bu && bu.out, scenes: [{ ...first, dur: 3.4, vo: '', spec: { ...first.spec } }, { kind: 'end', dur: 3, vo: '', spec: { ...master.scenes[last].spec } }] };
@@ -111,7 +116,7 @@ async function writeScript(B, seconds, previous) {
   const b = B.brief;
   try {
     const j = await aiText({
-      json: true, purpose: 'main',
+      json: true, purpose: 'main', task: `${seconds}-second spot script`,
       system: 'You are an award-winning commercial director and copywriter. You write TV and digital spots that are simple, visual and true. Never invent prices, offers, statistics, awards, testimonials or product claims that are not in the brief.',
       prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location })}\n${previous ? `Write a DIFFERENT idea from this one: ${previous.idea}\n` : ''}Write a ${seconds}-second spot. Return JSON {"title": short working title, "idea": one sentence, "scenes": [${seconds <= 15 ? '4 or 5' : '6 to 8'} shots, each {"dur": seconds, "visual": what we see in one sentence (real places, people and products), "vo": the spoken line (natural, about 2.3 words per second of the shot), "super": on-screen words, max 5, or ""}]}. The last shot is the end card: logo, the tagline as "super", and a closing voice line with the brand name. Durations add up to ${seconds}.`,
     });

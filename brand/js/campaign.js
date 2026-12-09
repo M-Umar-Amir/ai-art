@@ -96,7 +96,7 @@ async function writePlan(B, p) {
   const have = { posts: p.images.posts.map((x) => x.headline).slice(0, 9), banner: p.images.banner && p.images.banner.headline, videos: (p.video.items || []).map((x) => x.title), spot: p.spot.script && p.spot.script.title };
   try {
     const j = await aiText({
-      json: true, purpose: 'main',
+      json: true, purpose: 'main', task: 'Campaign plan',
       system: 'You are a strategy director at a creative agency. You plan practical, focused campaigns for small and mid-size brands. Never invent budgets, statistics, results, prices or targets: leave numbers for the client.',
       prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location, socials: Object.keys(b.socials || {}).filter((k) => b.socials[k]) })}\nASSETS ALREADY MADE: ${JSON.stringify(have)}\nReturn JSON {"idea": {"name": campaign name max 5 words, "line": campaign line max 9 words, "why": two sentences}, "audiences": [2 or 3 {"who", "need", "message"}], "channels": [4 to 6 {"channel", "role", "formats", "cadence"}], "weeks": [4 {"theme": max 5 words, "actions": [3 to 5 short actions that use the assets already made]}], "measures": [3 or 4 {"goal", "measure"}], "checks": [3 to 5 things to check before launch, such as claims, licences and approvals]}`,
     });
