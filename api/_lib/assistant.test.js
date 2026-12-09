@@ -89,6 +89,37 @@ test('it alerts when the count is invalidated, and on the confirmation; nothing 
   assert.deepEqual(await asst.eaAlerts(U(10, 52)), []);
 });
 
+test('a red flag when an hourly candle closes back through the confirmation; a closed trade\'s setup is not watched again', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly: hourly.slice(), five: [], price: last };
+  const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'limit', entry: last - 10, sl: last - 30, invalidation: last - 26, confirmation: last + 15 },
+    { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  feed.five = [[U(10, 25), last, last + 16, last - 1, last + 14]];
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 35) });
+  assert.match((await asst.state()).alerts[0].text, /^Confirmation/);
+  feed.hourly.push([U(10), last, last + 16, last - 2, last + 10]);           // the 10:00 candle closes back below
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 5) });
+  let st = await asst.state();
+  assert.match(st.alerts[0].text, /^Red flag: Gold closed back below/);
+  assert.ok(st.setups.find((x) => x.id === s.id).red_flag);
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 20) });
+  assert.equal((await asst.state()).alerts.filter((a) => a.kind === 'redflag').length, 1, 'once');
+
+  // a trade stopped out past the invalidation stays "closed" (the waiting-setups pass does not re-mark it)
+  mem.clear();
+  feed.five = []; feed.price = last;
+  const { setup: s2 } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'market', sl: last - 20, invalidation: last - 18 }, { fetchChart: yahoo(feed), nowMs: U(11, 30) });
+  feed.five = [[U(11, 25), last, last + 1, last - 1, last]];
+  assert.ok(!(await asst.act({ id: s2.id, act: 'trade' }, { fetchChart: yahoo(feed), nowMs: U(11, 31) })).error);
+  feed.five.push([U(11, 35), last, last, last - 22, last - 21]);
+  await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 45) });
+  st = await asst.state();
+  assert.equal(st.setups[0].status, 'closed');
+  assert.equal(st.setups[0].result.reason, 'stop-loss');
+  assert.equal(st.alerts.filter((a) => a.kind === 'invalidated').length, 0);
+});
+
 test('entry reached: it asks first; "Trade it" opens a 1% paper trade; break-even at +1R; the take profit closes it and the record learns', async () => {
   mem.clear();
   const hourly = goldHours(), last = hourly[hourly.length - 1][4];

@@ -328,6 +328,32 @@ async function act({ id, act: what }, { fetchChart, nowMs = Date.now() } = {}) {
   return { error: 'Unknown action.' };
 }
 
+// KG's confirmation and red flag, for a setup still waiting or with its trade open: the confirmation level taken (any
+// five-minute bar since the last check), then an hourly candle closing back through it = a red flag ("we don't want to
+// see the 44.9 taken again ... this might turn into a red flag": it can still be an expanding flat). Alerts once each.
+async function countWatch(s, P, say, nowMs) {
+  if (s.confirmation == null) return false;
+  const side = s.direction === 'BUY' ? 1 : -1, from = Date.parse(s.checked_at || s.created_at);
+  let changed = false;
+  if (!s.confirmed) {
+    const b = P.five.find((x) => x[0] + 300000 > from && side * ((side > 0 ? x[2] : x[3]) - s.confirmation) >= 0);
+    if (b) {
+      s.confirmed = iso(nowMs); s.confirmed_bar = b[0]; changed = true;
+      event(s, nowMs, `Confirmation: the price took ${s.confirmation}.`);
+      await say({ kind: 'confirmed', setup: s.id, text: `Confirmation: ${s.market} took ${s.confirmation}, your ${side > 0 ? 'buy' : 'sell'} count is confirmed` });
+    }
+  }
+  if (s.confirmed_bar && !s.red_flag) {
+    const hit = P.hourly.find((x) => x[0] + HOUR > s.confirmed_bar + 300000 && x[0] + HOUR <= nowMs && side * (x[4] - s.confirmation) < 0);
+    if (hit) {
+      s.red_flag = iso(hit[0] + HOUR); changed = true;
+      event(s, nowMs, `Red flag: an hourly candle closed back ${side > 0 ? 'below' : 'above'} the confirmation (${s.confirmation}).`);
+      await say({ kind: 'redflag', setup: s.id, text: `Red flag: ${s.market} closed back ${side > 0 ? 'below' : 'above'} ${s.confirmation} after confirming your ${side > 0 ? 'buy' : 'sell'} count. It can still be an expanding flat: be careful.` });
+    }
+  }
+  return changed;
+}
+
 // ---- every 15 minutes: watch the setups, run the trades, and pass on the chart readers' setups ----
 async function check({ fetchChart, nowMs = Date.now() } = {}) {
   if (!(await db().set(A.lock, 1, { nx: true, ex: 120 }))) return { skipped: true };
@@ -370,9 +396,10 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
         s.inv_alerted = true; event(s, nowMs, `The price crossed the invalidation (${s.invalidation}) while the trade is open.`); await saveSetup(s);
         await say({ kind: 'invalidated', setup: s.id, text: `EWP invalidated: ${s.market} crossed ${s.invalidation} while your ${s.direction === 'BUY' ? 'buy' : 'sell'} is open (stop ${p.sl})` });
       }
+      if (!w.exit && s) { await countWatch(s, P, say, nowMs); s.checked_at = iso(nowMs); await saveSetup(s); }
     }
     // 2. setups waiting for their entry or their OK
-    for (const s of live.filter((x) => x.status !== 'open')) {
+    for (const s of live.filter((x) => ['watching', 'ready'].includes(x.status))) {
       const P = px[s.mk]; if (!P) continue;
       const side = s.direction === 'BUY' ? 1 : -1, from = Date.parse(s.checked_at || s.created_at);
       const bars = P.five.filter((b) => b[0] + 300000 > from);
@@ -384,15 +411,12 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
           await say({ kind: 'invalidated', setup: s.id, text: `EWP invalidated: ${s.market} reached ${s.invalidation}, your ${s.wave ? `wave ${s.wave} ` : ''}${side > 0 ? 'buy' : 'sell'} count is wrong. Nothing was traded.` });
           done = true; break;
         }
-        if (s.confirmation != null && !s.confirmed && side * (bestX - s.confirmation) >= 0) {
-          s.confirmed = iso(nowMs); event(s, nowMs, `Confirmation: the price took ${s.confirmation}.`);
-          await say({ kind: 'confirmed', setup: s.id, text: `Confirmation: ${s.market} took ${s.confirmation}, your ${side > 0 ? 'buy' : 'sell'} count is confirmed` });
-        }
         if (s.status === 'watching' && s.entry_type !== 'market' && s.entry != null) {
           const hit = s.entry_type === 'limit' ? side * (worst - s.entry) <= 0 : side * (bestX - s.entry) >= 0;
           if (hit) { s.status = 'ready'; s.ready_at = iso(nowMs); event(s, nowMs, `The entry (${s.entry}) was reached.`); }
         }
       }
+      if (!done) await countWatch(s, P, say, nowMs);
       if (!done && s.status === 'watching' && s.entry_type === 'market' && s.auto) s.status = 'ready';
       if (!done && s.status === 'ready') {
         if (s.auto) {
@@ -454,7 +478,7 @@ async function setRules({ add, remove }) {
 // ---- chat: the free AI writer with the client's context ----
 const METHOD = `How the experiment trades (tested, per $10 at risk after XM's spread):
 - Elliott (Frost & Prechter): wave 2 never goes past the start of wave 1; wave 3 is never the shortest; wave 4 never enters wave 1's range. Wave 2 usually retraces 50-61.8% (sharp), wave 4 about 38.2% (sideways): alternation. Corrections are never fives. Keep a preferred and an alternate count; the pattern gives the stop.
-- KG Trading: every count has an invalidation level (the stop goes just beyond it) and a confirmation level (the high/low of the last move taken again, or the 1:1). Five waves up, three down, then the high taken = signal of strength. Probabilities in 5% steps; 50/50 once an invalidation is taken. Wave-2 boxes 0.5-0.618 (0.786 limit), wave 4 0.382 and the previous fourth, wave 5 = wave 1, zigzag C = A then 1.236/1.382. Stay aside around rate decisions and jobs reports. Lock profits.
+- KG Trading: every count has an invalidation level (the stop goes just beyond it) and a confirmation level (the high/low of the last move taken again, or the 1:1). Five waves up, three down, then the high taken = signal of strength. Probabilities in 5% steps: +10% when the confirmation is taken, +5% when the 1:1 is reached, 70% once it breaks decisively; 50/50 once an invalidation is taken, and back to 50/50 (wait, take neither side) when a new low comes right after nearly confirming. After a confirmation, the price taking the confirmation level back is a red flag (it can be an expanding flat). A wave 2 that lasts much longer than a fast wave 1 lowers the odds; a double 4-5 after a double 1-2 is what separates an impulse from a zigzag. Wave-2 boxes 0.5-0.618 (0.786 limit), wave 4 0.382 and the previous fourth, wave 5 = wave 1, zigzag C = A then 1.236/1.382. Stay aside around rate decisions and jobs reports. Lock profits.
 - Wilder: ADX/ADXR, DMI, Parabolic SAR, the Volatility System (best close -/+ 3 x ATR(7), on closes), RSI 70/30 and divergence.
 - What the chart readers' tests kept: daily and 4-hour trends agreeing, a wave 2/4 pullback, RSI divergence or the golden zone, XM's spread under 10% of the stop; version 1 exits on Wilder's volatility stop, version 2 trails 1.5 average candles with a break-even lock at +1R. Dropped (did worse): ADX/ADXR and DMI filters, Parabolic SAR, taking profit at the Elliott target or the 1:1, entering only on the confirmation break, the news-day rule.
 - The rulebook: 1% risk per trade, target 1 at least 1:2 against the stop.`;

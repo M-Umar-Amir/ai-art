@@ -403,7 +403,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="asst-head">
         <div>
           <div class="bot-name"><span class="swatch" style="--c:var(--blue)" aria-hidden="true"></span><h2 id="asstTitle">Trading assistant</h2></div>
-          <p class="sub">Share your setups: entry, stop, take profit, trailing stop, your wave count and Fibonacci levels, plus links to your snapshots or videos. The chart reader gives a second opinion. Every 15 minutes it checks Yahoo prices and alerts you here and on the MT5 phone app: when a count is invalidated or confirmed, when an entry is reached, and when a chart reader finds a setup. It trades only when you agree, on its own $5,000 paper account at 1% risk. It never uses Tradepedia signals.</p>
+          <p class="sub">Share your setups: entry, stop, take profit, trailing stop, your wave count and Fibonacci levels, plus links to your snapshots or videos. The chart reader gives a second opinion. Every 15 minutes it checks Yahoo prices and alerts you here and on the MT5 phone app: when a count is invalidated or confirmed (or the confirmation is taken back), when an entry is reached, and when a chart reader finds a setup. It trades only when you agree, on its own $5,000 paper account at 1% risk. It never uses Tradepedia signals.</p>
         </div>
         <dl class="stats" id="asstStats"></dl>
       </div>
@@ -1378,7 +1378,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const apx = (v) => (v == null || v === '' ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 6 }));
   const TFW = { M15: '15-minute', H1: '1-hour', H4: '4-hour', D1: 'daily' };
   const STATUS = { watching: ['Watching', ''], ready: ['Entry reached', 'no'], open: ['Trade open', 'ok'], closed: ['Closed', ''], invalidated: ['Invalidated', 'no'], expired: ['Expired', ''], cancelled: ['Cancelled', ''] };
-  const KIND = { invalidated: ['Invalidated', 'bad'], confirmed: ['Confirmed', 'good'], entry: ['Entry reached', 'warn'], opened: ['Traded', 'good'], closed: ['Closed', ''], trail: ['Stop moved', ''], reader: ['Chart reader setup', ''], expired: ['Expired', ''], info: ['Note', 'warn'] };
+  const KIND = { invalidated: ['Invalidated', 'bad'], confirmed: ['Confirmed', 'good'], redflag: ['Red flag', 'bad'], entry: ['Entry reached', 'warn'], opened: ['Traded', 'good'], closed: ['Closed', ''], trail: ['Stop moved', ''], reader: ['Chart reader setup', ''], expired: ['Expired', ''], info: ['Note', 'warn'] };
   const TRAILW = (t) => (!t || t.kind === 'none' ? 'none' : t.kind === 'breakeven' ? 'to break-even at 1:1' : t.kind === 'atr' ? `${apx(t.value)} average candles behind, from 1:1` : `${apx(t.value)} behind the best price, from 1:1`);
   function alertRow(a) {
     const [w, c] = KIND[a.kind] || ['Alert', ''];
@@ -1392,7 +1392,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const checks = (O.checks || []).map((c) => `<li class="${c.ok === true ? 'yes' : c.ok === false ? 'no' : 'na'}"><span class="i" aria-hidden="true">${c.ok === true ? '✓' : c.ok === false ? '✕' : '•'}</span><span><span class="sr">${c.ok === true ? 'Good: ' : c.ok === false ? 'Problem: ' : ''}</span>${esc(c.text)}</span></li>`).join('');
     const pos = AS.account.open.find((p) => p.setup === s.id);
     const lv = [['Entry', s.entry_type === 'market' ? 'now' : `${apx(s.entry)} (${s.entry_type === 'limit' ? 'at a price' : 'on a break'})`], ['Stop-loss', apx(s.sl)], ['Take profit', s.tp1 != null ? apx(s.tp1) + (s.tp2 != null ? ` · ${apx(s.tp2)}` : '') : '–'],
-      ['Invalidation', apx(s.invalidation)], ['Confirmation', apx(s.confirmation) + (s.confirmed ? ' ✓ taken' : '')], ['Trailing stop', TRAILW(s.trail)]];
+      ['Invalidation', apx(s.invalidation)], ['Confirmation', apx(s.confirmation) + (s.red_flag ? ' (taken back: red flag)' : s.confirmed ? ' ✓ taken' : '')], ['Trailing stop', TRAILW(s.trail)]];
     if (pos) lv.unshift(['Traded at', apx(pos.entry)], ['Stop now', apx(pos.sl)], ['Price', apx(pos.mark)]);
     const live = ['watching', 'ready'].includes(s.status);
     const acts = [
