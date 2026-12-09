@@ -181,21 +181,30 @@ namespace DallasDash.EditorTools
                     if (!m) { m = new Material(toon); AssetDatabase.CreateAsset(m, path); }
                     m.shader = toon;
                     // A compressed copy of the embedded image (TextureBake), not glTFast's raw RGBA32 one.
-                    Texture tex = TextureBake.FromGlb(SourcePath(id), mats[i] ? mats[i].name : null, $"{id}-{mi - 1}", id is "ace" or "nova" or "ace-ride" or "nova-ride" or "ace-run" or "nova-run" or "police-ride" ? 2048 : spec.size > 20f || spec.fit == Fit.Keep || spec.size >= 1.5f ? 1024 : 512);
+                    // Crew (Meshy, 9 Dec 2026): the ride/run variants are the standing mesh re-posed by pose_cyclist.py
+                    // (same vertices and UVs), so they share the standing model's maps instead of baking three copies.
+                    string crew = CrewBase(id);
+                    string texGlb = crew != null ? SourcePath(crew) : SourcePath(id);
+                    string texName = crew != null ? $"{crew}-{i}" : $"{id}-{mi - 1}";
+                    Texture tex = TextureBake.FromGlb(texGlb, crew != null ? null : mats[i] ? mats[i].name : null, texName, crew != null || id == "police-ride" ? 2048 : spec.size > 20f || spec.fit == Fit.Keep || spec.size >= 1.5f ? 1024 : 512);
                     if (!tex) tex = BaseTexture(mats[i]);
                     // A texture baked in this same batch may still be importing: load it again by path.
                     if (tex && !AssetDatabase.Contains(tex)) tex = null;
-                    if (!tex && glbImages) tex = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/_Project/Art/Textures/Baked/{id}-{mi - 1}.png");
+                    if (!tex && glbImages) tex = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/_Project/Art/Textures/Baked/{texName}.png");
+                    // Baked high-to-low normal map (meshy_cleanup.py): folds and seams the 23k-triangle mesh no longer models.
+                    var bump = crew != null ? TextureBake.NormalFromGlb(texGlb, texName + "-normal", 1024) : null;
+                    if (m.HasProperty("_BumpMap")) { m.SetTexture("_BumpMap", bump); m.SetFloat("_BumpScale", bump ? 0.8f : 0f); }
                     m.SetTexture("_BaseMap", tex);
                     if (tex) { m.SetTextureScale("_BaseMap", Vector2.one); m.SetTextureOffset("_BaseMap", Vector2.zero); }
                     bool authored = TextureBake.Colors(SourcePath(id), mats[i] ? mats[i].name : null, out var glbColor, out var glbGlow);
                     m.SetColor("_BaseColor", authored ? glbColor : BaseColor(mats[i]));
                     m.SetOverrideTag("DashAuthoredColour", !tex && authored && !glbImages ? "1" : "");
                     m.SetFloat("_OutlineWidth", spec.outline);
-                    bool architecture = id.StartsWith("neon-block") || id == "skybridge" || id.EndsWith("-board") || id == "electric-pod" || id == "bolt" || id.StartsWith("ebike") || id.Contains("-gear-");
+                    bool architecture = id.StartsWith("neon-block") || id == "skybridge" || id.EndsWith("-board") || id == "electric-pod" || id.StartsWith("ebike") || id.Contains("-gear-");
                     m.SetFloat("_SurfaceStyle", 1f);
                     // Rider bodies are matte (hair, skin): at 0.3 the sky reflection turned Ace's hair silver on the title (11 Nov 2026).
-                    bool riderBody = id is "ace" or "nova" or "ace-ride" or "nova-ride" or "ace-run" or "nova-run" or "police-ride";
+                    // Bolt too (9 Dec 2026): as "architecture" (metallic 0.22, smoothness 0.6) his painted shell read as chrome.
+                    bool riderBody = id is "ace" or "nova" or "bolt" or "ace-ride" or "nova-ride" or "ace-run" or "nova-run" or "police-ride";
                     m.SetFloat("_Smoothness", architecture ? 0.6f : riderBody ? 0.08f : 0.3f);
                     m.SetFloat("_Metallic", architecture ? 0.22f : 0f);
                     m.SetShaderPassEnabled("Outline", false);
@@ -221,6 +230,16 @@ namespace DallasDash.EditorTools
             Debug.Log($"[DallasDash] Model prefab {id}: scale {k:F3}, size {b.size}");
             return prefab;
         }
+
+        /// The standing crew model whose maps a crew GLB uses (Ace, Nova, Bolt and the re-posed ride/run variants);
+        /// null for everything else, including the police officer (his own Kaggle model, unchanged).
+        static string CrewBase(string id) => id switch
+        {
+            "ace" or "ace-ride" or "ace-run" => "ace",
+            "nova" or "nova-ride" or "nova-run" => "nova",
+            "bolt" => "bolt",
+            _ => null,
+        };
 
         static Texture BaseTexture(Material m)
         {

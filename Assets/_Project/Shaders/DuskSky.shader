@@ -5,13 +5,13 @@ Shader "DashRiders/DuskSky"
 {
     Properties
     {
-        _Zenith("Zenith", Color) = (0.07, 0.06, 0.24, 1)
-        _Band("Upper band", Color) = (0.33, 0.14, 0.52, 1)
-        _Horizon("Horizon glow", Color) = (1.0, 0.36, 0.55, 1)
-        _Sunset("Sunset core", Color) = (1.0, 0.62, 0.32, 1)
-        _Ground("Below horizon", Color) = (0.12, 0.06, 0.16, 1)
-        _SunDir("Sunset direction", Vector) = (0, 0.06, 1, 0)
-        _Exposure("Exposure", Float) = 1
+        _Zenith("Zenith", Color) = (0.03, 0.05, 0.16, 1)
+        _Band("Upper band", Color) = (0.28, 0.18, 0.42, 1)
+        _Horizon("Horizon glow", Color) = (0.98, 0.52, 0.34, 1)
+        _Sunset("Sunset core", Color) = (1.0, 0.72, 0.42, 1)
+        _Ground("Below horizon", Color) = (0.10, 0.07, 0.14, 1)
+        _SunDir("Sunset direction", Vector) = (0.15, 0.08, 1, 0)
+        _Exposure("Exposure", Float) = 1.05
     }
     SubShader
     {

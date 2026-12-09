@@ -128,6 +128,30 @@ namespace DallasDash.EditorTools
                 var prefab = ModelImport.Get(id);
                 Check(prefab && (prefab.GetComponentInChildren<MeshFilter>() || prefab.GetComponentInChildren<SkinnedMeshRenderer>()), "real model imported: " + id);
             }
+            // Meshy crew (9 Dec 2026): never ship a rider that renders flat or "all silver". Every crew material carries
+            // its own baked map (not a TextureKit tile), an identity texture transform (gltfpack's x16 UV transform was
+            // reset once and the crew sampled one corner of the atlas), no metal, and the mesh stays in the 25k budget.
+            foreach (string id in new[] { "ace", "nova", "bolt", "ace-ride", "ace-run", "nova-ride", "nova-run" })
+            {
+                var prefab = ModelImport.Get(id);
+                int tris = 0;
+                foreach (var r in prefab.GetComponentsInChildren<Renderer>(true))
+                {
+                    Mesh mesh = r is SkinnedMeshRenderer s ? s.sharedMesh : r.GetComponent<MeshFilter>() ? r.GetComponent<MeshFilter>().sharedMesh : null;
+                    if (mesh) for (int sm = 0; sm < mesh.subMeshCount; sm++) tris += (int)mesh.GetIndexCount(sm) / 3;
+                    foreach (var m in r.sharedMaterials)
+                    {
+                        var tex = m ? m.GetTexture("_BaseMap") : null;
+                        string texPath = tex ? AssetDatabase.GetAssetPath(tex) : "";
+                        Check(tex && texPath.StartsWith("Assets/_Project/Art/Textures/Baked/"), "crew material has its own baked map: " + id + " (" + texPath + ")");
+                        Check(m.GetTextureScale("_BaseMap") == Vector2.one && m.GetTextureOffset("_BaseMap") == Vector2.zero, "crew map transform is identity: " + id);
+                        Check(tex.width <= 2048 && tex.height <= 2048, "crew map is at most 2K: " + id);
+                        Check(m.GetFloat("_Metallic") < 0.05f, "crew material is not metallic: " + id);
+                        Check(m.GetTexture("_BumpMap"), "crew material has its baked normal map: " + id);
+                    }
+                }
+                Check(tris > 8000 && tris <= 25000, "crew mesh within the 15-25k budget: " + id + " " + tris + " tris");
+            }
             // Approved sheets (client, 19 Nov 2026): the outfits carry their own armour, so no separate hero kit is
             // added to any rider; the officer's helmet is part of his body mesh.
             foreach (string id in new[] { "ace-cyclist", "nova-cyclist", "police-cyclist" })

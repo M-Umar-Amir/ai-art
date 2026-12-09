@@ -58,7 +58,15 @@ namespace DallasDash.Core
         /// Ran into something head on: the rider loses most of their speed and builds it back up.
         public void Bonk() => bonk = 1f;
 
-        void Awake() { Instance = this; BurgerPrices.MigrateOnce(); }
+        void Awake()
+        {
+            Instance = this;
+            BurgerPrices.MigrateOnce();
+            // Production defaults: stable frame pacing, no device sleep mid-run.
+            Application.targetFrameRate = 60;
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            QualitySettings.vSyncCount = 0;
+        }
 
         public void StartRun()
         {

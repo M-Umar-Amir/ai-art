@@ -193,12 +193,31 @@ namespace DallasDash.EditorTools
             result["Particle"] = particles;
 
             var sky = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Sky.mat");
+            var duskShader = Shader.Find("DashRiders/DuskSky");
             if (!sky)
             {
-                sky = new Material(Shader.Find("FoodInc/SkyGradient"));
+                sky = new Material(duskShader != null ? duskShader : Shader.Find("FoodInc/SkyGradient"));
                 AssetDatabase.CreateAsset(sky, $"{MatDir}/Sky.mat");
             }
+            if (duskShader != null) sky.shader = duskShader;
+            // Photographic dusk defaults (Toronto downtown run). DashCity.ApplyLook refines these at runtime.
+            sky.SetColor("_Zenith", new Color(0.03f, 0.05f, 0.16f, 1f));
+            sky.SetColor("_Band", new Color(0.28f, 0.18f, 0.42f, 1f));
+            sky.SetColor("_Horizon", new Color(0.98f, 0.52f, 0.34f, 1f));
+            sky.SetColor("_Sunset", new Color(1f, 0.72f, 0.42f, 1f));
+            sky.SetColor("_Ground", new Color(0.10f, 0.07f, 0.14f, 1f));
+            sky.SetVector("_SunDir", new Vector4(0.15f, 0.08f, 1f, 0f));
+            sky.SetFloat("_Exposure", 1.05f);
+            EditorUtility.SetDirty(sky);
             result["Sky"] = sky;
+            // Also publish as Resources/DuskSky.mat so DashCity.ApplyLook can load it at runtime.
+            var resDir = "Assets/_Project/Resources";
+            System.IO.Directory.CreateDirectory(resDir);
+            var duskRes = AssetDatabase.LoadAssetAtPath<Material>($"{resDir}/DuskSky.mat");
+            if (!duskRes) { duskRes = new Material(duskShader != null ? duskShader : sky.shader); AssetDatabase.CreateAsset(duskRes, $"{resDir}/DuskSky.mat"); }
+            if (duskShader != null) duskRes.shader = duskShader;
+            duskRes.CopyPropertiesFromMaterial(sky);
+            EditorUtility.SetDirty(duskRes);
 
             // Additive gold glow for the halo under each burger (as in the pack scenes).
             var halo = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Halo.mat");
@@ -377,33 +396,30 @@ namespace DallasDash.EditorTools
             RenderSettings.ambientEquatorColor = new Color(0.85f, 0.85f, 0.85f);
             RenderSettings.ambientGroundColor = new Color(0.5f, 0.5f, 0.5f);
 
-            // Bright winter day (user, 2026-10-28: the pale golden-hour sky looked unfinished): deep blue sky with
-            // toon clouds, a high warm sun, cool blue-tinted shade, fog that melts into the horizon colour.
-            RenderSettings.ambientSkyColor = new Color(0.58f, 0.72f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.8f, 0.86f, 0.96f);
-            RenderSettings.ambientGroundColor = new Color(0.5f, 0.5f, 0.55f);
+            // Downtown Toronto dusk (client direction): photographic sky with warm sunset horizon, real cloud texture.
+            // DashCity.ApplyLook applies the final runtime tuning; these are the scene defaults so the editor isn't "gradient mess".
+            RenderSettings.ambientSkyColor = new Color(0.30f, 0.28f, 0.50f);
+            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.30f, 0.38f);
+            RenderSettings.ambientGroundColor = new Color(0.08f, 0.06f, 0.10f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.52f, 0.34f, 0.38f);
+            RenderSettings.fogStartDistance = 80f;
+            RenderSettings.fogEndDistance = 320f;
             var sky = mats["Sky"];
-            sky.SetColor("_Top", new Color(0.025f, 0.035f, 0.13f));
-            sky.SetColor("_Horizon", new Color(0.17f, 0.21f, 0.4f));
-            sky.SetColor("_Bottom", new Color(0.24f, 0.3f, 0.45f));
-            sky.SetColor("_SunColor", new Color(1f, 0.95f, 0.78f));
-            sky.SetVector("_SunDir", new Vector4(0.45f, 0.55f, 1f, 0f));
-            sky.SetColor("_CloudColor", Color.white);
-            sky.SetColor("_CloudShade", new Color(0.64f, 0.74f, 0.92f));
-            sky.SetFloat("_CloudCover", 0.2f);
-            sky.SetFloat("_CloudSpeed", 0.006f);
-            EditorUtility.SetDirty(sky);
-            RenderSettings.skybox = mats["Sky"];
+            RenderSettings.skybox = sky;
             var sun = Object.FindFirstObjectByType<Light>();
             if (sun)
             {
-                // High midday sun from behind-left: crisp, readable shadows without drowning the street in shade.
-                sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
-                sun.color = new Color(1f, 0.96f, 0.86f);
-                sun.intensity = 1.15f;
+                // Low warm key from behind-left: dusk rim light, readable street, long soft shadows.
+                sun.transform.rotation = Quaternion.Euler(18f, 205f, 0f);
+                sun.color = new Color(1f, 0.72f, 0.52f);
+                sun.intensity = 1.05f;
                 RenderSettings.sun = sun;
                 sun.shadows = LightShadows.Soft;
-                sun.shadowStrength = 0.7f;
+                sun.shadowStrength = 0.75f;
+                sun.shadowBias = 0.04f;
+                sun.shadowNormalBias = 0.2f;
             }
 
             var gm = new GameObject("GameManager").AddComponent<GameManager>();

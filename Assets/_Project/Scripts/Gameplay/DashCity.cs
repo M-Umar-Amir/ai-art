@@ -37,34 +37,45 @@ namespace DallasDash.Gameplay
                 }
             }
         }
-        /// The PDF cover's dusk: a violet sky with the sunset glowing on the horizon ahead, the city lit by
-        /// its own neon and windows. The low sun backlights the crew and throws long shadows toward camera.
+        /// Photographic downtown-Toronto dusk: deep blue zenith, warm peach/orange horizon, textured clouds.
+        /// Fog melts the street end into the same sky colour; low warm sun backlights the rider.
         public static void ApplyNaturalLight(int district)
         {
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            // Pink-violet haze (PDF cover): distant towers fade into it rather than into a dark murk.
-            RenderSettings.fogColor = new Color(.42f,.24f,.46f);
-            RenderSettings.fogStartDistance = 70f; RenderSettings.fogEndDistance = 250f;
-            RenderSettings.ambientSkyColor = new Color(.34f,.27f,.58f);
-            RenderSettings.ambientEquatorColor = new Color(.36f,.2f,.38f);
-            RenderSettings.ambientGroundColor = new Color(.07f,.05f,.1f);
+            RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.52f, 0.34f, 0.38f);
+            RenderSettings.fogStartDistance = 80f; RenderSettings.fogEndDistance = 320f;
+            RenderSettings.ambientSkyColor = new Color(0.30f, 0.28f, 0.50f);
+            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.30f, 0.38f);
+            RenderSettings.ambientGroundColor = new Color(0.08f, 0.06f, 0.10f);
             var dusk = Resources.Load<Material>("DuskSky");
             var night = Resources.Load<Material>("NightSky");
             if (dusk) RenderSettings.skybox = dusk;
             else if (night) RenderSettings.skybox = night;
-            if (night && night.GetTexture("_Tex") is Cubemap reflections) {
-                RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
-                RenderSettings.customReflection = reflections;
+            var sky = RenderSettings.skybox;
+            if (sky)
+            {
+                if (sky.HasProperty("_Zenith")) sky.SetColor("_Zenith", new Color(0.03f, 0.05f, 0.16f, 1f));
+                if (sky.HasProperty("_Band")) sky.SetColor("_Band", new Color(0.28f, 0.18f, 0.42f, 1f));
+                if (sky.HasProperty("_Horizon")) sky.SetColor("_Horizon", new Color(0.98f, 0.52f, 0.34f, 1f));
+                if (sky.HasProperty("_Sunset")) sky.SetColor("_Sunset", new Color(1f, 0.72f, 0.42f, 1f));
+                if (sky.HasProperty("_Ground")) sky.SetColor("_Ground", new Color(0.10f, 0.07f, 0.14f, 1f));
+                if (sky.HasProperty("_SunDir")) sky.SetVector("_SunDir", new Vector4(0.15f, 0.08f, 1f, 0f));
+                if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", 1.05f);
             }
-            RenderSettings.reflectionIntensity = .8f;
+            if (night && night.GetTexture("_Tex") is Cubemap refl) {
+                RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+                RenderSettings.customReflection = refl;
+            }
+            RenderSettings.reflectionIntensity = 0.75f;
             if (RenderSettings.sun)
             {
-                RenderSettings.sun.color = new Color(1f,.58f,.5f);
-                RenderSettings.sun.intensity = .85f;
-                RenderSettings.sun.transform.rotation = Quaternion.Euler(24f,195f,0);
-                RenderSettings.sun.shadowStrength = .8f;
-                RenderSettings.sun.shadowBias = .035f;
-                RenderSettings.sun.shadowNormalBias = .2f;
+                RenderSettings.sun.color = new Color(1f, 0.72f, 0.52f);
+                RenderSettings.sun.intensity = 1.05f;
+                RenderSettings.sun.transform.rotation = Quaternion.Euler(18f, 205f, 0f);
+                RenderSettings.sun.shadowStrength = 0.75f;
+                RenderSettings.sun.shadowBias = 0.04f;
+                RenderSettings.sun.shadowNormalBias = 0.2f;
             }
         }
         public static Material Mat(TrackSpawner track, string key, Color color, float glow = 0f)

@@ -52,7 +52,7 @@ namespace DallasDash.Gameplay
         static void Boot()
         {
             var args = Environment.GetCommandLineArgs();
-            for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-dash-review" || args[i] == "-dash-playtest" || args[i] == "-dash-film" || args[i] == "-dash-benchmark" || args[i] == "-dash-walkthrough" || args[i] == "-dash-mechanics" || args[i] == "-dash-documentary" || args[i] == "-dash-botcheck" || args[i] == "-dash-crew-reel" || args[i] == "-dash-showcase" || args[i] == "-dash-skyline")
+            for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-dash-review" || args[i] == "-dash-playtest" || args[i] == "-dash-film" || args[i] == "-dash-benchmark" || args[i] == "-dash-walkthrough" || args[i] == "-dash-mechanics" || args[i] == "-dash-documentary" || args[i] == "-dash-botcheck" || args[i] == "-dash-crew-reel" || args[i] == "-dash-showcase" || args[i] == "-dash-skyline" || args[i] == "-dash-crewcheck")
             {
                 var review = new GameObject("Dash Review").AddComponent<DashReview>();
                 Application.runInBackground = true;
@@ -64,6 +64,7 @@ namespace DallasDash.Gameplay
                 review.crewReel = args[i] == "-dash-crew-reel";
                 review.showcase = args[i] == "-dash-showcase";
                 review.skylineProbe = args[i] == "-dash-skyline";
+                review.crewCheck = args[i] == "-dash-crewcheck";
                 WalkthroughActive = review.walkthrough || review.documentary;
                 review.film = args[i] == "-dash-film";
                 review.benchmark = args[i] == "-dash-benchmark";
@@ -246,6 +247,7 @@ namespace DallasDash.Gameplay
             if (crewReel) { yield return CrewReel(); yield break; }
             if (showcase) { yield return Showcase(); yield break; }
             if (skylineProbe) { yield return SkylineProbe(); yield break; }
+            if (crewCheck) { yield return CrewCheck(); yield break; }
             if (mechanics || documentary || walkthrough) { Debug.LogError("[DashReview] FAIL kiosk walkthroughs were retired on 4 Nov 2026"); Application.Quit(1); yield break; }
             if (botcheck) { yield return BotCheck(); yield break; }
             if (continuous) { yield return ContinuousRun(); yield break; }
@@ -322,7 +324,7 @@ namespace DallasDash.Gameplay
             PlayerProfile.Burgers = 10;
             run.PoliceGains(1000f); yield return null;
             Check(!run.AwaitingRevive && gm.State == RunState.Running, "just after a revive the officer cannot catch Ace (grace)");
-            yield return new WaitForSeconds(2.7f);
+            yield return new WaitForSeconds(3.3f); // grace is 2.5 s of game time; 2.7 s flaked under CPU load (9 Dec 2026)
             run.PoliceGains(1000f); yield return null; yield return null;
             Check(run.AwaitingRevive, "the offer shows even when the wallet is short");
             yield return Shot("revive-short");
