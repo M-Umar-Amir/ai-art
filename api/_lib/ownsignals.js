@@ -43,6 +43,25 @@
 //     the unseen months (-$1.27), with or without the spread limit. It still reads them, so its log shows what it
 //     passed on. Version 2 with both: picked -$0.11 -> +$0.55, unseen +$0.47 -> +$1.68, and on the last 11 weeks
 //     replayed on 5-minute prices entering 25 minutes after the close, as live does: -$0.33 -> +$1.68.
+// THE BOOKS, 9 Dec 2026 (user: "read latest kg trading youtube videos, and update the chart reader both ones", with
+// J. Welles Wilder's New Concepts in Technical Trading Systems and Frost & Prechter's Elliott Wave Principle). Every tool
+// from the books and KG's videos was tested on top of the rule above (ml-lab/scripts/chartread_books.js, out/books.log),
+// picked on 17 Jul 2024 - 31 May 2026, checked on 3 Jun - 7 Dec 2026 and on the last 11 weeks replayed as live. Two held up:
+//   - version 1: Wilder's Volatility System as the exit (VOL). After each closed candle of its chart, the exit level is the
+//     best close since the entry minus 3 x the chart's 7-candle Wilder ATR (plus for a sell), only ever moved the trade's way;
+//     a candle that CLOSES beyond it closes the trade at that close. The wave-count stop stays where it is meanwhile; 48
+//     candles at most. Per $10 at risk: picked +$1.44 -> +$3.86 (358 trades), unseen +$3.79 -> +$4.21 (121), last 11 weeks
+//     as live +$2.84 -> +$6.97. Wilder's own range C = 2.5-3.5 all did better on the picked period (+$3.16 to +$3.86).
+//     On version 2's markets it did worse on the unseen months (+$2.08 -> +$1.14), so version 2 does not use it.
+//   - version 2: KG's "always lock your profit" (BE). Once the trade is one stop distance in profit, the stop goes to
+//     break-even after the spread (the trailing stop then takes over as before). Picked +$0.85 -> +$0.87, unseen +$2.08 ->
+//     +$2.10, last 11 weeks +$1.33 -> +$1.58: a small gain in every period, and fewer winners turning into losses. It
+//     made version 1's volatility exit worse, so version 1 does not use it.
+// Did not hold up (not used): Wilder's ADX / ADXR >= 20 or 25 and the DMI direction as filters, his Parabolic SAR and
+// Reaction Trend stops, ADX turning down as a take-profit, RSI failure swings (none happened inside a pullback);
+// Elliott's wave-2 time (>= 0.382 of wave 1), wave 3 with the most momentum, wave 4 at the previous fourth of lesser
+// degree; KG's take-profit at the 1:1 / Elliott target (+$0.60 vs +$1.44 picked), the confirmation entry above the high
+// (+$0.79), no trades in a contracting triangle, and staying out around FOMC and US jobs reports (no difference).
 // Prices are Yahoo's (futures for gold, silver, Nasdaq and oil; delayed about 10 minutes). Entry, stop,
 // target and exit all use that one price feed, so the account is consistent; XM's own prices differ by a
 // little basis.
@@ -67,6 +86,9 @@ const TFS = { H1: 60, H4: 240 };
 const WIN = 120, HOLD = 48, BUF = 0.1, HOUR = 3600000;
 // the upgrade (8 Dec): trailing stop and the big-picture charts
 const TRAIL = { mult: 1.5, act: 1 };            // follow 1.5 average candles behind the best price, from +1 x the stop
+// the books (9 Dec): version 1's exit and version 2's break-even
+const VOL = { C: 3, n: 7 };                     // Wilder's Volatility System: best close -/+ 3 x ATR(7) of the chart, on closes
+const BE = { act: 1 };                          // stop to break-even (after the spread) once +1 x the stop in profit
 const BIG_MIN = 60;                             // the daily / 4-hour reading needs 60 closed candles (up to 120)
 // the fix (8 Dec evening): XM's spread at most this share of the stop distance; groups version 2 does not trade
 const MAX_SPREAD_OF_STOP = 0.10;
@@ -93,6 +115,25 @@ const BACKTEST = {
     { key: 'NASDAQ', name: 'Nasdaq 100', per10: 0.83, trades: 28, train: 1.20, trainTrades: 73 },
     { key: 'OIL', name: 'Crude oil (WTI)', per10: 3.06, trades: 27, train: -1.25, trainTrades: 73 },
     { key: 'BTC', name: 'Bitcoin', per10: 3.09, trades: 40, train: 1.05, trainTrades: 122 },
+  ],
+};
+
+// What the page shows for the books test (9 Dec), per $10 at risk after XM's spread (chartread_books.js).
+const BOOKS = {
+  at: '2026-12-09', from: '2026-06-03', to: '2026-12-07', trainFrom: '2024-07-17', trainTo: '2026-05-31',
+  v1: { name: "Wilder's Volatility System exit", before: { train: 1.44, trainN: 423, test: 3.79, testN: 149, live: 2.84, liveN: 50 },
+    after: { train: 3.86, trainN: 358, test: 4.21, se: 1.98, testN: 121, live: 6.97, liveN: 42 } },
+  v2: { name: "KG's break-even lock", before: { train: 0.85, trainN: 1067, test: 2.08, testN: 321, live: 1.33, liveN: 122 },
+    after: { train: 0.87, trainN: 1072, test: 2.10, se: 0.85, testN: 324, live: 1.58, liveN: 124 } },
+  rejected: [
+    ['Wilder: ADXR at least 25 on the chart', 'v1 +$0.71 picked (was +$1.44); v2 +$0.17 (was +$0.85)'],
+    ['Wilder: DMI direction agrees', 'v2 +$0.58 picked (was +$0.85)'],
+    ['Wilder: Parabolic SAR exit', 'v2 +$1.50 on the unseen months (was +$2.08)'],
+    ['Elliott: wave 2 lasts at least 0.382 of wave 1', 'v1 +$0.41 picked (was +$1.44)'],
+    ["KG: take profit at the Elliott target", 'v1 +$0.60, v2 +$0.18 picked'],
+    ['KG: enter only when the high is taken again', 'v1 +$0.79, v2 +$0.05 picked'],
+    ['KG: no trade inside a triangle', 'v2 -$0.17 in the last 11 weeks (was +$1.33)'],
+    ['KG: stay out around FOMC and jobs reports', 'no difference (4% of setups)'],
   ],
 };
 
@@ -155,7 +196,11 @@ function judge(c) {
   const tgtV = wave4 ? low + (P[n - 2].v - P[n - 3].v) : low + 1.618 * (P[n].v - P[n - 1].v);
   const bad = geometry(pv, stopV, tgtV, atr);
   if (bad) return { take: false, side: dir, info, why: bad };
-  return { take: true, side: dir, info, why: `${tr.word}, ${cd.word}, ${wv.word}`, stop: stopV * side, target: tgtV * side, atr, close, wave: wave4 ? 4 : 2 };
+  // KG's three levels of the count (9 Dec, shown and used for alerts only, the trade is unchanged): the invalidation (the
+  // pivot the stop sits just beyond), the confirmation (the top of the move taken again) and the Elliott target
+  const invV = wave4 ? P[n - 2].v : P[n - 1].v, d = Math.max(0, -Math.floor(Math.log10(Math.abs(close) || 1)) + 5);
+  const levels = { invalid: round(invV * side, d), confirm: round(P[n].v * side, d), target: round(tgtV * side, d) };
+  return { take: true, side: dir, info, why: `${tr.word}, ${cd.word}, ${wv.word}`, stop: stopV * side, target: tgtV * side, atr, close, wave: wave4 ? 4 : 2, levels };
 }
 // the limits the test used: a stop 0.3-5 average candles away, a target 0.5-8 times the stop
 function geometry(pv, stopV, tgtV, atr) {
@@ -249,9 +294,25 @@ async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKE
 // Upgraded trades (p.own.trail, from 8 Dec) have no target: from the stop they started with (trail.sl0), the stop
 // moves at each hourly close to 1.5 average candles behind the best price so far, once the best price is one stop
 // distance in profit. walk() also returns where the stop is now (sl), so the page can show it.
+// Wilder's average true range (smoothed: (previous x (n - 1) + true range) / n), one value per candle (null at first).
+function atrWilder(c, n) {
+  const out = new Array(c.length).fill(null);
+  let a = null, s = 0;
+  for (let i = 1; i < c.length; i++) {
+    const tr = Math.max(c[i][2] - c[i][3], Math.abs(c[i][2] - c[i - 1][4]), Math.abs(c[i][3] - c[i - 1][4]));
+    if (i <= n) { s += tr; if (i === n) a = s / n; else continue; } else a = (a * (n - 1) + tr) / n;
+    out[i] = a;
+  }
+  return out;
+}
+// The books (9 Dec): version 1's trades (p.own.vol) exit on Wilder's Volatility System: at each closed candle of their chart
+// (built from the hourly bars, counted only when the hourly bar that ends it exists), a close beyond the exit level closes
+// the trade at that close; then the level moves to the best close since the entry -/+ C x ATR(n), only ever the trade's
+// way. The wave-count stop (sl0) is still checked on every bar. walk() returns the level as vstop.
+// Version 2's trades (p.own.trail.be) move the stop to break-even after the spread once one stop distance in profit.
 function walk(p, px, nowMs) {
   if (!px || !p.own) return null;
-  const openMs = Date.parse(p.opened_at), side = p.direction === 'BUY' ? 1 : -1, tr = p.own.trail || null;
+  const openMs = Date.parse(p.opened_at), side = p.direction === 'BUY' ? 1 : -1, tr = p.own.trail || null, vol = p.own.vol || null;
   const after = px.hourly.filter((b) => b[0] >= openMs);
   const holdBars = HOLD * p.own.tf / 60;
   const deadline = after.length >= holdBars ? after[holdBars - 1][0] + HOUR : Infinity;
@@ -259,25 +320,49 @@ function walk(p, px, nowMs) {
   const bars = [...after.filter((b) => b[0] + HOUR <= fineFrom).map((b) => [b[0], b[2], b[3], b[4], HOUR]),
     ...px.five.filter((b) => b[0] >= openMs).map((b) => [b[0], b[2], b[3], b[4], 300000])];
   const sp = p.spread || 0, close = (price, reason, at) => ({ exit: { price: side < 0 ? round(price + sp, 5) : price, reason, at: Math.min(at, nowMs) } });
-  const sl0 = tr ? tr.sl0 : p.sl, sd = Math.abs(p.entry - sl0), off = p.own.off || 0;   // hourly closes at :30 for US stocks
+  const sl0 = tr ? tr.sl0 : vol ? vol.sl0 : p.sl, sd = Math.abs(p.entry - sl0), off = p.own.off || 0;   // hourly closes at :30 for US stocks
+  // break-even after the spread: a buy filled one spread above the price, a sell closes one spread above the level
+  const beAt = side > 0 ? p.entry : round(p.entry - sp, 10);
   let stop = sl0, best = p.entry, lastBefore = null;
+  // the volatility exit's chart: candles of the trade's chart from the hourly bars, with Wilder's ATR
+  let V = null;
+  if (vol) {
+    const tfms = p.own.tf * 60000, cs = resample(px.hourly, p.own.tf, off), ends = new Set(px.hourly.map((b) => b[0] + HOUR));
+    V = { tfms, cs, a: atrWilder(cs, vol.n), idx: new Map(cs.map((c, i) => [c[0] + tfms, i]).filter(([e]) => ends.has(e))), bestC: p.entry, vstop: null };
+  }
   for (const [t, h, l, cl, len] of bars) {
     if (t + len > deadline) break;
-    if (side > 0 ? l <= stop : h >= stop) return close(stop, tr && stop !== sl0 ? 'trailing-stop' : 'stop-loss', t + len);
-    if (!tr && (side > 0 ? h >= p.tp : l <= p.tp)) return close(p.tp, 'elliott-target', t + len);
+    if (side > 0 ? l <= stop : h >= stop) {
+      const why = stop === sl0 ? 'stop-loss' : tr && tr.be && stop === beAt ? 'break-even' : 'trailing-stop';
+      return close(stop, why, t + len);
+    }
+    if (!tr && !vol && (side > 0 ? h >= p.tp : l <= p.tp)) return close(p.tp, 'elliott-target', t + len);
     lastBefore = cl;
+    if (V) {
+      const q = (t + len - off) % V.tfms === 0 ? V.idx.get(t + len) : undefined;
+      if (q != null && V.a[q] != null) {
+        const c = V.cs[q][4];
+        V.bestC = side > 0 ? Math.max(V.bestC, c) : Math.min(V.bestC, c);
+        if (V.vstop != null && side * (c - V.vstop) < 0) return close(c, 'volatility-stop', t + len);
+        const v = Number((V.bestC - side * vol.C * V.a[q]).toPrecision(8));
+        V.vstop = V.vstop == null ? v : side > 0 ? Math.max(V.vstop, v) : Math.min(V.vstop, v);
+      }
+      continue;
+    }
     if (!tr) continue;
     best = side > 0 ? Math.max(best, h) : Math.min(best, l);
+    const inProfit = side * (best - p.entry) >= tr.act * sd;
+    if (tr.be && inProfit) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
     // the stop moves only at an hourly close (as tested on hourly bars)
-    if ((t + len - off) % HOUR === 0 && side * (best - p.entry) >= tr.act * sd) {
+    if ((t + len - off) % HOUR === 0 && inProfit) {
       const ts = Number((best - side * tr.mult * tr.atr).toPrecision(8));   // saved as it is used: the exit price = the stop shown
       stop = side > 0 ? Math.max(stop, ts) : Math.min(stop, ts);
     }
   }
   if (deadline <= nowMs) return close(lastBefore != null ? lastBefore : px.price, 'time-limit', deadline);
-  return { sl: stop };
+  return V ? { sl: stop, vstop: V.vstop } : { sl: stop };
 }
 function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
-module.exports = { MARKETS, ALL, V2, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, TRAIL, MAX_SPREAD_OF_STOP, SKIP41,
-  resample, offsetOf, latestCandle, judge, topDown, recheck, spreadCheck, skip41, load, walk, exitOf };
+module.exports = { MARKETS, ALL, V2, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, BOOKS, TRAIL, VOL, BE, MAX_SPREAD_OF_STOP, SKIP41,
+  atrWilder, resample, offsetOf, latestCandle, judge, topDown, recheck, spreadCheck, skip41, load, walk, exitOf };

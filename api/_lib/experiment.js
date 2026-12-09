@@ -239,6 +239,9 @@ async function run(opts = {}) {
     if (!meta.ta_fix) { meta = { ...meta, ta_fix: { from: isoOf(nowMs), maxSpreadOfStop: own.MAX_SPREAD_OF_STOP, skip41: Object.keys(own.SKIP41) } }; await db().set(X.meta, meta); }
     // version 2 on the A+ grade only (user, 8 Dec night): from this run it reads and trades only those 20 markets
     if (!meta.ta41_aplus) { meta = { ...meta, ta41_aplus: { from: isoOf(nowMs), markets: Object.keys(own.V2) } }; await db().set(X.meta, meta); }
+    // the books (user, 9 Dec: Wilder, Elliott Wave Principle, KG's videos): from this run version 1's new trades exit on
+    // Wilder's Volatility System, version 2's lock in break-even at +1R (trades already open run on as they are)
+    if (!meta.ta_books) { meta = { ...meta, ta_books: { from: isoOf(nowMs), v1: { exit: 'volatility', ...own.VOL }, v2: { breakEven: own.BE } } }; await db().set(X.meta, meta); }
     // the model bot and the learned-points bot are removed (user, 8 Dec night): on this first run after, their open paper
     // trades close at the last price the experiment saw (exp:snap marks; a sell pays one spread to close), and they stop
     let removedNow = null;
@@ -293,6 +296,7 @@ async function run(opts = {}) {
       const w = own.walk(p, px, nowMs);
       if (w && w.exit) events.push({ t: w.exit.at, kind: 0, b, p, ex: w.exit });
       else if (w && p.own.trail && w.sl !== p.sl) { p.sl = w.sl; trailMoves.push({ b, p }); }   // the trailing stop moved
+      else if (w && p.own.vol && (w.vstop ?? null) !== (p.own.vol.at ?? null)) { p.own.vol.at = w.vstop ?? null; trailMoves.push({ b, p }); }   // the volatility exit moved
     }
     for (const { b, p } of tpOpen) {
       const d = det.get(p.uid);
@@ -382,9 +386,12 @@ async function run(opts = {}) {
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false }, now);
       if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); return; }
       const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
-        sl: round(jd.stop, dg), tp: null, target: 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
+        sl: round(jd.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
         tf: tfName, spread, edge: null, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(cand.t), wave: jd.wave, ...(off ? { off } : {}),
-          trail: { ...own.TRAIL, atr: Number(jd.atr.toPrecision(8)), sl0: round(jd.stop, dg) } }, ta: jd.info, why: jd.why };
+          // the books (9 Dec): version 1 exits on Wilder's Volatility System, version 2 trails with a break-even lock
+          ...(b === 'ta' ? { vol: { ...own.VOL, sl0: round(jd.stop, dg), at: null } }
+            : { trail: { ...own.TRAIL, atr: Number(jd.atr.toPrecision(8)), sl0: round(jd.stop, dg), be: true } }) },
+        ta: jd.info, why: jd.why, ...(jd.levels ? { levels: jd.levels } : {}) };
       acct.positions.push(p);
       marks[p.id] = px.price;
       stats[b].taken++;
@@ -468,7 +475,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
   });
   const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
   const starts = Object.fromEntries(BOTS.map((b) => [b, startOf(b)]));
-  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, dollar: dollarOut, start_balance: START_BALANCE, starts, own_rule: own.BACKTEST, own_rule41: own.BACKTEST41 };
+  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, dollar: dollarOut, start_balance: START_BALANCE, starts, own_rule: own.BACKTEST, own_rule41: own.BACKTEST41, books: own.BOOKS };
 }
 
 // "Why this trade?": one of a chart reader's own trades redrawn for the page

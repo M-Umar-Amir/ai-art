@@ -3,7 +3,9 @@
 // (chart reader or model bot) it rebuilds the chart the bot read when the candle closed, from the same Yahoo
 // hourly prices and the same chartread.js readings, finds the swings it counted as waves, and adds what
 // the price did afterwards. The page draws it and writes the story; nothing here trades or writes.
-// Upgraded trades (8 Dec) carry trail { mult, act, atr, sl0 }: sl is where the trailing stop is now (or closed).
+// Upgraded trades (8 Dec) carry trail { mult, act, atr, sl0 }: sl is where the trailing stop is now (or closed); version 2's
+// trades from 9 Dec add trail.be (break-even lock). Version 1's trades from 9 Dec carry vol { C, n, sl0, at } instead: at =
+// Wilder's volatility exit level now. levels = KG's invalidation / confirmation / target of the count (9 Dec).
 // Version 2 (8 Dec, 41 markets): own.off = the minute its hourly bars start at (US stocks: 30), so its candles are rebuilt the same way.
 // The golden-ratio check (8 Dec night, user: "study golden ratios for wave formation ... some are placed too low or too
 // high"; chose "only a": explain, do not change the trading): each wave measured at its true high or low, where it is
@@ -75,7 +77,7 @@ async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } =
   const same = !p.ta || (p.ta.wave === wv.word && p.ta.trend === tr.word && p.ta.candle === cd.word);
   return {
     id: p.id, market: m.name, symbol: p.symbol, tf: p.tf, tf_min: tf, direction: p.direction, kind,
-    open: !p.closed_at, entry: p.entry, sl: p.sl, tp: p.tp, trail: p.own.trail || null, exit: p.exit ?? null, reason: p.reason || null, pnl: p.pnl ?? null,
+    open: !p.closed_at, entry: p.entry, sl: p.sl, tp: p.tp, trail: p.own.trail || null, vol: p.own.vol || null, levels: p.levels || null, exit: p.exit ?? null, reason: p.reason || null, pnl: p.pnl ?? null,
     risk_amount: p.risk_amount, opened_at: p.opened_at, closed_at: p.closed_at || null, mark, spread: p.spread || 0,
     edge: p.edge ?? null, chance: p.p ?? null, volume: p.volume,
     decision: { t: candleT, index: decision, close: dg(win[win.length - 1][4]) },

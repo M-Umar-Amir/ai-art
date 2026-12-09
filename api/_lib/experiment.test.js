@@ -313,7 +313,7 @@ test('own signals: a trade closes at the stop first when one bar reaches both, e
   assert.equal(own.exitOf(sp, { hourly, five: [[U(10, 5), 100, 100, 89, 90]], price: 90 }, U(11)).price, 90.35);
 });
 
-test('the chart reader finds its own trade on gold, judges each candle once, ignores Tradepedia signals, and its trailing stop closes it in profit', async () => {
+test('the chart reader finds its own trade on gold, judges each candle once, ignores Tradepedia signals, and Wilder\'s volatility exit closes it in profit', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
@@ -335,11 +335,13 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.equal(p.direction, 'BUY');
   assert.equal(p.tf, 'H1');
   assert.equal(p.own.mk, 'GOLD');
-  assert.equal(p.target, 'trailing');
+  assert.equal(p.target, 'volatility', "version 1 exits on Wilder's Volatility System since 9 Dec");
   assert.equal(p.tp, null, 'no fixed target since the 8 Dec upgrade');
   assert.ok(p.sl < last);
-  assert.deepEqual([p.own.trail.mult, p.own.trail.act, p.own.trail.sl0], [1.5, 1, p.sl]);
-  assert.ok(p.own.trail.atr > 0);
+  assert.deepEqual([p.own.vol.C, p.own.vol.n, p.own.vol.sl0, p.own.vol.at], [3, 7, p.sl, null]);
+  assert.equal(p.own.trail, undefined);
+  assert.ok(p.levels && p.levels.invalid < last && p.levels.confirm > last && p.levels.target > p.levels.confirm, "KG's levels: invalidation, confirmation, target");
+  assert.ok(Math.abs(p.levels.invalid - p.sl) < 1, 'the stop sits just beyond the invalidation');
   assert.match(p.why, /daily and 4-hour uptrends/);
   assert.match(p.ta.d1, /uptrend/);
   assert.match(p.ta.fibz, /inside the Fibonacci golden zone/);
@@ -353,6 +355,12 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.ok(s.meta.ta_fix && s.meta.ta_fix.maxSpreadOfStop === 0.1 && s.meta.ta_fix.skip41.includes('fx'));
   assert.ok(s.meta.ta41_aplus && s.meta.ta41_aplus.markets.length === 20);
   assert.ok(s.meta.ta_top && s.meta.ta_top.trail.mult === 1.5);
+  assert.ok(s.meta.ta_books && s.meta.ta_books.v1.exit === 'volatility' && s.meta.ta_books.v1.C === 3);
+  assert.equal(s.books.v1.after.test, 4.21);
+  // version 2 took the same trade on its own account, with the trailing stop and the break-even lock
+  const p2 = s.bots.ta41.open[0];
+  assert.equal(p2.target, 'trailing');
+  assert.deepEqual([p2.own.trail.mult, p2.own.trail.act, p2.own.trail.sl0, p2.own.trail.be], [1.5, 1, p2.sl, true]);
 
   assert.ok(s.meta.ta_settle && s.meta.ta_settle.wait_min === 15);
   // the next run: the same candle is not judged again, no second trade
@@ -360,33 +368,72 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.equal(r2.own_checked, 0);
   assert.equal((await experiment.state()).bots.ta.open.length, 1);
 
-  // the price climbs for two and a half hours (five-minute bars after the trade opened): no target to stop it;
-  // once it is one stop distance in profit, the stop follows 1.5 average candles behind the best price at each
-  // hourly close (11:00 and 12:00 here) and is saved with the trade
-  const five = Array.from({ length: 30 }, (_, k) => { const o = last + k * 6; return [U(10, 25) + k * 300000, o, o + 6.5, o - 0.5, o + 6]; });
+  // the price climbs for two and a half hours (five-minute bars after the trade opened; Yahoo's hourly bars follow them):
+  // after each closed 1-hour candle the volatility exit moves to the best close minus 3 x the chart's 7-candle Wilder ATR
+  const hourlyOf = (five) => { const h = new Map(); for (const [t, o, hi, lo, c] of five) { const k = Math.floor(t / HOUR) * HOUR, b = h.get(k);
+    h.set(k, b ? [k, b[1], Math.max(b[2], hi), Math.min(b[3], lo), c] : [k, o, hi, lo, c]); } return [...h.values()]; };
+  const base = feeds['GC=F'].hourly.slice(0, -1);
+  const five = Array.from({ length: 32 }, (_, k) => { const o = last + k * 6; return [U(10, 20) + k * 300000, o, o + 6.5, o - 0.5, o + 6]; });
   feeds['GC=F'].five = five;
-  feeds['GC=F'].price = last + 180;
+  feeds['GC=F'].hourly = [...base, ...hourlyOf(five)];
+  feeds['GC=F'].price = last + 192;
   await experiment.run({ now: new Date(U(13)), fetchDetail, fetchChart: yahoo(feeds) });
   s = await experiment.state();
   assert.equal(s.bots.ta.open.length, 1, 'still open: it lets the profit run');
   const moved = s.bots.ta.open[0];
-  const best12 = Math.max(...five.filter((b) => b[0] + 300000 <= U(12)).map((b) => b[2]));
-  assert.equal(moved.sl, Number((best12 - 1.5 * p.own.trail.atr).toPrecision(8)), 'the stop trails 1.5 average candles behind the best price at 12:00');
-  assert.ok(moved.sl > p.entry, 'the stop is now in profit');
-  // then the price turns and falls through the trailing stop
-  const top = five[29][4];
-  feeds['GC=F'].five = [...five, ...Array.from({ length: 12 }, (_, k) => { const o = top - k * 20; return [U(13) + k * 300000, o, o + 0.5, o - 20.5, o - 20]; })];
-  feeds['GC=F'].price = top - 240;
+  assert.equal(moved.sl, p.sl, 'the wave-count stop stays where it was');
+  const cs = own.resample(feeds['GC=F'].hourly, 60), a7 = own.atrWilder(cs, 7), q12 = cs.findIndex((c) => c[0] === U(12));
+  assert.equal(moved.own.vol.at, Number((cs[q12][4] - 3 * a7[q12]).toPrecision(8)), 'the 13:00 close minus 3 x ATR(7)');
+  assert.ok(moved.own.vol.at > p.entry, 'the exit level is now in profit');
+  // then the price turns: the 13:00-14:00 candle closes below the exit level, which closes the trade at that close
+  const top = five[31][4];
+  const fall = Array.from({ length: 12 }, (_, k) => { const o = top - k * 10; return [U(13) + k * 300000, o, o + 0.5, o - 10.5, o - 10]; });
+  feeds['GC=F'].five = [...five, ...fall];
+  feeds['GC=F'].hourly = [...base, ...hourlyOf([...five, ...fall])];
+  feeds['GC=F'].price = top - 120;
   await experiment.run({ now: new Date(U(14)), fetchDetail, fetchChart: yahoo(feeds) });
   s = await experiment.state();
   assert.equal(s.bots.ta.open.length, 0);
   const done = s.bots.ta.closed[0];
-  assert.equal(done.reason, 'trailing-stop');
-  assert.equal(done.exit, moved.sl);
-  const want = Math.round((moved.sl - p.entry) * 100 * p.volume * 100) / 100;
+  assert.equal(done.reason, 'volatility-stop');
+  assert.equal(done.exit, top - 120, 'at the close of the candle that went through it');
+  const want = Math.round((done.exit - p.entry) * 100 * p.volume * 100) / 100;
   assert.equal(done.pnl, want);
   assert.ok(done.pnl > 0);
   assert.equal(s.bots.ta.balance, Math.round((5000 + want) * 100) / 100);
+});
+
+test("version 1's volatility exit acts on closes only and moves one way; version 2 locks break-even after the spread at +1R", () => {
+  // twenty quiet hours (true range 2: ATR(7) = 2), then a buy at 100 with its wave-count stop at 90
+  const hist = Array.from({ length: 20 }, (_, k) => [U(10) - (20 - k) * HOUR, 100, 101, 99, 100]);
+  const up = [[U(10), 100, 102, 100, 101], [U(11), 101, 104, 102, 103], [U(12), 103, 106, 104, 105]];
+  const p = { direction: 'BUY', entry: 100, sl: 90, tp: null, spread: 0, opened_at: new Date(U(10)).toISOString(), own: { mk: 'GOLD', tf: 60, vol: { C: 3, n: 7, sl0: 90 } } };
+  const open = own.walk(p, { hourly: [...hist, ...up], five: [], price: 105 }, U(13));
+  // closes 101, 103, 105 with ATR 2, 2.142857, 2.265306: the level 95, 96.571429, 98.204082
+  assert.equal(open.sl, 90);
+  assert.equal(open.vstop, 98.204082);
+  // a candle whose low goes below the level but closes above it does not close the trade
+  const dip = [U(13), 105, 105, 97, 98.5];
+  assert.equal(own.walk(p, { hourly: [...hist, ...up, dip], five: [], price: 98.5 }, U(14)).exit, undefined);
+  const brk = [U(13), 105, 105, 97, 97.5];
+  assert.deepEqual(own.walk(p, { hourly: [...hist, ...up, brk], five: [], price: 97.5 }, U(14)).exit, { price: 97.5, reason: 'volatility-stop', at: U(14) });
+  // the wave-count stop is still checked on every bar
+  const crash = [U(13), 105, 105, 89, 92];
+  assert.equal(own.walk(p, { hourly: [...hist, ...up, crash], five: [], price: 92 }, U(14)).exit.reason, 'stop-loss');
+
+  // version 2: a buy filled at 100 (stop 95, trail 1.5 x 10 so the trail stays below break-even): up to 105.5, back to 99
+  const tr = { mult: 1.5, act: 1, atr: 10, sl0: 95, be: true };
+  const b = { direction: 'BUY', entry: 100, sl: 95, tp: null, spread: 0.35, opened_at: new Date(U(10)).toISOString(), own: { mk: 'GOLD', tf: 60, trail: tr } };
+  const five = [[U(10, 5), 100, 105.5, 99.8, 105], [U(10, 10), 105, 105, 99, 99.2]];
+  assert.deepEqual(own.walk(b, { hourly: [], five, price: 99.2 }, U(11)).exit, { price: 100, reason: 'break-even', at: U(10, 15) });
+  assert.deepEqual(own.walk(b, { hourly: [], five: five.slice(0, 1), price: 105 }, U(10, 10)), { sl: 100 }, 'saved as the new stop');
+  // a sell sold at 100 closes one spread above the level: break-even is 99.65
+  const s = { ...b, direction: 'SELL', sl: 105, own: { ...b.own, trail: { ...tr, sl0: 105 } } };
+  const fiveS = [[U(10, 5), 100, 100.2, 94.5, 95], [U(10, 10), 95, 101, 95, 100.8]];
+  assert.deepEqual(own.walk(s, { hourly: [], five: fiveS, price: 100.8 }, U(11)).exit, { price: 100, reason: 'break-even', at: U(10, 15) });
+  // without the lock (trades opened before 9 Dec) the same path goes back to the first stop
+  const old = { ...b, own: { ...b.own, trail: { ...tr, be: undefined } } };
+  assert.equal(own.walk(old, { hourly: [], five: [...five, [U(10, 15), 99, 99, 94, 94.5]], price: 94.5 }, U(11)).exit.reason, 'stop-loss');
 });
 
 test('the chart reader passes when the daily and 4-hour charts do not agree, and says so; trades opened before the upgrade keep their target', async () => {
