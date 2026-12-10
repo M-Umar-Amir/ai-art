@@ -209,6 +209,23 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .form-end{grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .form-msg{font-size:14px;margin:0}
 .chatlog{display:grid;gap:12px;max-height:520px;overflow:auto;margin-top:16px;padding:4px 2px}
+/* charts (10 Dec): TradingView Lightweight Charts, levels as draggable labels */
+.achart-box{display:grid;gap:8px}
+.achart-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:600}
+.achart-head .hint{font-weight:400}
+.achart-wrap{position:relative}
+.achart{height:320px;border-radius:12px;background:var(--fill-2);overflow:hidden;isolation:isolate;padding-bottom:6px;box-sizing:border-box}
+.grips{position:absolute;inset:0;pointer-events:none;z-index:5}
+.grip{position:absolute;left:8px;transform:translateY(-50%);pointer-events:auto;touch-action:none;cursor:ns-resize;border:0;border-radius:8px;padding:4px 8px;min-height:28px;font:600 12px/1.2 inherit;color:#fff;background:var(--c);box-shadow:0 1px 3px rgba(0,0,0,.25);white-space:nowrap}
+.grip::before{content:'';position:absolute;inset:-8px -4px}
+.grip:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.achips{display:flex;flex-wrap:wrap;gap:8px}
+.achips .btn{min-height:44px;font-size:14px;border-left:4px solid var(--c)}
+.msg.has-chart{width:min(100%,720px);max-width:100%}
+.mchart{margin-top:12px;display:grid;gap:4px;white-space:normal}
+.mchart .achart{height:240px;background:var(--surface)}
+.mchart .cap{font-size:12px;color:var(--text-2);margin:0}
+.chat-credit{font-size:12px;color:var(--text-2);margin:8px 0 0}
 .msg{max-width:min(80ch,92%);padding:12px 16px;border-radius:16px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.you{justify-self:end;background:var(--blue);color:#fff}
 .msg.assistant{justify-self:start;background:var(--fill-2)}
@@ -411,11 +428,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <summary>How the assistant works</summary>
         <p class="how-p">Think of it as a junior trader who trades <b>your</b> ideas on its own $5,000 practice account. It never touches your MT5 money and never uses Tradepedia's signals. It watches the markets for you, gives a second opinion, warns you, and learns from every trade you take together.</p>
         <ul class="rules">
-          <li><b>1. You share a setup</b>Under <strong>New setup</strong>: the market, buy or sell, the chart, how to enter (now, at a price, or on a break), the stop, the take profit, a trailing stop, and your count: the wave, the price where the count is wrong (invalidation), the price that confirms it, your Fibonacci levels, notes and snapshot links. A level on the wrong side of the price, or far from it, is refused as a likely typo.</li>
+          <li><b>1. You share a setup</b>Under <strong>New setup</strong>: the market, buy or sell, the chart, how to enter (now, at a price, or on a break), the stop, the take profit, a trailing stop, and your count: the wave, the price where the count is wrong (invalidation), the price that confirms it, your Fibonacci levels, notes and snapshot links. A chart of the market shows your levels: drag them, or type the prices. A level on the wrong side of the price, or far from it, is refused as a likely typo.</li>
           <li><b>2. It gives a second opinion</b>Straight away: is the stop beyond your invalidation; does the take profit pay at least twice the stop (1:2); is XM's spread small next to the stop; how many dollars 1% risk is; what the chart reader sees on that chart (trend, wave, RSI divergence, the Fibonacci golden zone); big news in the next day; and your own results on similar setups.</li>
           <li><b>3. It watches and alerts you</b>Every 15 minutes, here and on the MT5 phone app: entry reached, count confirmed, a red flag (the confirmation taken back), count invalidated, stop moved, trade closed, big news 40 minutes ahead on a market you have a setup on, and new setups the chart readers find (tap <strong>Use as my setup</strong> to copy one).</li>
           <li><b>4. It trades only with your OK</b>When you tap <strong>Trade it</strong>, or by itself at the entry if you ticked that box. The size makes the stop lose 1% of its account. It closes at your stop, your take profit 1 or your trailing stop. You can close it any time.</li>
-          <li><b>5. You can talk to it</b>In <strong>Chat</strong> it reads the live chart of the market you are talking about (it remembers the last one you named): the price, the recent highs and lows with their times, the retracement levels, where a wave count breaks or is confirmed, your open trade's profit or loss, and the news. It cannot see lines you drew on your own chart: give the prices, or paste a TradingView snapshot link and it reads the picture.</li>
+          <li><b>5. You can talk to it</b>In <strong>Chat</strong> it reads the live chart of the market you are talking about (it remembers the last one you named): the price, the recent highs and lows with their times, the retracement levels, where a wave count breaks or is confirmed, your open trade's profit or loss, and the news, and it draws the levels it talks about on a chart under its answer. A TradingView snapshot or idea link tells it the market (and an idea's words), but the free AI writer cannot see the picture itself or lines you drew: give the prices of your waves.</li>
           <li><b>6. It learns with you</b>Every closed trade and every invalidated count goes into <strong>What it learned</strong>: results by market, wave, chart, buy or sell, and whether the chart reader agreed. Write your own rules there too; the chat follows them.</li>
           <li><b>Prices</b>XM's prices, the ones you trade. Its charts come from Yahoo, moved onto XM's live price: Yahoo's gold, oil and index prices are futures, which sit away from XM's (gold about $26 higher on 10 Dec). Yahoo's prices run about 10 minutes late and the checks run every 15 minutes, so an alert can come several minutes after the move. It is a practice and learning tool, not a fast execution system.</li>
         </ul>
@@ -435,6 +452,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <label class="field">Buy or sell<select name="direction"><option value="BUY">Buy</option><option value="SELL">Sell</option></select></label>
           <label class="field">Chart<select name="tf"><option value="M15">15 minutes</option><option value="H1" selected>1 hour</option><option value="H4">4 hours</option><option value="D1">Daily</option></select></label>
           <label class="field">Enter<select name="entry_type" id="af-etype"><option value="limit">At a price (pullback)</option><option value="stop">On a break</option><option value="market">Now (I tap Trade it)</option></select></label>
+          <div class="field wide achart-box" id="af-chart-box">
+            <div class="achart-head"><span id="af-chart-title">Chart</span><span class="hint" id="af-chart-note"></span></div>
+            <div class="achart-wrap"><div class="achart" id="af-chart" role="img" aria-label="Chart of the chosen market with your levels. Drag a level's label, or type its price in the boxes below."></div><div class="grips" id="af-grips"></div></div>
+            <div class="achips" id="af-chips" role="group" aria-label="Put a level on the chart"></div>
+            <span class="hint">Drag a label up or down to set its price (or select it and use the arrow keys), or type the price below. In XM's prices. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a>.</span>
+          </div>
           <label class="field" id="af-entry-f">Entry price<input name="entry" inputmode="decimal" autocomplete="off"></label>
           <label class="field">Stop-loss<input name="sl" inputmode="decimal" autocomplete="off" required><span class="hint">In XM's prices. Sets the size: 1% of the account if it is hit.</span></label>
           <label class="field">Take profit 1<input name="tp1" inputmode="decimal" autocomplete="off"><span class="hint">The rulebook asks for 1:2 or more.</span></label>
@@ -461,6 +484,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <label class="field"><span class="sr">Message</span><textarea name="message" id="chatMsg" rows="2" maxlength="2000" placeholder="Ask about a market, your count, a trade or your record. It reads the live chart. Paste a TradingView snapshot link to have your drawing read."></textarea></label>
           <button class="btn primary" type="submit" id="chatSend">Send</button>
         </form>
+        <p class="chat-credit">Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts, in XM's prices.</p>
       </div>
       <div id="ap-alerts" role="tabpanel" aria-labelledby="at-alerts" hidden></div>
       <div id="ap-learn" role="tabpanel" aria-labelledby="at-learn" hidden>
@@ -1452,12 +1476,197 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       sel.value = 'GOLD';
     }
   }
+  let chatSig = '';
   function renderChat() {
     const log = $('chatLog'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    log.innerHTML = AS.chat.length ? AS.chat.map((m) => `<div class="msg ${m.role === 'you' ? 'you' : 'assistant'}">${esc(m.text)}${m.note ? `\n\n${esc(m.note)}` : ''}<time datetime="${esc(m.at)}">${m.role === 'you' ? 'You' : 'Assistant'}, ${when(m.at)}</time></div>`).join('')
+    const sig = `${AS.chat.length}|${AS.chat.length ? AS.chat[AS.chat.length - 1].at : ''}`;
+    if (sig === chatSig && log.childElementCount) return;
+    chatSig = sig;
+    const withChart = AS.chat.map((m, i) => (m.chart ? i : -1)).filter((i) => i >= 0), auto = new Set(withChart.slice(-2));
+    const chartBox = (m, i) => (m.chart ? `<div class="mchart" data-ci="${i}"><p class="cap">${auto.has(i) ? 'Loading the chart…' : ''}</p>${auto.has(i) ? '<div class="achart"></div>' : `<button type="button" class="btn ghost" data-showchart="${i}">Show the chart</button>`}</div>` : '');
+    log.innerHTML = AS.chat.length ? AS.chat.map((m, i) => `<div class="msg ${m.role === 'you' ? 'you' : 'assistant'}${m.chart ? ' has-chart' : ''}">${esc(m.text)}${m.note ? `\n\n${esc(m.note)}` : ''}${chartBox(m, i)}<time datetime="${esc(m.at)}">${m.role === 'you' ? 'You' : 'Assistant'}, ${when(m.at)}</time></div>`).join('')
       : '<p class="funnel">Ask it about a market, your wave count, a trade or your record. It reads the live chart of the market you name (and remembers it): the price, the recent highs and lows, the retracement levels and where a count breaks, plus your open trade, your rules, the alerts and the news.</p>';
     if (atEnd) log.scrollTop = log.scrollHeight;
+    for (const i of auto) { const box = log.querySelector(`.mchart[data-ci="${i}"]`); if (box) mountMsgChart(box, AS.chat[i]); }
   }
+  $('chatLog').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-showchart]'); if (!b) return;
+    const box = b.parentElement, m = AS.chat[Number(b.dataset.showchart)];
+    b.outerHTML = '<div class="achart"></div>'; box.querySelector('.cap').textContent = 'Loading the chart…';
+    mountMsgChart(box, m);
+  });
+  // ---- charts (10 Dec): TradingView's Lightweight Charts (Apache-2.0, served from this site, loaded on first use) ----
+  let lwP = null;
+  const loadLW = () => lwP || (lwP = new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = '/trade/experiment/lightweight-charts.js';
+    s.onload = () => ok(window.LightweightCharts); s.onerror = () => { lwP = null; no(new Error('the chart library did not load')); };
+    document.head.appendChild(s);
+  }));
+  const feeds = new Map();
+  function chartFeed(mk, tf) {
+    const k = `${mk}|${tf}`, c = feeds.get(k);
+    if (c && Date.now() - c.at < 60000) return c.p;
+    const p = api(`asst-chart&market=${encodeURIComponent(mk)}&tf=${encodeURIComponent(tf)}`);
+    feeds.set(k, { at: Date.now(), p });
+    p.catch(() => feeds.delete(k));
+    return p;
+  }
+  const KC = { entry: '#0062CC', stop: '#C4001A', tp: '#18733A', inval: '#A34A00', confirm: '#6B3FD1', level: '#5F5F66', zone: '#A34A00' };
+  const cssv = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const toSec = (ms) => Math.floor(ms / 1000) - new Date(ms).getTimezoneOffset() * 60;   // the chart's times in the reader's own time
+  function newChart(LW, el, d, wheel) {
+    const chart = LW.createChart(el, { autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: cssv('--text-2'), fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 12 },
+      grid: { vertLines: { visible: false }, horzLines: { color: cssv('--sep') } }, rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
+      timeScale: { borderVisible: false, timeVisible: d.tf !== 'D1', secondsVisible: false, rightOffset: 6, barSpacing: 8 }, crosshair: { mode: 0 },
+      handleScroll: { mouseWheel: wheel, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }, handleScale: { mouseWheel: wheel, pinch: true, axisPressedMouseMove: true } });
+    const series = chart.addCandlestickSeries({ upColor: '#1A7F37', downColor: '#D70015', borderVisible: false, wickUpColor: '#1A7F37', wickDownColor: '#D70015',
+      priceFormat: { type: 'price', precision: d.digits, minMove: Math.pow(10, -d.digits) } });
+    let prev = -Infinity;
+    const bars = d.rows.map(([t, o, h, l, c]) => ({ time: toSec(t), open: o, high: h, low: l, close: c })).filter((b) => b.time > prev && (prev = b.time, true));
+    series.setData(bars);
+    // candles about 8 pixels wide, the newest at the right; a chart wider than all of them shows them all (once it has its width)
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (el.clientWidth / (bars.length + 6) > 8) chart.timeScale().fitContent(); }));
+    return { chart, series };
+  }
+  // the swings the assistant reads (its zigzag), as small marks with their prices
+  const pivotMarks = (d) => (d.pivots || []).map((p) => ({ time: toSec(p.t), position: p.type === 'H' ? 'aboveBar' : 'belowBar', color: cssv('--text-2'), shape: p.type === 'H' ? 'arrowDown' : 'arrowUp', text: apx(p.p) }));
+  // keep every level in view
+  const fitLevels = (series, prices) => series.applyOptions({ autoscaleInfoProvider: (orig) => {
+    const r = orig(), vs = prices().filter((v) => Number.isFinite(v));
+    if (r && r.priceRange && vs.length) { r.priceRange.minValue = Math.min(r.priceRange.minValue, ...vs); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, ...vs); }
+    return r;
+  } });
+
+  // the New setup chart: each level the client gives is a line with a label to drag; typing a price moves it
+  const FL = [['entry', 'Entry', 'entry'], ['sl', 'Stop', 'stop'], ['tp1', 'Take profit 1', 'tp'], ['tp2', 'Take profit 2', 'tp'], ['invalidation', 'Invalidation', 'inval'], ['confirmation', 'Confirmation', 'confirm']];
+  const FC = { key: '', d: null, chart: null, series: null, lines: {} };
+  const fval = (name) => { const v = parseFloat(String($('asstForm')[name].value).replace(/,/g, '')); return Number.isFinite(v) && v > 0 ? v : null; };
+  async function formChart() {
+    const f = $('asstForm'), key = `${f.market.value}|${f.tf.value}`;
+    if (!f.market.value) return;
+    if (FC.key === key) { syncFormLines(); return; }
+    FC.key = key; $('af-chart-note').textContent = 'Loading the chart…';
+    try {
+      const [LW, d] = await Promise.all([loadLW(), chartFeed(f.market.value, f.tf.value)]);
+      if (FC.key !== key) return;
+      if (FC.chart) FC.chart.remove();
+      FC.lines = {}; $('af-grips').innerHTML = '';
+      Object.assign(FC, newChart(LW, $('af-chart'), d, true), { d });
+      fitLevels(FC.series, () => Object.values(FC.lines).map((l) => l.options().price));
+      FC.series.setMarkers(pivotMarks(d));
+      FC.chart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(placeGrips));
+      FC.chart.subscribeCrosshairMove(placeGrips);
+      new ResizeObserver(() => requestAnimationFrame(() => { gripText(); placeGrips(); })).observe($('af-chart'));
+      $('af-chart-title').textContent = `${d.name} · ${TFW[d.tf]} chart · ${d.xm ? 'XM prices' : "Yahoo's prices (no XM price yet)"}`;
+      $('af-chart-note').textContent = `Price now ${apx(d.price)}`;
+      syncFormLines();
+    } catch (e) { if (FC.key === key) FC.key = ''; if (e.message !== 'locked') $('af-chart-note').textContent = `No chart: ${e.message}`; }
+  }
+  function syncFormLines() {
+    if (!FC.series) return;
+    const f = $('asstForm'), now = f.entry_type.value === 'market';
+    let changed = false;
+    for (const [name, , kind] of FL) {
+      const v = fval(name), show = v != null && !(name === 'entry' && now);
+      if (show && !FC.lines[name]) { FC.lines[name] = FC.series.createPriceLine({ price: v, color: KC[kind], lineWidth: 2, lineStyle: ['inval', 'confirm'].includes(kind) || name === 'tp2' ? 2 : 0, axisLabelVisible: true, title: '' }); changed = true; }
+      else if (show) FC.lines[name].applyOptions({ price: v });
+      else if (FC.lines[name]) { FC.series.removePriceLine(FC.lines[name]); delete FC.lines[name]; changed = true; }
+    }
+    if (changed || $('af-grips').childElementCount !== Object.keys(FC.lines).length) renderGrips(); else { gripText(); placeGrips(); }
+    $('af-chips').innerHTML = FL.filter(([name]) => !FC.lines[name] && !(name === 'entry' && now))
+      .map(([name, label, kind]) => `<button type="button" class="btn" data-place="${name}" style="--c:${KC[kind]}">+ ${label}</button>`).join('');
+  }
+  function renderGrips() {
+    $('af-grips').innerHTML = FL.filter(([name]) => FC.lines[name]).map(([name, label, kind]) => `<button type="button" class="grip" data-grip="${name}" style="--c:${KC[kind]}">${label} <span class="num"></span></button>`).join('');
+    gripText(); placeGrips();
+  }
+  const GRIPW = { entry: 'Entry', sl: 'Stop', tp1: 'TP 1', tp2: 'TP 2', invalidation: 'Invalid', confirmation: 'Confirm' };
+  function gripText() {
+    const compact = $('af-chart').clientWidth < 560;   // a phone: short names, the price is on the right-hand scale
+    for (const b of $('af-grips').querySelectorAll('.grip')) {
+      const [, label] = FL.find((x) => x[0] === b.dataset.grip), v = apx(fval(b.dataset.grip));
+      b.firstChild.textContent = compact ? GRIPW[b.dataset.grip] : `${label} `;
+      b.querySelector('.num').textContent = compact ? '' : v;
+      b.setAttribute('aria-label', `${label} at ${v}. Arrow keys move it.`);
+    }
+  }
+  // the labels sit on their lines at the left; labels that would overlap go side by side
+  function placeGrips() {
+    if (!FC.series) return;
+    const h = $('af-chart').clientHeight - 28, maxRight = $('af-chart').clientWidth - 76, rows = [];
+    const list = [...$('af-grips').querySelectorAll('.grip')].map((b) => { const l = FC.lines[b.dataset.grip]; return { b, y: l ? FC.series.priceToCoordinate(l.options().price) : null }; })
+      .sort((a, b) => (a.y ?? 1e9) - (b.y ?? 1e9));
+    for (const { b, y } of list) {
+      b.hidden = y == null || y < 4 || y > h;
+      if (b.hidden) continue;
+      b.style.top = `${y}px`;
+      const near = rows.filter((r) => Math.abs(r.y - y) < 30), left = Math.max(8, Math.min(near.reduce((m, r) => Math.max(m, r.right + 4), 8), maxRight - b.offsetWidth));
+      b.style.left = `${left}px`;
+      rows.push({ y, right: left + b.offsetWidth });
+    }
+  }
+  const avgRange = () => { const r = FC.d.rows.slice(-14); return r.reduce((a, x) => a + (x[2] - x[3]), 0) / (r.length || 1); };
+  function setLevel(name, p) {
+    if (!(p > 0) || !FC.lines[name]) return;
+    const f = $('asstForm'); f[name].value = Number(p).toFixed(FC.d.digits);
+    FC.lines[name].applyOptions({ price: Number(f[name].value) });
+    gripText(); placeGrips();
+  }
+  // "+ Stop" and the like: a first guess from the price and the average candle, then the client drags it
+  function placeDefault(name) {
+    const f = $('asstForm'), d = FC.d, side = f.direction.value === 'BUY' ? 1 : -1, a = avgRange(), et = f.entry_type.value;
+    const entry = et === 'market' ? d.price : fval('entry') ?? (et === 'limit' ? d.price - side * a : d.price + side * a);
+    const sl = fval('sl') ?? entry - side * 2 * a, risk = Math.abs(entry - sl) || a;
+    const v = { entry, sl, tp1: entry + side * 2 * risk, tp2: entry + side * 3.5 * risk, invalidation: sl + side * 0.25 * a, confirmation: d.price + side * 1.5 * a }[name];
+    f[name].value = Number(v).toFixed(d.digits);
+    syncFormLines();
+    const g = $('af-grips').querySelector(`[data-grip="${name}"]`); if (g) g.focus({ preventScroll: true });
+  }
+  let drag = null;
+  $('af-grips').addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.grip'); if (!b || !FC.series) return;
+    e.preventDefault(); b.setPointerCapture(e.pointerId); b.focus({ preventScroll: true }); drag = b.dataset.grip;
+    FC.chart.priceScale('right').applyOptions({ autoScale: false });   // the scale holds still while a level moves (it would chase the line)
+  });
+  $('af-grips').addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const r = $('af-chart').getBoundingClientRect(), p = FC.series.coordinateToPrice(Math.min(Math.max(e.clientY - r.top, 4), r.height - 32));
+    if (p != null) setLevel(drag, p);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => $('af-grips').addEventListener(t, () => {
+    if (drag && FC.chart) { FC.chart.priceScale('right').applyOptions({ autoScale: true }); requestAnimationFrame(placeGrips); }
+    drag = null;
+  }));
+  $('af-grips').addEventListener('keydown', (e) => {
+    const b = e.target.closest('.grip'); if (!b || !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) return;
+    e.preventDefault();
+    const step = Math.max(Math.pow(10, -FC.d.digits), avgRange() / 10) * (e.key.startsWith('Page') || e.shiftKey ? 10 : 1);
+    setLevel(b.dataset.grip, fval(b.dataset.grip) + (e.key === 'ArrowUp' || e.key === 'PageUp' ? step : -step));
+  });
+  $('af-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-place]'); if (b && FC.d) placeDefault(b.dataset.place); });
+  ['market', 'tf'].forEach((n) => $('asstForm')[n].addEventListener('change', formChart));
+  ['direction', 'entry_type'].forEach((n) => $('asstForm')[n].addEventListener('change', syncFormLines));
+  FL.forEach(([n]) => $('asstForm')[n].addEventListener('input', syncFormLines));
+
+  // the chart under a chat answer: the market now, the swings, the levels the answer used, and where the answer was given
+  async function mountMsgChart(box, m) {
+    const c = m.chart, holder = box.querySelector('.achart'), cap = box.querySelector('.cap');
+    try {
+      const [LW, d] = await Promise.all([loadLW(), chartFeed(c.mk, c.tf || 'H1')]);
+      if (!holder.isConnected || holder.dataset.done) return;
+      holder.dataset.done = '1';
+      const { series } = newChart(LW, holder, d, false);
+      const lines = [...(c.levels || []).map((l) => ({ price: l.price, color: KC[l.kind] || KC.level, title: l.label, style: ['inval', 'confirm'].includes(l.kind) ? 2 : 0 })),
+        ...(c.zones || []).flatMap((z) => [{ price: z.hi, color: KC.zone, title: `${z.label} (top)`, style: 1 }, { price: z.lo, color: KC.zone, title: `${z.label} (bottom)`, style: 1 }])];
+      for (const l of lines) series.createPriceLine({ price: l.price, color: l.color, lineWidth: 2, lineStyle: l.style, axisLabelVisible: true, title: l.title });
+      fitLevels(series, () => lines.map((l) => l.price));
+      const marks = pivotMarks(d), at = Date.parse(m.at), bar = d.rows.filter((r) => r[0] <= at).pop();
+      if (bar && d.rows[d.rows.length - 1][0] - bar[0] > 0) marks.push({ time: toSec(bar[0]), position: 'aboveBar', color: KC.entry, shape: 'square', text: 'answer' });
+      series.setMarkers(marks.sort((a, b) => a.time - b.time));
+      cap.textContent = `${d.name} · ${TFW[d.tf]} chart now · ${d.xm ? 'XM prices' : "Yahoo's prices"} · ${apx(d.price)}${c.from === 'swings' ? ' · the wave levels of the last swing' : ''}`;
+    } catch (e) { cap.textContent = e.message === 'locked' ? '' : `No chart: ${e.message}`; holder.remove(); }
+  }
+
   async function refreshAsst() {
     try { AS = await api('asst'); renderAsst(); }
     catch (e) { if (e.message !== 'locked') $('asstAlerts').innerHTML = `<p class="funnel">The assistant could not load: ${esc(e.message)}</p>`; }
@@ -1466,6 +1675,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     document.querySelectorAll('[data-atab]').forEach((b) => { const on = b.dataset.atab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
     ['setups', 'new', 'chat', 'alerts', 'learn'].forEach((x) => { $(`ap-${x}`).hidden = x !== t; });
     if (t === 'chat') { const log = $('chatLog'); log.scrollTop = log.scrollHeight; }
+    if (t === 'new') formChart();
   }
   document.querySelectorAll('[data-atab]').forEach((b) => b.addEventListener('click', () => setAtab(b.dataset.atab)));
   document.querySelector('#asst [role="tablist"]').addEventListener('keydown', (e) => {
@@ -1493,7 +1703,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     b.disabled = true; b.textContent = 'Reading the chart…'; msg.textContent = ''; msg.className = 'form-msg';
     try {
       await apiPost('asst-setup', body);
-      f.reset(); delete f.dataset.from; syncForm(); $('af-market').value = 'GOLD';
+      f.reset(); delete f.dataset.from; syncForm(); $('af-market').value = 'GOLD'; formChart();
       await refreshAsst(); setAtab('setups'); toast('Saved. The second opinion is on the setup card.');
     } catch (err) { if (err.message !== 'locked') { msg.textContent = err.message; msg.className = 'form-msg neg'; } }
     finally { b.disabled = false; b.textContent = 'Save and get a second opinion'; }

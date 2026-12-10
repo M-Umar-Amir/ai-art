@@ -6,6 +6,7 @@
 //                       The Trading Assistant (api/_lib/assistant.js, 9 Dec): GET op=asst; POST op=asst-setup (a new setup),
 //                       op=asst-act { id, act: trade | cancel | close | recheck | auto }, op=asst-rule { add | remove },
 //                       op=asst-chat { message }
+//                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
@@ -31,6 +32,10 @@ module.exports = async (req, res) => {
       return res.status(out.status || (out.error ? 502 : 200)).json(out);
     }
     if (req.method === 'GET' && op === 'asst') return res.status(200).json(await assistant.state());
+    if (req.method === 'GET' && op === 'asst-chart') {
+      const out = await assistant.chartData({ market: String(req.query.market || ''), tf: String(req.query.tf || '') });
+      return res.status(out.error ? 400 : 200).json(out);
+    }
     if (req.method === 'POST' && op.startsWith('asst-')) {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
       const out = op === 'asst-setup' ? await assistant.addSetup(b) : op === 'asst-act' ? await assistant.act(b)

@@ -96,6 +96,7 @@ const keyOf = (m) => Object.keys(own.ALL).find((k) => own.ALL[k] === m);
 // smooths that out), is added to every Yahoo candle the assistant uses, so all it shows and checks is in XM's prices.
 // No XM price yet: Yahoo's own, and it says so.
 const GAP_EVERY = 10 * 60000, GAP_KEEP = 24, GAP_AGE = 7 * 24 * HOUR;
+const WARM = ['GOLD', 'SILVER', 'NASDAQ', 'OIL', 'BTC'];   // the chart reader's five: their gap is sampled every check
 async function gapFor(k, y, nowMs, ref) {
   const m = own.ALL[k];
   if (!m) return { gap: 0, xm: false };
@@ -601,6 +602,10 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
       await say({ kind: 'news', text: `Big news: ${newsList(x.evs, nowMs)}. You have ${open ? 'a trade open' : 'a setup'} on ${names.join(' and ')}: prices can jump and hit stops in the spike.` });
     }
     if (due.size) await db().set(A.news, [...seenNews, ...due.keys()].slice(-100));
+    // 5. XM's gap kept fresh on the main markets, so a first chart or setup there is not on one late Yahoo price
+    await Promise.all(WARM.filter((k) => !px[k] && own.ALL[k]).map(async (k) => {
+      try { const y = await fc(own.ALL[k].yahoo, '5m', '1d'); await gapFor(k, y, nowMs, y.price); } catch (e) { /* the next check */ }
+    }));
     await db().set(A.marks, marks);
   } finally { await db().del(A.lock); }
   return out;
@@ -637,11 +642,128 @@ const imgOf = (u) => {
   if (tv) return `https://s3.tradingview.com/snapshots/${tv[1][0].toLowerCase()}/${tv[1]}.png`;
   return /^https:\/\/\S+\.(png|jpe?g|webp)(\?\S*)?$/i.test(u) ? u : null;
 };
+// The wave levels of a chart's last finished swing (the same swings the chat is given): where a wave 2 of it would be
+// wrong, its usual zone (50-61.8%) and the price that confirms wave 3.
+function waveLevels(c, dg) {
+  if (!c || c.length < 20) return null;
+  const zz = chartread.zigzag(c, 1.5 * chartread.atr(c)), P = zz.pivots;
+  if (P.length < 2) return null;
+  const a = P[P.length - 2], b = P[P.length - 1], lvl = (x) => round(b.p - (b.p - a.p) * x, dg);
+  return { up: b.p > a.p, inval: round(a.p, dg), confirm: round(b.p, dg), zone: [lvl(0.5), lvl(0.618)].sort((x, y) => x - y) };
+}
+
+// ---- charts on the page (10 Dec, the client: "a chart shows in setup and user adjust himself, same in chat it shows a
+// chart to support its answer"): the candles in XM's prices and the swings; the page draws them (Lightweight Charts) ----
+async function chartData({ market: mkt, tf }, { fetchChart, nowMs = Date.now() } = {}) {
+  const found = resolveMarket(mkt);
+  if (!found) return { error: 'Unknown market.' };
+  const T = TFS[tf] ? tf : 'H1';
+  let c;
+  try { c = await candlesFor(found.m, T, fetchChart, nowMs); } catch (e) { return { error: `No prices from Yahoo (${e.message}).` }; }
+  const dg = dgOf(found.m, c.price || 1);
+  const piv = c.rows.length >= 20 ? chartread.zigzag(c.rows, 1.5 * chartread.atr(c.rows)).pivots.slice(-10) : [];
+  return { mk: found.mk, name: found.m.name, symbol: found.m.symbol, tf: T, digits: dg, price: c.price, xm: !!c.xm, gap: c.gap || 0, at: iso(nowMs),
+    rows: c.rows, pivots: piv.map((p) => ({ t: c.rows[p.i][0], p: round(p.p, dg), type: p.type })) };
+}
+
+// The levels under a chat answer: the writer ends its answer with "CHART: 1-hour | invalidation 3713.7 | wave 2 zone
+// 3767.6-3784.3 | ..." (the line is taken out of the text); without one, the swing's wave levels. Plus the client's trade
+// and setup lines on that market. Levels further than 20% from the price are dropped (a misread number).
+const TFWORDS = { '15-minute': 'M15', '15m': 'M15', m15: 'M15', '1-hour': 'H1', '1h': 'H1', h1: 'H1', hourly: 'H1', '4-hour': 'H4', '4h': 'H4', h4: 'H4', daily: 'D1', d1: 'D1', '1d': 'D1' };
+const kindOf = (label) => (/stop/i.test(label) ? 'stop' : /invalid|wrong/i.test(label) ? 'inval' : /confirm/i.test(label) ? 'confirm' : /target|take profit|\btp/i.test(label) ? 'tp' : /entry|entered|sold|bought/i.test(label) ? 'entry' : 'level');
+const numOf = (s) => Number(String(s).replace(/,/g, ''));
+function chartLine(answer) {
+  const m = /^[ \t>*_-]*CHART:?\**[ \t]*(.+)$/im.exec(answer || '');
+  if (!m) return { text: answer, tf: null, levels: [], zones: [] };
+  const text = answer.replace(m[0], '').replace(/\n{3,}/g, '\n\n').trim();
+  let tf = null; const levels = [], zones = [];
+  for (const part of m[1].replace(/\*+/g, '').split('|').map((x) => x.trim()).filter(Boolean)) {
+    const t = TFWORDS[part.toLowerCase().replace(/\s+chart$/, '').replace(/\s+/g, '-')];
+    if (t) { tf = t; continue; }
+    const z = /^(.*?)[\s:=]*([\d,]*\.?\d+)\s*(?:-|–|to)\s*([\d,]*\.?\d+)\s*$/i.exec(part);
+    if (z && clean(z[1], 40)) { const lo = Math.min(numOf(z[2]), numOf(z[3])), hi = Math.max(numOf(z[2]), numOf(z[3])); if (lo > 0) zones.push({ label: clean(z[1], 40), lo, hi }); continue; }
+    const one = /^(.*?)[\s:=]*([\d,]*\.?\d+)\s*$/.exec(part);
+    if (one && clean(one[1], 40) && numOf(one[2]) > 0) levels.push({ label: clean(one[1], 40), price: numOf(one[2]), kind: kindOf(one[1]) });
+  }
+  return { text, tf, levels: levels.slice(0, 8), zones: zones.slice(0, 3) };
+}
+function replyChart(f, ctx, drawn, all) {
+  const price = ctx && ctx.price;
+  if (!(price > 0)) return null;
+  const near = (v) => v > 0 && Math.abs(v / price - 1) <= 0.2;
+  let levels = drawn.levels.filter((l) => near(l.price)), zones = drawn.zones.filter((z) => near(z.lo) && near(z.hi));
+  const from = levels.length || zones.length ? 'answer' : 'swings';
+  if (from === 'swings' && ctx.wave) {
+    const w = ctx.wave;
+    levels = [{ label: `a wave 2 is wrong ${w.up ? 'below' : 'above'}`, price: w.inval, kind: 'inval' }, { label: 'wave 3 confirmed past', price: w.confirm, kind: 'confirm' }];
+    zones = [{ label: 'usual wave 2 zone', lo: w.zone[0], hi: w.zone[1] }];
+  }
+  const mine = [];
+  for (const p of all.positions.filter((x) => x.mk === f.mk)) {
+    mine.push({ label: `your ${p.direction === 'BUY' ? 'buy' : 'sell'}`, price: p.entry, kind: 'entry' }, { label: 'your stop', price: p.sl, kind: 'stop' });
+    if (p.tp != null) mine.push({ label: 'your take profit', price: p.tp, kind: 'tp' });
+  }
+  const s = all.setups.find((x) => x.mk === f.mk && ['watching', 'ready'].includes(x.status));
+  if (s && !mine.length) {
+    if (s.entry != null) mine.push({ label: 'your entry', price: s.entry, kind: 'entry' });
+    mine.push({ label: 'your stop', price: s.sl, kind: 'stop' });
+    if (s.invalidation != null) mine.push({ label: 'your invalidation', price: s.invalidation, kind: 'inval' });
+    if (s.confirmation != null) mine.push({ label: 'your confirmation', price: s.confirmation, kind: 'confirm' });
+  }
+  for (const l of mine.filter((x) => near(x.price))) if (!levels.some((x) => Math.abs(x.price - l.price) <= price * 1e-5)) levels.push(l);
+  return { mk: f.mk, tf: drawn.tf || 'H1', levels: levels.slice(0, 10), zones, from };
+}
+
+// ---- links the client pastes (10 Dec): a TradingView snapshot (/x/ID: the picture, and the symbol from its page), an
+// idea (/chart/SYMBOL/ID-title: the picture, its title and the author's words), a saved chart layout (private to its
+// owner: nothing to read), or a picture. Only TradingView's pages are fetched (no other address: nothing internal can be
+// reached through the chat). Pollinations' free model no longer reads pictures (10 Dec: "This model does not support image
+// input"), so the symbol and the words carry it, plus the assistant's own chart of that market; a model that reads
+// pictures can be set with ASSISTANT_VISION_MODEL (and POLLINATIONS_TOKEN). ----
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+const TV = /^https:\/\/(?:[a-z]{2,3}\.|www\.)?tradingview\.com\//i;
+const unent = (s) => String(s || '').replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function metaOf(html, p) {
+  const a = new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]*content=["']([^"']*)["']`, 'i').exec(html)
+    || new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${p}["']`, 'i').exec(html);
+  return a ? unent(a[1]) : null;
+}
+async function readLink(u) {
+  const out = { url: u, image: imgOf(u), kind: 'picture' };
+  if (!TV.test(u)) return out.image ? out : { url: u, kind: 'page' };
+  out.kind = /\/x\/[A-Za-z0-9]{6,12}/.test(u) ? 'snapshot' : /\/chart\/[^/]+\/[A-Za-z0-9]{8}-/.test(u) ? 'idea' : /\/chart\//.test(u) ? 'layout' : 'page';
+  if (out.kind !== 'layout') {
+    try {
+      const r = await io.fetch(u, { headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html' }, signal: AbortSignal.timeout(6000) });
+      if (r.ok && TV.test(r.url || u)) {
+        const html = (await r.text()).slice(0, 600000);
+        out.title = clean(metaOf(html, 'og:title') || unent((/<title>([^<]*)<\/title>/i.exec(html) || [])[1]), 200) || null;
+        out.words = clean(metaOf(html, 'og:description') || metaOf(html, 'description'), 600) || null;
+        const og = metaOf(html, 'og:image');
+        if (!out.image && og && /^https:\/\/s3\.tradingview\.com\//i.test(og)) out.image = og;
+      }
+    } catch (e) { /* the link itself only */ }
+  }
+  const sym = (/\/chart\/([A-Za-z0-9.!_]{2,20})\/[A-Za-z0-9]{8}-/.exec(u) || [])[1] || (/\b[A-Z0-9_]+:([A-Z0-9.!_]{2,20})\b/.exec(out.title || '') || [])[1];
+  const f = sym ? resolveMarket(sym) : null;
+  if (sym) out.symbol = sym;
+  if (f) out.mk = f.mk;
+  return out;
+}
+function linkWords(l) {
+  const mk = l.mk ? ` (${own.ALL[l.mk].name}: its live chart is under "The charts now")` : '';
+  if (l.kind === 'snapshot') return `a TradingView snapshot${l.symbol ? ` of ${l.symbol}` : ''}${mk}${l.title ? `, "${l.title}"` : ''}`;
+  if (l.kind === 'idea') return `a TradingView idea${l.symbol ? ` on ${l.symbol}` : ''}${mk}: "${l.title || l.url}"${l.words ? `. The author writes: ${l.words}` : ''}`;
+  if (l.kind === 'layout') return 'a saved TradingView chart layout: only its owner can open it, so ask for a snapshot link instead (the camera icon, then "Copy link")';
+  if (l.kind === 'picture') return 'a picture';
+  return `a web page (${l.url}) that you cannot open`;
+}
+
 // What the chat knows about one market: the price on XM, the chart reader's reading and the swings on the 1-hour and
 // 4-hour charts, the client's open trade (live profit or loss) and setups there, its last closed trades, and the news.
 async function marketContext(f, { fetchChart, nowMs, all, events }) {
   let h1;
-  try { h1 = await candlesFor(f.m, 'H1', fetchChart, nowMs); } catch (e) { return `${f.m.name}: no prices right now (${e.message}).`; }
+  try { h1 = await candlesFor(f.m, 'H1', fetchChart, nowMs); } catch (e) { return { text: `${f.m.name}: no prices right now (${e.message}).`, price: null }; }
   const price = h1.price, dg = dgOf(f.m, price || 1), out = [];
   out.push(`${f.m.name} (XM symbol ${f.m.symbol}): price now ${price}, ${h1.xm ? `in XM's prices (Yahoo's ${f.m.yahoo} chart moved by ${h1.gap} to match XM)` : `in Yahoo's prices (${f.m.yahoo}; XM's own price is not available yet)`}.`);
   if (h1.rows.length >= 45) {
@@ -669,7 +791,7 @@ async function marketContext(f, { fetchChart, nowMs, all, events }) {
   }
   const N = newsFor(f.mk, events, nowMs, 12 * HOUR, 24 * HOUR);
   out.push(N.length ? `Big news for it (last 12 hours, next 24): ${newsList(N, nowMs)}.` : 'No high-impact news for it in the last 12 hours or the next 24.');
-  return out.join('\n');
+  return { text: out.join('\n'), price, wave: h1.rows.length >= 45 ? waveLevels(h1.rows, dg) : null };
 }
 
 async function chat({ message }, { fetchChart, nowMs, fetchImpl = fetch } = {}) {
@@ -679,7 +801,9 @@ async function chat({ message }, { fetchChart, nowMs, fetchImpl = fetch } = {}) 
   const all = await loadAll();
   // the markets of the conversation: named now, else in the client's last messages, else the open trade or the newest setup
   // (9 Dec: "existing order..." and "couldn't you access the chart?" named no market, so the assistant had no prices)
+  const links = await Promise.all([...new Set(text.match(/https:\/\/[^\s<>"]+/g) || [])].slice(0, 3).map((u) => readLink(u.replace(/[).,;!?]+$/, ''))));
   let mkts = marketsIn(text);
+  for (const l of links) if (l.mk && mkts.length < 2 && !mkts.some((x) => x.mk === l.mk)) mkts.push({ mk: l.mk, m: own.ALL[l.mk] });
   if (!mkts.length) mkts = all.chat.filter((m) => m.role === 'you').slice(0, 6).map((m) => marketsIn(m.text)).find((x) => x.length) || [];
   if (!mkts.length) {
     const k = [...all.positions.map((p) => p.mk), ...all.setups.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -687,30 +811,35 @@ async function chat({ message }, { fetchChart, nowMs, fetchImpl = fetch } = {}) 
     if (k) mkts = [{ mk: k, m: own.ALL[k] }];
   }
   const events = await calendar(t0).catch(() => []);
-  const charts = [];
-  for (const f of mkts) charts.push(await marketContext(f, { fetchChart, nowMs: t0, all, events }));
+  const ctxs = [];
+  for (const f of mkts) ctxs.push(await marketContext(f, { fetchChart, nowMs: t0, all, events }));
+  const charts = ctxs.map((c) => c.text);
+  const vision = process.env.ASSISTANT_VISION_MODEL || null;
+  const imgs = [...new Set(links.map((l) => l.image).filter(Boolean))].slice(0, 2);
   const rec = record(all.closed, all.setups);
   const live = all.setups.filter((s) => ['watching', 'ready', 'open'].includes(s.status)).slice(0, 12)
     .map((s) => `${s.market} ${s.direction} ${s.tf} ${s.status} entry ${s.entry_type === 'market' ? 'now' : s.entry} stop ${s.sl} tp ${s.tp1 ?? '-'} invalidation ${s.invalidation ?? '-'} wave ${s.wave || '-'}${s.notes ? ` notes: ${s.notes.slice(0, 160)}` : ''}`);
   const usd = newsFor('DXY', events, t0, 6 * HOUR, 24 * HOUR);
   const system = `You are the client's trading assistant on a paper-money experiment (epical.art/trade/experiment). You trade the client's own ideas: they share setups (entry, stop, take profit, trailing stop, Elliott wave count, Fibonacci levels) and you give an honest second opinion, alert them, and trade your $5,000 paper account only when they tap "Trade it" (or allowed it to trade by itself). Their MT5 account is theirs: you never trade it.
-What you can see: the live prices and the swings of the charts under "The charts now" below, read again for every message (Yahoo's charts moved onto XM's prices, the prices the client trades). So never say you cannot see or access the chart or the market: answer from these numbers and quote them. What you cannot see is the client's own drawing (their wave labels and lines): when a count depends on it, say what the swings below show first, then ask for the start and end prices or a TradingView snapshot link.
+What you can see: the live prices and the swings of the charts under "The charts now" below, read again for every message (Yahoo's charts moved onto XM's prices, the prices the client trades). So never say you cannot see or access the chart or the market: answer from these numbers and quote them. ${vision && imgs.length ? 'When they attach a chart picture, read it.' : 'What you cannot see is any picture or the client\'s own drawing (their wave labels and lines): when a count depends on it, say what the swings below show first, then ask for the start and end prices.'}
+A chart is drawn under your answer: end your answer with one line in exactly this form, naming the chart and the levels you used (at most 6; a zone as low-high): "CHART: 1-hour | invalidation 3713.7 | wave 2 zone 3767.6-3784.3 | confirmation 3854.9". Use 15-minute, 1-hour, 4-hour or daily. Leave the line out when no market is discussed.
 When the client suggests a wave count, test it on the swings: name the wave's start and end prices, the price where the count is wrong (the invalidation), the usual retracement zone in prices, and what would confirm it; then give the main alternative count with its own levels. When they talk about a trade, give its live profit or loss in dollars and how far the stop is. Mention big news when it matters: prices jump around it.
 Plain English, short (3 to 8 sentences unless they ask for more), numbers rather than adjectives, no jargon without a one-line explanation. Never promise profit; say when something is uncertain. Time now: ${iso(t0).slice(0, 16).replace('T', ' ')} UTC.
 ${METHOD}
 The client's own rules: ${all.rules.length ? all.rules.map((r) => r.text).join(' | ') : 'none written yet'}.
 Their record: ${rec.n} closed trades, ${rec.won} won, ${rec.avgR == null ? 'no average yet' : `${rec.avgR}R average`}; ${rec.invalidated} counts invalidated before entry. ${rec.notes.join(' ')}
 Live setups: ${live.length ? live.join(' || ') : 'none'}.
-Latest alerts: ${all.alerts.slice(0, 5).map((a) => `${dayTime(Date.parse(a.at))} ${a.text}`).join(' || ') || 'none'}.
+${links.length ? `Links in this message: ${links.map(linkWords).join('; ')}.\n` : ''}Latest alerts: ${all.alerts.slice(0, 5).map((a) => `${dayTime(Date.parse(a.at))} ${a.text}`).join(' || ') || 'none'}.
 US news (moves gold, oil, US indexes and Bitcoin): ${usd.length ? newsList(usd, t0) : 'nothing high-impact in the last 6 hours or the next 24'}.
 The charts now:
 ${charts.length ? charts.join('\n\n') : 'No market named yet: ask which market they mean.'}`;
   const history = all.chat.slice(0, 10).reverse().map((m) => ({ role: m.role === 'you' ? 'user' : 'assistant', content: m.text }));
-  const imgs = [...new Set((text.match(/https:\/\/\S+/g) || []).map(imgOf).filter(Boolean))].slice(0, 2);
   const ask = async (withImgs) => {
-    const content = withImgs && imgs.length ? [{ type: 'text', text }, ...imgs.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : text;
-    const r = await fetchImpl('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
-      body: JSON.stringify({ model: 'openai', private: true, messages: [{ role: 'system', content: system }, ...history, { role: 'user', content }] }), signal: AbortSignal.timeout(50000) });
+    const pics = withImgs && vision && imgs.length;
+    const content = pics ? [{ type: 'text', text }, ...imgs.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : text;
+    const headers = { 'Content-Type': 'application/json', 'User-Agent': UA, ...(process.env.POLLINATIONS_TOKEN ? { Authorization: `Bearer ${process.env.POLLINATIONS_TOKEN}` } : {}) };
+    const r = await fetchImpl('https://text.pollinations.ai/openai', { method: 'POST', headers,
+      body: JSON.stringify({ model: pics ? vision : 'openai', private: true, messages: [{ role: 'system', content: system }, ...history, { role: 'user', content }] }), signal: AbortSignal.timeout(50000) });
     if (r.status === 402 || r.status === 429) throw new Error('the free AI writer has used up its free allowance for now');
     if (!r.ok) throw new Error(`the free AI writer answered ${r.status}`);
     const j = await r.json(), out = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
@@ -720,12 +849,17 @@ ${charts.length ? charts.join('\n\n') : 'No market named yet: ask which market t
   let answer, note = null;
   try { answer = await ask(true); }
   catch (e) {
-    if (!imgs.length) return { error: e.message };
-    try { answer = await ask(false); note = 'It could not open the picture, so this answer is from your words only.'; } catch (e2) { return { error: e2.message }; }
+    if (!(vision && imgs.length)) return { error: e.message };
+    try { answer = await ask(false); note = 'It could not open the picture, so this answer is from your words and its own chart only.'; } catch (e2) { return { error: e2.message }; }
   }
+  if (imgs.length && !vision) note = 'The free AI writer cannot see pictures: it used the link\'s symbol and words, and its own live chart of that market.';
+  if (links.some((l) => l.kind === 'layout')) note = [note, 'A saved TradingView layout link opens only for its owner: share a snapshot instead (the camera icon, then "Copy link").'].filter(Boolean).join(' ');
+  const drawn = chartLine(answer);
+  answer = drawn.text || answer;
+  const chart = mkts.length ? replyChart(mkts[0], ctxs[0], drawn, all) : null;
   const done = nowMs == null ? Math.max(Date.now(), t0 + 1) : t0 + 1;
   const mine = { at: iso(t0), role: 'you', text }, theirs = { at: iso(done), role: 'assistant', text: clean(answer, 6000), ...(note ? { note } : {}), ...(imgs.length ? { images: imgs } : {}),
-    ...(mkts.length ? { markets: mkts.map((x) => x.mk) } : {}) };
+    ...(mkts.length ? { markets: mkts.map((x) => x.mk) } : {}), ...(chart ? { chart } : {}) };
   await db().lpush(A.chat, mine);
   await db().lpush(A.chat, theirs);
   await db().ltrim(A.chat, 0, KEEP_CHAT - 1);
@@ -744,4 +878,4 @@ async function eaAlerts(nowMs = Date.now()) {
 }
 
 module.exports = { A, START_BALANCE, TFS, io, resolveMarket, marketsIn, reading, record, opinion, addSetup, act, check, walk, state, setRules, chat, eaAlerts, imgOf,
-  gapFor, calendar, newsFor, structure };
+  gapFor, calendar, newsFor, structure, chartData, chartLine, readLink, waveLevels };

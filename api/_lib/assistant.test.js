@@ -190,13 +190,21 @@ test('the chart readers\' new setups become alerts the client can copy; chat ans
   assert.equal(r.reply.text, 'Looks fine.');
   assert.match(sent.messages[0].content, /Only buy gold after a 0\.618 pullback/);
   assert.match(sent.messages[0].content, /invalidation level/);
-  assert.deepEqual(sent.messages[sent.messages.length - 1].content[1], { type: 'image_url', image_url: { url: 'https://s3.tradingview.com/snapshots/a/AbCdEf12.png' } });
-  // the picture fails: it answers from the words and says so
-  let n = 0;
-  const flaky = async (url, o) => { n++; const b = JSON.parse(o.body); return Array.isArray(b.messages[b.messages.length - 1].content) ? { ok: false, status: 400 } : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'From your words.' } }] }) }; };
-  const r2 = await asst.chat({ message: 'and this https://example.com/c.png' }, { fetchImpl: flaky, fetchChart: async () => { throw new Error('offline'); }, nowMs: U(11) });
-  assert.equal(n, 2);
-  assert.match(r2.reply.note, /could not open the picture/);
+  // the free AI writer cannot see pictures (10 Dec): the words go, and the note says so
+  assert.equal(typeof sent.messages[sent.messages.length - 1].content, 'string');
+  assert.match(r.reply.note, /cannot see pictures/);
+  // with a model that reads pictures: the snapshot goes as a picture; if it fails, it answers from the words and says so
+  process.env.ASSISTANT_VISION_MODEL = 'vision-test';
+  try {
+    let n = 0, firstModel = null;
+    const flaky = async (url, o) => { n++; const b = JSON.parse(o.body); if (n === 1) firstModel = b.model;
+      if (Array.isArray(b.messages[b.messages.length - 1].content)) { assert.deepEqual(b.messages[b.messages.length - 1].content[1], { type: 'image_url', image_url: { url: 'https://s3.tradingview.com/snapshots/a/AbCdEf12.png' } }); return { ok: false, status: 400 }; }
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'From your words.' } }] }) }; };
+    const r2 = await asst.chat({ message: 'and this https://www.tradingview.com/x/AbCdEf12/' }, { fetchImpl: flaky, fetchChart: async () => { throw new Error('offline'); }, nowMs: U(11) });
+    assert.equal(n, 2);
+    assert.equal(firstModel, 'vision-test');
+    assert.match(r2.reply.note, /could not open the picture/);
+  } finally { delete process.env.ASSISTANT_VISION_MODEL; }
   st = await asst.state();
   assert.deepEqual(st.chat.map((m) => m.role), ['you', 'assistant', 'you', 'assistant']);
 });
@@ -285,5 +293,81 @@ test('chat: it keeps the market of the conversation and gets the swings with pri
     mem.set(asst.A.chat, []);
     const r2 = await asst.chat({ message: 'how is it going?' }, { fetchImpl, fetchChart: yahoo(feed), nowMs: U(10, 40) });
     assert.deepEqual(r2.reply.markets, ['GOLD']);
+  } finally { asst.io.fetch = NO_NEWS; }
+});
+
+test('charts: the candles in XM\'s prices with the swings; the chart under a chat answer from its CHART line, else the swing\'s wave levels, with the client\'s trade lines', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [[U(10), last, last + 1, last - 1, last]], price: last };
+  asst.io.quote = async () => ({ mid: last - 26 });
+  try {
+    const c = await asst.chartData({ market: 'XAUUSD', tf: 'H1' }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+    assert.equal(c.mk, 'GOLD');
+    assert.equal(c.xm, true);
+    assert.equal(c.digits, 2);
+    assert.equal(c.rows.length, 120);
+    assert.equal(c.rows[c.rows.length - 1][4], Math.round((hourly[hourly.length - 1][4] - 26) * 100) / 100, 'XM\'s prices');
+    assert.ok(c.pivots.length >= 2 && c.pivots.every((p) => ['H', 'L'].includes(p.type) && p.t > 0));
+    assert.match((await asst.chartData({ market: 'Tesla Motors' })).error, /Unknown market/);
+  } finally { asst.io.quote = async () => null; }
+  mem.clear();   // Yahoo's own prices from here
+
+  // the CHART line: read, taken out of the text, a misread level (far from the price) dropped
+  const d = asst.chartLine('Wave 2 is still possible.\n\n**CHART: 4-hour | invalidation 3,713.7 | wave 2 zone 3767.6–3784.3 | target 3900 | typo 37.5**');
+  assert.equal(d.text, 'Wave 2 is still possible.');
+  assert.equal(d.tf, 'H4');
+  assert.deepEqual(d.levels.map((l) => [l.label, l.price, l.kind]), [['invalidation', 3713.7, 'inval'], ['target', 3900, 'tp'], ['typo', 37.5, 'level']]);
+  assert.deepEqual(d.zones, [{ label: 'wave 2 zone', lo: 3767.6, hi: 3784.3 }]);
+
+  const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'market', sl: last - 25 }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+  await asst.act({ id: s.id, act: 'trade' }, { fetchChart: yahoo(feed), nowMs: U(10, 21) });
+  const say = (content) => async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) });
+  const lv = Math.round(last * 100) / 100;
+  const r = await asst.chat({ message: 'gold?' }, { fetchImpl: say(`Above ${lv - 20} it holds.\nCHART: 1-hour | support ${lv - 20} | far off 10`), fetchChart: yahoo(feed), nowMs: U(10, 30) });
+  assert.equal(r.reply.text, `Above ${lv - 20} it holds.`);
+  assert.equal(r.reply.chart.mk, 'GOLD');
+  assert.equal(r.reply.chart.from, 'answer');
+  assert.deepEqual(r.reply.chart.levels.map((l) => l.label), ['support', 'your buy', 'your stop'], 'the far level is dropped; the open trade is drawn');
+  const r2 = await asst.chat({ message: 'and now?' }, { fetchImpl: say('No change.'), fetchChart: yahoo(feed), nowMs: U(10, 40) });
+  assert.equal(r2.reply.chart.from, 'swings');
+  assert.deepEqual(r2.reply.chart.levels.slice(0, 2).map((l) => l.kind), ['inval', 'confirm']);
+  assert.equal(r2.reply.chart.zones.length, 1);
+  assert.ok(r2.reply.chart.zones[0].lo < r2.reply.chart.zones[0].hi);
+});
+
+test('links: a TradingView snapshot gives its market (the chart is read for it); an idea its words; a saved layout is explained; no other page is fetched', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [[U(10), last, last + 1, last - 1, last]], price: last };
+  const fetched = [];
+  const page = (title, desc, img) => `<html><head><title>${title} — TradingView</title><meta property="og:title" content="${title}" />${desc ? `<meta property="og:description" content="${desc}" />` : ''}<meta property="og:image" content="${img}" /></head></html>`;
+  asst.io.fetch = async (url) => {
+    fetched.push(url);
+    if (/\/x\/5f41Dj58/.test(url)) return { ok: true, url, text: async () => page('IC:XAUUSD Chart Image by someone', '', 'https://s3.tradingview.com/snapshots/5/5f41Dj58.png') };
+    if (/\/chart\/XAUUSD\/16hRf9Rk-/.test(url)) return { ok: true, url, text: async () => page('GOLD - Countertrend correction before NFP for IC:XAUUSD by RLinda', 'Gold is consolidating in the 3550&ndash;3700 range &amp; the trend is down.', 'https://s3.tradingview.com/1/16hRf9Rk_big.png') };
+    return { ok: false, status: 503 };
+  };
+  try {
+    const snap = await asst.readLink('https://www.tradingview.com/x/5f41Dj58/');
+    assert.deepEqual([snap.kind, snap.symbol, snap.mk, snap.image], ['snapshot', 'XAUUSD', 'GOLD', 'https://s3.tradingview.com/snapshots/5/5f41Dj58.png']);
+    const idea = await asst.readLink('https://www.tradingview.com/chart/XAUUSD/16hRf9Rk-GOLD-Countertrend-correction-before-NFP/');
+    assert.deepEqual([idea.kind, idea.mk, idea.image], ['idea', 'GOLD', 'https://s3.tradingview.com/1/16hRf9Rk_big.png']);
+    assert.match(idea.words, /the trend is down/);
+    assert.equal((await asst.readLink('https://www.tradingview.com/chart/AbCd1234/')).kind, 'layout');
+    const n0 = fetched.length;
+    assert.equal((await asst.readLink('https://192.168.0.1/admin')).kind, 'page');
+    assert.equal((await asst.readLink('https://example.com/c.png')).image, 'https://example.com/c.png');
+    assert.equal(fetched.length, n0, 'nothing but TradingView is fetched');
+
+    let sys = null;
+    const fetchImpl = async (url, o) => { sys = JSON.parse(o.body).messages[0].content; return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Read.' } }] }) }; };
+    const r = await asst.chat({ message: 'what do you think of my count? https://www.tradingview.com/x/5f41Dj58/' }, { fetchImpl, fetchChart: yahoo(feed), nowMs: U(10, 30) });
+    assert.deepEqual(r.reply.markets, ['GOLD'], 'the market of the snapshot');
+    assert.match(sys, /Links in this message: a TradingView snapshot of XAUUSD \(Gold: its live chart is under "The charts now"\)/);
+    assert.match(sys, /Gold \(XM symbol GOLD\): price now/);
+    assert.match(r.reply.note, /cannot see pictures/);
+    const r2 = await asst.chat({ message: 'https://www.tradingview.com/chart/AbCd1234/' }, { fetchImpl, fetchChart: yahoo(feed), nowMs: U(10, 31) });
+    assert.match(r2.reply.note, /opens only for its owner: share a snapshot instead/);
   } finally { asst.io.fetch = NO_NEWS; }
 });
