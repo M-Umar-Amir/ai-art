@@ -540,7 +540,7 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart })
     const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread: 0, sellSpreadInRisk: false, rules: RULES_SC }, now);
     if (!size.ok) { stats.blocked++; writes.logs.sc.push({ ...entry, act: 'blocked', why: size.why }); continue; }
     const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(j.en, dg), sl: round(j.sl, dg), tp: round(j.tp, dg),
-      target: '1 ATR', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread: 0, edge: null,
+      target: j.exit === 'dav' ? 'day average' : '1 ATR', exit: j.exit, risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread: 0, edge: null,
       sc: { mk, yahoo: m.yahoo, c1: isoOf(k[j.i][0]), atr: Number(j.atr.toPrecision(8)) }, why: j.why };
     acct.positions.push(p);
     marks[p.id] = px[mk].price;

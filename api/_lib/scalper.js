@@ -12,7 +12,9 @@
 //     it fell (a sell mirrored);
 //   - stretched: a buy only below the 200-candle average, a sell only above it (fading the stretch);
 //   - hours: all, except 20:30-23:30 UTC (rollover), Saturdays and Fridays from 19:30 UTC (the weekend gap);
-//   - entry at the next candle's open; stop 0.05 ATR beyond the candle's low (buy) or high (sell); target 1 ATR away;
+//   - entry at the next candle's open; stop 0.05 ATR beyond the candle's low (buy) or high (sell); since 10 Dec evening the
+//     target is the DAY'S AVERAGE PRICE (UTC day so far, average of (high+low+close)/3, as known when each candle opens; the
+//     trade is only taken when that average is on the profit side of the entry); trades opened before keep their 1 ATR target;
 //     closed at the 24th candle's close if neither (a stop and target in one candle = stop; a gap past the stop = the open);
 //   - account (the plan's): 0.5% of the balance at risk, one trade per market, 4 losing trades in a row = 15 minutes
 //     pause, no new trade for the rest of a UTC day once it lost 3% of that day's starting balance.
@@ -21,18 +23,23 @@
 // markets, per $10 risked, no spread: picked on Jan 2025 - May 2026 +2.85 (7,488 trades); unseen Jun - Nov 2026 +1.48 +-0.44
 // (2,774); unseen Yahoo 14 Sep - 10 Dec +2.35 +-0.78 (1,542, 18 a day). The first version (10 Dec morning: 24-candle
 // extreme, 07-17 UTC only) made ~6 a day: +0.92 / +3.60. With XM's spread these rules lose (stops of a few ticks).
+// 10 Dec evening (user: "search web like my scalper works and see if you can find improvement", then "yes"): exit at the day's
+// average price instead of 1 ATR (ml-lab/scripts/scalper_improve.js, out/scalper_improve.log; from the web research: exit at
+// the mean). No spread, per $10: picked +3.19 (6,912 trades); unseen Jun - Nov +3.04 +-0.84 (2,541); unseen Yahoo +4.65 +-2.29
+// (1,430, ~20 a day). With XM's spread still a loss (-3.99 / -4.18 / -4.95): nothing of the 864 versions tested survived it.
 const universe = require('./universe41');
 
 const M5 = 300000;
-const RULE = { maxRange: 0.55, maxBody: 0.25, prevN: 3, look: 12, bb: 20, ema: 200, buf: 0.05, target: 1, hold: 24,
+const RULE = { maxRange: 0.55, maxBody: 0.25, prevN: 3, look: 12, bb: 20, ema: 200, buf: 0.05, target: 1, exit: 'dav', hold: 24,
   riskPct: 0.5, dayLossPct: 3, lossRun: 4, pauseMin: 15 };
 const SETTLE_MS = 15 * 60000;          // Yahoo's futures prices are ~10 minutes late: a candle is judged 15 minutes after it closes
 const CATCHUP_MS = 3 * 3600000;        // after missed runs, candles older than this are only marked as seen
 const START = 5000;
-const STUDY = { at: '2026-12-10', spread: 'none', perDay: 18, pick: { from: '2025-01-01', to: '2026-05-31', per10: 2.85, trades: 7488 },
-  unseen1: { from: '2026-06-01', to: '2026-11-13', per10: 1.48, se10: 0.44, trades: 2774 },
-  unseen2: { from: '2026-09-14', to: '2026-12-10', per10: 2.35, se10: 0.78, trades: 1542 },
-  withSpread: { pick: -2.66, unseen1: -2.48, unseen2: -3.06 }, planDefaults: { pick: -1.61, unseen1: -1.69, unseen2: -1.23, noSpread: -0.52 },
+const STUDY = { at: '2026-12-10', spread: 'none', perDay: 20, exit: 'the day\'s average price', pick: { from: '2025-01-01', to: '2026-05-31', per10: 3.19, trades: 6912 },
+  unseen1: { from: '2026-06-01', to: '2026-11-13', per10: 3.04, se10: 0.84, trades: 2541 },
+  unseen2: { from: '2026-09-14', to: '2026-12-10', per10: 4.65, se10: 2.29, trades: 1430 },
+  before: { exit: '1 ATR', unseen1: 1.48, unseen2: 2.35 },
+  withSpread: { pick: -3.99, unseen1: -4.18, unseen2: -4.95 }, planDefaults: { pick: -1.61, unseen1: -1.69, unseen2: -1.23, noSpread: -0.52 },
   win: 0.27 };
 const MARKETS = Object.fromEntries(universe.LIST.map(([key, name, group, symbol, yahoo]) => [key, { key, name, group, symbol, yahoo }]));
 
@@ -52,7 +59,13 @@ function indicators(k) {
   }
   let e = n ? k[0][4] : 0;
   for (let i = 1; i < n; i++) { e += (2 / (RULE.ema + 1)) * (k[i][4] - e); if (i >= RULE.ema) ema[i] = e; }
-  return { atr, lo, hi, ema };
+  return { atr, lo, hi, ema, dav: dayAverage(k) };
+}
+// the day's average price after each candle: UTC day so far, average of (high + low + close) / 3 (no volume in the data)
+function dayAverage(k) {
+  const out = new Array(k.length).fill(null); let day = -1, s = 0, n = 0;
+  for (let i = 0; i < k.length; i++) { const d = Math.floor(k[i][0] / 86400000); if (d !== day) { day = d; s = 0; n = 0; } s += (k[i][2] + k[i][3] + k[i][4]) / 3; n++; out[i] = s / n; }
+  return out;
 }
 
 // The rule on candle i: null, or { side: 'BUY'|'SELL', entry index, stop, target, why }
@@ -79,21 +92,24 @@ function judge(k, ind, i) {
   if (side > 0 ? !(c <= E) : !(c > E)) return null;             // stretched against the 200-candle average
   const en = k[i + 1][1], sl = side > 0 ? l - RULE.buf * A : h + RULE.buf * A;
   if (!(side * (en - sl) > 0)) return null;
-  const tp = en + side * RULE.target * A;
+  const tp = RULE.exit === 'dav' ? ind.dav[i] : en + side * RULE.target * A;
+  if (!(side * (tp - en) > 0)) return null;                       // the day's average must be on the profit side
   const why = `short ${side > 0 ? 'falling' : 'rising'}-run candle (range ${(R / A).toFixed(2)} ATR) at the ${side > 0 ? 'lowest low' : 'highest high'} of 12 candles, ${side > 0 ? 'below' : 'above'} the 200-candle average`;
-  return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp, atr: A, why };
+  return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp, atr: A, exit: RULE.exit, why: why + (RULE.exit === 'dav' ? '; target: back to the day\'s average price' : '') };
 }
 
 // Where a trade ends on the candles after it opened: { price, reason, at } or null (still open). k from the entry candle on.
+// p.exit 'dav' (since 10 Dec evening): the target is the day's average as known when each candle opens (the one before it).
 function exitOf(p, k) {
-  const side = p.direction === 'BUY' ? 1 : -1, from = Date.parse(p.opened_at);
+  const side = p.direction === 'BUY' ? 1 : -1, from = Date.parse(p.opened_at), dav = p.exit === 'dav' ? dayAverage(k) : null;
   let held = 0;
   for (let q = 0; q < k.length; q++) {
     const [t, o, h, l, c] = k[q];
     if (t < from) continue;
     if (held > 0 && (side > 0 ? o <= p.sl : o >= p.sl)) return { price: o, reason: 'stop-loss', at: t + M5 };
     if (side > 0 ? l <= p.sl : h >= p.sl) return { price: p.sl, reason: 'stop-loss', at: t + M5 };
-    if (side > 0 ? h >= p.tp : l <= p.tp) return { price: p.tp, reason: 'target', at: t + M5 };
+    const tp = dav ? (q > 0 ? dav[q - 1] : null) : p.tp, en = p.entry != null ? p.entry : p.en;
+    if (tp != null && (!dav || side * (tp - en) > 0) && (side > 0 ? h >= tp : l <= tp)) return { price: tp, reason: 'target', at: t + M5 };
     held++;
     if (held >= RULE.hold) return { price: c, reason: 'time-limit', at: t + M5 };
   }
@@ -115,4 +131,4 @@ async function load({ fetchChart, nowMs = Date.now(), keys = Object.keys(MARKETS
   return out;
 }
 
-module.exports = { RULE, START, STUDY, MARKETS, SETTLE_MS, CATCHUP_MS, M5, indicators, judge, exitOf, load };
+module.exports = { RULE, START, STUDY, MARKETS, SETTLE_MS, CATCHUP_MS, M5, indicators, dayAverage, judge, exitOf, load };

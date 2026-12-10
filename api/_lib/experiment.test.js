@@ -703,7 +703,7 @@ function scalpSeries() {
   for (let q = 0; q < n0; q++, t += M5) k.push([t, 100, 100.5, 99.5, 100]);
   for (let q = 0; q < fall; q++, t += M5) { const o = c; c = +(o - 0.33).toFixed(2); k.push([t, o, o + 0.1, +(c - 0.1).toFixed(2), c]); }
   k.push([t, c, c + 0.04, c - 0.16, c + 0.01]); t += M5;           // the doji (range 0.2, body 0.01) at the 24-candle low
-  for (let q = 0; q < 6; q++, t += M5) { const o = k[k.length - 1][4]; k.push([t, o, o + 0.3, o - 0.05, o + 0.25]); }
+  for (let q = 0; q < 6; q++, t += M5) { const o = k[k.length - 1][4]; k.push([t, o, o + 1.6, o - 0.05, o + 1.5]); }   // back up to the day's average
   return k;
 }
 test('the scalper finds a short candle at a 12-candle low below the 200-candle average, and its exit', () => {
@@ -714,10 +714,16 @@ test('the scalper finds a short candle at a 12-candle low below the 200-candle a
   assert.equal(j.side, 'BUY');
   assert.equal(j.en, k[i + 1][1], 'entry at the next candle\'s open');
   assert.ok(Math.abs(j.sl - (k[i][3] - 0.05 * ind.atr[i])) < 1e-9, 'stop 0.05 ATR below the low');
-  assert.ok(Math.abs(j.tp - (j.en + ind.atr[i])) < 1e-9, 'target 1 ATR above the entry');
+  assert.ok(Math.abs(j.tp - ind.dav[i]) < 1e-9 && j.tp > j.en, 'target: the day\'s average, above the entry');
+  assert.equal(j.exit, 'dav');
   assert.equal(scalper.judge(k, ind, i - 1), null, 'a falling candle is not a setup');
-  const ex = scalper.exitOf({ direction: 'BUY', opened_at: new Date(j.entryAt).toISOString(), sl: j.sl, tp: j.tp }, k);
+  const ex = scalper.exitOf({ direction: 'BUY', opened_at: new Date(j.entryAt).toISOString(), sl: j.sl, tp: j.tp, exit: 'dav', entry: j.en }, k);
   assert.equal(ex.reason, 'target');
+  const q = k.findIndex((b) => b[0] + 300000 === ex.at);
+  assert.ok(Math.abs(ex.price - scalper.dayAverage(k)[q - 1]) < 1e-9, 'closed at the day\'s average known when that candle opened');
+  // a trade opened before the switch keeps its fixed target
+  const old = scalper.exitOf({ direction: 'BUY', opened_at: new Date(j.entryAt).toISOString(), sl: j.sl, tp: j.en + 0.5, entry: j.en }, k);
+  assert.equal(old.price, j.en + 0.5);
   // in the rollover hours (20:30-23:30 UTC) the same candle is not taken
   const late = k.map((b) => [b[0] + 11 * 3600000, ...b.slice(1)]);
   assert.equal(scalper.judge(late, scalper.indicators(late), i), null);
@@ -741,7 +747,8 @@ test('the scalper bot trades its 5-minute setups with no spread, closes them in 
   const c = sc.closed[0];
   assert.equal(c.reason, 'target');
   assert.equal(c.spread, 0);
-  assert.ok(c.pnl > 0 && Math.abs(c.r - 1 / ((c.entry - c.sl) / (c.tp - c.entry))) < 0.2, 'about +1 ATR / stop distance');
+  assert.ok(c.pnl > 0 && c.exit > c.entry && Math.abs(c.r - (c.exit - c.entry) / (c.entry - c.sl)) < 0.05, 'closed at the day\'s average: R = move / stop distance');
+  assert.equal(c.target, 'day average');
   assert.ok(Math.abs(c.risk_amount - 5000 * 0.005) <= 5000 * 0.005 * 0.2 + 0.01, '0.5% of $5,000 within a lot step');
   assert.equal(sc.balance, Math.round((5000 + c.pnl) * 100) / 100);
   assert.equal(sc.stats.taken, 1);
