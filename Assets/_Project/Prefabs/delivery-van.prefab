@@ -104,7 +104,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: DallasDash.Runtime::DallasDash.Gameplay.Blinker
   perSecond: 1.4
---- !u!1 &3902241384103974307
+--- !u!1 &5386620422417128094
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -112,10 +112,10 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 8672816840975981974}
-  - component: {fileID: 7644028194076720712}
-  - component: {fileID: 1261223602902720804}
-  - component: {fileID: 276001608124813580}
+  - component: {fileID: 5985732999217600003}
+  - component: {fileID: 3477907111902950379}
+  - component: {fileID: 3551761522259439277}
+  - component: {fileID: 5001329459100643592}
   m_Layer: 0
   m_Name: Hazard
   m_TagString: Untagged
@@ -123,13 +123,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &8672816840975981974
+--- !u!4 &5985732999217600003
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3902241384103974307}
+  m_GameObject: {fileID: 5386620422417128094}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0.72, y: 1.0660824, z: -2.52}
@@ -138,21 +138,21 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1411947463535220284}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!33 &7644028194076720712
+--- !u!33 &3477907111902950379
 MeshFilter:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3902241384103974307}
+  m_GameObject: {fileID: 5386620422417128094}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!23 &1261223602902720804
+--- !u!23 &3551761522259439277
 MeshRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3902241384103974307}
+  m_GameObject: {fileID: 5386620422417128094}
   m_Enabled: 1
   m_CastShadows: 1
   m_ReceiveShadows: 1
@@ -195,13 +195,13 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!114 &276001608124813580
+--- !u!114 &5001329459100643592
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3902241384103974307}
+  m_GameObject: {fileID: 5386620422417128094}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 964da912cf8c9a94b8878e416e71dbbd, type: 3}
@@ -239,7 +239,7 @@ Transform:
   m_Children:
   - {fileID: 899095563116011308}
   - {fileID: 14532733043070696}
-  - {fileID: 8672816840975981974}
+  - {fileID: 5985732999217600003}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &5182615486482815377

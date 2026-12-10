@@ -10,7 +10,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1232571626716898521}
   - component: {fileID: 5854807490258373475}
-  - component: {fileID: 3112910433610479448}
   m_Layer: 0
   m_Name: nova-runner
   m_TagString: Untagged
@@ -46,23 +45,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e9ed129e02edbfa4dbbeaa25f172da6c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: DallasDash.Runtime::DallasDash.Gameplay.RunnerMotion
-  body: {fileID: 0}
+  body: {fileID: 7822019511894124657}
   gear: []
---- !u!114 &3112910433610479448
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3303894671029023875}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc542ab5b4c7d8f45979652a932a9ac7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: DallasDash.Runtime::DallasDash.Gameplay.Bobber
-  stepsPerSecond: 6
-  bounce: 0.025
-  sway: 5
 --- !u!1001 &5130949378743828465
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -123,5 +107,10 @@ PrefabInstance:
 --- !u!4 &302955915544838318 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 4828029820639002463, guid: e712b40cd7f28fc4da5507785771e149, type: 3}
+  m_PrefabInstance: {fileID: 5130949378743828465}
+  m_PrefabAsset: {fileID: 0}
+--- !u!137 &7822019511894124657 stripped
+SkinnedMeshRenderer:
+  m_CorrespondingSourceObject: {fileID: 3150740779947186048, guid: e712b40cd7f28fc4da5507785771e149, type: 3}
   m_PrefabInstance: {fileID: 5130949378743828465}
   m_PrefabAsset: {fileID: 0}

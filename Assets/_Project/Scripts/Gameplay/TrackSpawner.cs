@@ -660,9 +660,11 @@ namespace DallasDash.Gameplay
                 if (!def || def.id == "streetcar") return null;
             }
             // Another courier rides toward its meeting point from behind it, so it needs its lane clear for that
-            // stretch; otherwise put something that stands still there instead.
+            // stretch; otherwise put something that stands still there instead. That stretch must also keep out of
+            // the coupon zone and the parked e-bike: it clears the pickups on its way, and those are pickups too
+            // (10 Dec 2026: a courier spawned just past the coupon deleted it, neither won nor missed).
             float path = def.drift * (z - GameManager.Instance.Distance) + def.size.z + 2f;
-            if (def.drift > 0f && !LaneClearBehind(lane, z, path))
+            if (def.drift > 0f && (!LaneClearBehind(lane, z, path) || LaneReservedBetween(lane, z - path, z + def.size.z)))
             {
                 for (int tries = 0; tries < 6 && def.drift > 0f; tries++) def = WeightedObstacle();
                 if (def.drift > 0f) return null;
@@ -748,7 +750,7 @@ namespace DallasDash.Gameplay
             for (int i = live.Count - 1; i >= 0; i--)
             {
                 var o = live[i];
-                if (!o || o.kind != TrackKind.Pickup || o.lane != lane) continue;
+                if (!o || o.kind != TrackKind.Pickup || o.lane != lane || o.coupon || o.bike) continue; // burgers and power-ups only
                 float pz = o.transform.position.z;
                 if (pz < z - length || pz > z + 1f) continue;
                 Pool.Release(o.gameObject);

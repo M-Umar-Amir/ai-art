@@ -74,6 +74,7 @@ namespace DallasDash.UI
             reviveWallet.text = $"You have {PlayerProfile.Burgers:N0} burgers";
             reviveHint.text = afford ? "Cop pushed back  /  back on the e-bike  /  road cleared" : "Collect more burgers on your runs to revive";
             reviveLeft = ReviveSeconds;
+            ClearShouts(); // the card's own title says it; the "BUSTED!" shout sat over its subtitle
             revivePanel.SetActive(true);
             pauseButton.SetActive(false);
             return true;
@@ -108,20 +109,36 @@ namespace DallasDash.UI
         {
             if (!couponPanel) return;
             couponCode.text = coupon != null ? coupon.code : "";
-            captionTimer = 0f; captionTitle.text = captionSub.text = ""; popup.text = ""; // the card replaces "coupon ahead"
+            ClearShouts(); // the card replaces "coupon ahead"
             couponTime = 3.2f;
             couponPanel.SetActive(true);
             Haptics.Play(Haptics.Strength.Heavy);
+        }
+
+        /// Clears the centre caption and the shout (with its dark backing) before a card takes the screen.
+        void ClearShouts()
+        {
+            captionTimer = 0f; captionTitle.text = captionSub.text = "";
+            popupTimer = 0f; popup.text = "";
+            if (popupBack) popupBack.gameObject.SetActive(false);
         }
 
         void TickChaseOverlays(float dt)
         {
             if (revivePanel && revivePanel.activeSelf)
             {
-                reviveLeft -= dt;
-                reviveTimer.rectTransform.localScale = new Vector3(Mathf.Clamp01(reviveLeft / ReviveSeconds), 1f, 1f);
-                if (reviveLeft <= 0f) DeclineRevive();
-                if (UnityEngine.InputSystem.Keyboard.current?.enterKey.wasPressedThisFrame == true) AcceptRevive();
+                if (!DashRun.Instance || !DashRun.Instance.AwaitingRevive)
+                {
+                    revivePanel.SetActive(false);
+                    pauseButton.SetActive(true);
+                }
+                else
+                {
+                    reviveLeft -= dt;
+                    reviveTimer.rectTransform.localScale = new Vector3(Mathf.Clamp01(reviveLeft / ReviveSeconds), 1f, 1f);
+                    if (reviveLeft <= 0f) DeclineRevive();
+                    if (UnityEngine.InputSystem.Keyboard.current?.enterKey.wasPressedThisFrame == true) AcceptRevive();
+                }
             }
             if (flashTime > 0f)
             {

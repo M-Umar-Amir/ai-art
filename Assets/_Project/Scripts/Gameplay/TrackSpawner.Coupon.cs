@@ -27,6 +27,11 @@ namespace DallasDash.Gameplay
 
         bool LaneReserved(int lane, float z) => lane == reservedLane && z > reservedFrom && z < reservedTo;
 
+        /// The coupon zone or the parked e-bike's zone overlaps this lane anywhere between from and to.
+        bool LaneReservedBetween(int lane, float from, float to) =>
+            (lane == reservedLane && to > reservedFrom && from < reservedTo) ||
+            (lane == BikeReservedLane && to > BikeReservedFrom && from < BikeReservedTo);
+
         void ResetSpecials(float d)
         {
             coupon = null;

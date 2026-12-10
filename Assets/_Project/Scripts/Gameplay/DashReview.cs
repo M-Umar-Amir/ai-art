@@ -352,15 +352,24 @@ namespace DallasDash.Gameplay
             PlayerProfile.CouponProgress = BurgerPrices.CouponThreshold - BurgerPrices.PickupValue;
             gm.AddPickup(15); yield return null; yield return null;
             Check(track.Coupon, "a second coupon appears at the next 100,000");
-            // Dodge the coupon.
-            int dodge = 0;
-            for (int l = 0; l < Tuning.Lanes; l++)
-                if (l != track.Coupon.lane) dodge = l;
-            Place(track.Coupon.transform.position.z - 20f, track, rider); rider.BounceBack(dodge);
-            track.ClearAhead(gm.Distance, 40f); yield return null;
+            // Dodge the coupon: the rider is put straight into the lane farthest from it, and the road is kept clear
+            // until the coupon is behind. Only the coupon's own lane is reserved, and right after Place the spawner
+            // fills the skipped rows beside the coupon; on 9-10 Dec 2026 an oncoming courier there knocked the rider
+            // into the coupon lane (a heavy hit swerves to the free lane), so the "missed" coupon was won.
+            int dodge = track.Coupon.lane >= Tuning.Lanes / 2 ? 0 : Tuning.Lanes - 1;
             RiderInput.Override = () => RiderInput.Action.None;
-            for (float guard = Time.realtimeSinceStartup + 15f; track.Coupon && Time.realtimeSinceStartup < guard; ) yield return null;
-            Check(PlayerProfile.CouponProgress < 2000 && DemoRewards.Ledger.coupons.Count == coupons + 1, "a missed coupon is lost and the count starts again from zero: " + PlayerProfile.CouponProgress);
+            Place(track.Coupon.transform.position.z - 20f, track, rider);
+            typeof(RiderController).GetMethod("Settle", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(rider, new object[] { dodge });
+            track.ClearAhead(gm.Distance, 60f); yield return null;
+            track.ClearAhead(gm.Distance, 60f);
+            Check(rider.Lane == dodge && rider.Lane != track.Coupon?.lane, "the rider waits in another lane than the coupon");
+            float missZ = track.Coupon ? track.Coupon.transform.position.z : -1f, waitFrom = Time.realtimeSinceStartup;
+            for (float guard = Time.realtimeSinceStartup + 15f; track.Coupon && Time.realtimeSinceStartup < guard; )
+            { yield return null; track.ClearAhead(gm.Distance, 60f); }
+            Check(PlayerProfile.CouponProgress < 2000 && DemoRewards.Ledger.coupons.Count == coupons + 1,
+                $"a missed coupon is lost and the count starts again from zero: {PlayerProfile.CouponProgress} (coupons +{DemoRewards.Ledger.coupons.Count - coupons}, " +
+                $"state {gm.State} paused {gm.Paused} end '{DashRun.EndReason}', d {gm.Distance:0.0} coupon z {missZ:0.0} still there {(bool)track.Coupon}, " +
+                $"lane {rider.Lane} onFoot {run.OnFoot} gap {run.PoliceGap:0.0} speed {gm.Speed:0.0}, waited {Time.realtimeSinceStartup - waitFrom:0.0} s)");
             yield return Shot("coupon-missed");
             gm.Bust();
             gm.ToMenu(); Restore();
@@ -489,7 +498,7 @@ namespace DallasDash.Gameplay
             bool wallEntered = false, dashed = false;
             bool knockedOff = false, remounted = false, footShot = false, wallShot = false;
             bool policeShot = false, streetShot = false, portalSeen = false;
-            float crashAt = -1f, minGap = float.MaxValue;
+            float crashAt = -1f, minGap = float.MaxValue, closeTime = 0f;
             int spikes = 0, phantoms = 0; float worstSpike = 0f;
             int framesChecked = 0, framesNoBrand = 0, framesNoStreetBrand = 0, minStreetBrands = int.MaxValue;
             var overlapSince = new System.Collections.Generic.Dictionary<TrackObject, int>();
@@ -543,6 +552,9 @@ namespace DallasDash.Gameplay
                         if (seen.street + seen.rider == 0) { framesNoBrand++; Debug.Log($"[Brands] none in view at {gm.Distance:0} m onFoot={run.OnFoot}"); }
                     }
                     if (run.PoliceActive) minGap = Mathf.Min(minGap, run.PoliceGap);
+                    // Seconds the officer is in range (and so ridden into view); a crash in the last metres of the run
+                    // can bring him in just before the goal, with no frame left to capture him (10 Dec 2026).
+                    if (run.PoliceActive && run.PoliceGap < ChaseController.ShowGap && gm.State == RunState.Running && !gm.Paused) closeTime += Time.deltaTime;
                     if (!policeShot && gm.Distance > 60f && chase && chase.officer && chase.officer.gameObject.activeInHierarchy)
                     {
                         var vp = Camera.main.WorldToViewportPoint(chase.officer.position + Vector3.up);
@@ -590,7 +602,7 @@ namespace DallasDash.Gameplay
                 {
                     if (!film) Check(gm.Distance >= Goal, $"travels {Goal:0} m continuously");
                     if (!film) Check(!portalSeen && DashRun.District == 0, "Downtown only: no shortcut portal streamed in the whole run");
-                    if (!film) Check(minGap < float.MaxValue && (policeShot || minGap >= ChaseController.ShowGap), $"the officer is on screen whenever he closes in (closest {minGap:0.0} m)");
+                    if (!film) Check(minGap < float.MaxValue && (policeShot || closeTime < 0.5f), $"the officer is on screen whenever he closes in (closest {minGap:0.0} m, in range {closeTime:0.00} s)");
                     if (!film) Check(!wallEntered && run.WallRuns == 0, "no wall running anywhere in the run");
                     if (!film) Check(knockedOff && footShot && remounted, "crash puts Ace on foot, then back on the e-bike by grabbing it");
                     if (!film) Check(phantoms == 0, "no hurdle is passed through without a hit: " + phantoms);

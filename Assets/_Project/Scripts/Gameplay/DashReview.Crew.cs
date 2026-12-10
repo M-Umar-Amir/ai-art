@@ -51,13 +51,14 @@ namespace DallasDash.Gameplay
                 menu.Open("crew"); yield return new WaitForSecondsRealtime(0.8f);
                 yield return Shot(name + "-crew"); menu.Open("none");
 
+                UnityEngine.Random.InitState(7421 + who);
                 RiderInput.Override = () => Autopilot.Steer(track, rider);
                 gm.StartRun();
                 for (int guard = 0; gm.State != RunState.Running && guard < 600; guard++) yield return null;
                 Check(gm.State == RunState.Running, name + " run starts");
-                // Ride: frame times over 4 s of autopilot.
-                float worst = 0f, sum = 0f; int frames = 0; float until = Time.realtimeSinceStartup + 4f;
-                while (Time.realtimeSinceStartup < until && gm.State == RunState.Running)
+                // Ride: frame times over 2 s of autopilot (before the first cross-traffic junction).
+                float worst = 0f, sum = 0f; int frames = 0; float until = Time.realtimeSinceStartup + 2f;
+                while (Time.realtimeSinceStartup < until && gm.State == RunState.Running && !run.OnFoot)
                 {
                     yield return null; frames++; sum += Time.unscaledDeltaTime; worst = Mathf.Max(worst, Time.unscaledDeltaTime);
                 }

@@ -10,7 +10,6 @@ GameObject:
   m_Component:
   - component: {fileID: 5122776060908202760}
   - component: {fileID: 538824572730472710}
-  - component: {fileID: 7834671995732486303}
   m_Layer: 0
   m_Name: ace-runner
   m_TagString: Untagged
@@ -46,23 +45,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e9ed129e02edbfa4dbbeaa25f172da6c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: DallasDash.Runtime::DallasDash.Gameplay.RunnerMotion
-  body: {fileID: 0}
+  body: {fileID: 5202158090764472329}
   gear: []
---- !u!114 &7834671995732486303
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1500734227533437683}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc542ab5b4c7d8f45979652a932a9ac7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: DallasDash.Runtime::DallasDash.Gameplay.Bobber
-  stepsPerSecond: 6
-  bounce: 0.025
-  sway: 5
 --- !u!1001 &8014965846812781692
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -120,6 +104,11 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: b3555f5fbac1d584a914447f6418ff18, type: 3}
+--- !u!137 &5202158090764472329 stripped
+SkinnedMeshRenderer:
+  m_CorrespondingSourceObject: {fileID: 2813386099208567925, guid: b3555f5fbac1d584a914447f6418ff18, type: 3}
+  m_PrefabInstance: {fileID: 8014965846812781692}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &7103942503449664566 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 985345940103852106, guid: b3555f5fbac1d584a914447f6418ff18, type: 3}
