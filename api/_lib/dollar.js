@@ -8,7 +8,7 @@
 // their hourly % changes: +1 = they always move together, -1 = always opposite, 0 = no link.
 //
 // "Points to": the dollar's change over the last 24 hours x how much the market has moved per 1% of
-// dollar over the last 30 days (beta). It only counts when the link is clear: at least 0.3 either way
+// dollar over the last 30 days (beta). It only counts when the link is clear: at least 0.2 either way (0.3 until 10 Dec: no market reached it, the bot never traded)
 // over 30 days, the same sign and at least 0.2 over the last 7 days, and a dollar move of 0.1% or more.
 // Example: gold r = -0.5, beta -1.2, dollar -0.4% in 24 h -> gold points to +0.5%, so a BUY agrees.
 const { db } = require('./store');
@@ -25,7 +25,7 @@ const LINKED = ['gold', 'silver', 'btc', 'nasdaq', 'oil'];
 const KEY = 'exp:usd';
 const H = 3600000, DAY = 24 * H;
 const FRESH_MS = 30 * 60000;
-const RULE = { minR30: 0.3, minR7: 0.2, minMovePct: 0.1 };
+const RULE = { minR30: 0.2, minR7: 0.2, minMovePct: 0.1 };   // minR30 0.3 -> 0.2 (user, 10 Dec: "start the dollar bot")
 const round = (v, d = 3) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
 
 // Which of the four markets a desk/Tradepedia symbol is, or null.

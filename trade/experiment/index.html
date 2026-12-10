@@ -885,7 +885,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const on = MK.filter((k) => D.markets[k] && D.markets[k].side);
     if (on.length) return `Right now the dollar (${pctS(D.usd.ch24)} in 24 h) points to ${on.map((k) => `<b>${MKNAME[k]} ${pctS(D.markets[k].points)}</b> (would ${D.markets[k].side === 'BUY' ? 'buy' : 'sell'})`).join(', ')}. It takes those signals the same way and passes on the rest.`;
     const strongest = MK.filter((k) => D.markets[k] && D.markets[k].r30 != null).sort((a, b) => Math.abs(D.markets[b].r30) - Math.abs(D.markets[a].r30))[0];
-    return `Right now no market has a clear enough link with the dollar${strongest ? ` (the strongest is ${MKNAME[strongest]} at ${rTxt(D.markets[strongest].r30)} over 30 days; it needs 0.3 either way)` : ''}${Math.abs(D.usd.ch24 || 0) < 0.1 ? ', and the dollar has hardly moved in 24 hours' : ''}. It passes on every signal until that changes.`;
+    return `Right now no market has a clear enough link with the dollar${strongest ? ` (the strongest is ${MKNAME[strongest]} at ${rTxt(D.markets[strongest].r30)} over 30 days; it needs 0.2 either way)` : ''}${Math.abs(D.usd.ch24 || 0) < 0.1 ? ', and the dollar has hardly moved in 24 hours' : ''}. It passes on every signal until that changes.`;
   }
 
   // ---- the chart reader: why it passed, from its own log ----

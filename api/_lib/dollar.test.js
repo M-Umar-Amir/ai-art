@@ -57,7 +57,8 @@ test('the rule: a clear link both ways and a real dollar move', () => {
   assert.equal(dollar.lean({ r30: -0.5, r7: -0.4, beta: -1 }, 0.3).side, 'SELL');
   assert.equal(dollar.lean({ r30: 0.5, r7: 0.4, beta: 2 }, 0.2).side, 'BUY');
   assert.equal(dollar.lean({ r30: -0.5, r7: 0.4, beta: -1 }, -0.3).side, null, 'last 7 days disagree');
-  assert.equal(dollar.lean({ r30: -0.25, r7: -0.4, beta: -1 }, -0.3).side, null, 'too weak over 30 days');
+  assert.equal(dollar.lean({ r30: -0.15, r7: -0.4, beta: -1 }, -0.3).side, null, 'too weak over 30 days');
+  assert.equal(dollar.lean({ r30: -0.25, r7: -0.4, beta: -1 }, -0.3).side, 'BUY', '0.2 is enough since 10 Dec');
   assert.equal(dollar.lean({ r30: -0.5, r7: -0.4, beta: -1 }, 0.05).side, null, 'dollar barely moved');
 });
 

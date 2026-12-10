@@ -228,7 +228,7 @@ test('no clear link or no dollar move: the dollar bot waits', () => {
   const flat = { ...snap, recent: snap.recent.map(([t]) => [t, 100]) };
   const it = { ...goldCard('G3'), _act: U(10) };
   assert.match(experiment.dollarJudge(it, flat).pass, /hardly moved/);
-  const weak = { ...snap, markets: { ...snap.markets, gold: { r30: -0.2, r7: -0.5, beta: -1 } } };
+  const weak = { ...snap, markets: { ...snap.markets, gold: { r30: -0.15, r7: -0.5, beta: -1 } } };   // under 0.2 (since 10 Dec)
   assert.match(experiment.dollarJudge(it, weak).pass, /too weak/);
   assert.equal(experiment.dollarJudge(it, null).none, 'the dollar prices could not be read');
   assert.equal(experiment.dollarJudge({ ...card('E2'), _act: U(10) }, snap).mk, null);
