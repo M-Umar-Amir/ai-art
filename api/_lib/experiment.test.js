@@ -95,7 +95,7 @@ test('a run: three bots (the model and learned-points bots were removed 8 Dec ni
   assert.equal(r.opened, 1);
 
   const s = await experiment.state();
-  assert.deepEqual(Object.keys(s.bots).sort(), ['ta', 'ta41', 'usd']);
+  assert.deepEqual(Object.keys(s.bots).sort(), ['sc', 'ta', 'ta41', 'usd']);
   assert.equal(s.learners, undefined);
   const p = s.bots.usd.open[0];
   assert.equal(p.opened_at, new Date(U(10)).toISOString());   // at activation
@@ -175,7 +175,7 @@ test('the model bot and the learned-points bot were removed: their open paper tr
   assert.equal(r2.removed, undefined);
   assert.ok(![...new Set(writes)].some((k) => /^exp:(lp|model):/.test(k)), 'nothing of theirs is written again');
   const st = await experiment.state();
-  assert.deepEqual(Object.keys(st.bots).sort(), ['ta', 'ta41', 'usd']);
+  assert.deepEqual(Object.keys(st.bots).sort(), ['sc', 'ta', 'ta41', 'usd']);
   assert.equal(st.starts.model, undefined);
 });
 
@@ -690,4 +690,76 @@ test('the chart reader reads hourly bars that start at :30 on that offset, and m
   const five = [[U(10, 30), 100, 106, 100, 106], [U(10, 55), 106, 111, 106, 110], [U(11, 25), 110, 110.5, 109, 110]];
   assert.deepEqual(own.walk(p, { hourly: [], five, price: 110 }, U(11, 40)), { sl: 108 }, 'moved at 11:30 to 111 - 3');
   assert.deepEqual(own.walk(p, { hourly: [], five: five.slice(0, 2), price: 110 }, U(11, 10)), { sl: 95 }, 'not at 11:00');
+});
+
+// ---- the scalper (10 Dec) ----------------------------------------------------------------------------------------
+const scalper = require('./scalper');
+// 5-minute gold candles: flat at 100, a fall to ~90, a tiny doji at the low at 10:00-10:05 UTC (a buy: below the
+// 200-candle average, lowest of 24, three falling candles before it), then a rise that reaches the target.
+function scalpSeries() {
+  const M5 = 300000, end = Date.UTC(2026, 11, 7, 10, 0), k = [];   // Monday; the doji starts at 10:00
+  const n0 = 230, fall = 30;
+  let t = end - (n0 + fall) * M5, c = 100;
+  for (let q = 0; q < n0; q++, t += M5) k.push([t, 100, 100.5, 99.5, 100]);
+  for (let q = 0; q < fall; q++, t += M5) { const o = c; c = +(o - 0.33).toFixed(2); k.push([t, o, o + 0.1, +(c - 0.1).toFixed(2), c]); }
+  k.push([t, c, c + 0.04, c - 0.16, c + 0.01]); t += M5;           // the doji (range 0.2, body 0.01) at the 24-candle low
+  for (let q = 0; q < 6; q++, t += M5) { const o = k[k.length - 1][4]; k.push([t, o, o + 0.3, o - 0.05, o + 0.25]); }
+  return k;
+}
+test('the scalper finds a short candle at a 24-candle low below the 200-candle average, and its exit', () => {
+  const k = scalpSeries(), ind = scalper.indicators(k), i = 260;
+  assert.equal(new Date(k[i][0]).toISOString().slice(11, 16), '10:00');
+  const j = scalper.judge(k, ind, i);
+  assert.ok(j, 'a setup');
+  assert.equal(j.side, 'BUY');
+  assert.equal(j.en, k[i + 1][1], 'entry at the next candle\'s open');
+  assert.ok(Math.abs(j.sl - (k[i][3] - 0.05 * ind.atr[i])) < 1e-9, 'stop 0.05 ATR below the low');
+  assert.ok(Math.abs(j.tp - (j.en + ind.atr[i])) < 1e-9, 'target 1 ATR above the entry');
+  assert.equal(scalper.judge(k, ind, i - 1), null, 'a falling candle is not a setup');
+  const ex = scalper.exitOf({ direction: 'BUY', opened_at: new Date(j.entryAt).toISOString(), sl: j.sl, tp: j.tp }, k);
+  assert.equal(ex.reason, 'target');
+  // outside 07-17 UTC the same candle is not taken
+  const late = k.map((b) => [b[0] + 8 * 3600000, ...b.slice(1)]);
+  assert.equal(scalper.judge(late, scalper.indicators(late), i), null);
+});
+
+test('the scalper bot trades its 5-minute setups with no spread, closes them in time order and judges each candle once', async () => {
+  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
+  const k = scalpSeries(), last = k[k.length - 1][0];
+  const chart = async (sym, interval) => {
+    if (sym !== 'GC=F' || interval !== '5m') throw new Error('offline');
+    return { price: k[k.length - 1][4], candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) };
+  };
+  const now = new Date(last + 300000 + 16 * 60000);
+  const r = await experiment.run({ now, fetchDetail, scalpChart: chart });
+  assert.equal(r.scalper.opened, 1);
+  assert.equal(r.scalper.closed, 1, 'it reached its target inside this run');
+  const s = await experiment.state();
+  const sc = s.bots.sc;
+  assert.equal(sc.open.length, 0, 'not left open');
+  assert.equal(sc.closed.length, 1);
+  const c = sc.closed[0];
+  assert.equal(c.reason, 'target');
+  assert.equal(c.spread, 0);
+  assert.ok(c.pnl > 0 && Math.abs(c.r - 1 / ((c.entry - c.sl) / (c.tp - c.entry))) < 0.2, 'about +1 ATR / stop distance');
+  assert.ok(Math.abs(c.risk_amount - 5000 * 0.005) <= 5000 * 0.005 * 0.2 + 0.01, '0.5% of $5,000 within a lot step');
+  assert.equal(sc.balance, Math.round((5000 + c.pnl) * 100) / 100);
+  assert.equal(sc.stats.taken, 1);
+  assert.ok(s.scalper && s.scalper.study.spread === 'none');
+  // the next run: nothing judged again
+  const r2 = await experiment.run({ now: new Date(now.getTime() + 15 * 60000), fetchDetail, scalpChart: chart });
+  assert.equal(r2.scalper.opened, 0);
+  assert.equal((await experiment.state()).bots.sc.closed.length, 1);
+});
+
+test('the scalper keeps to the plan\'s daily stop', async () => {
+  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
+  const day = Math.floor(Date.UTC(2026, 11, 7, 10) / 86400000);
+  mem.set(experiment.X.scState, { run: 0, pause: 0, day, dayStart: 5000, dayPnl: -150 });
+  const k = scalpSeries(), last = k[k.length - 1][0];
+  const chart = async (sym) => { if (sym !== 'GC=F') throw new Error('offline'); return { price: 1, candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) }; };
+  const r = await experiment.run({ now: new Date(last + 300000 + 16 * 60000), fetchDetail, scalpChart: chart });
+  assert.equal(r.scalper.opened, 0);
+  const log = (await experiment.state()).bots.sc.log;
+  assert.match(log[0].why, /lost 3% of the day's starting balance/);
 });

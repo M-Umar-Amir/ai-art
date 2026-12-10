@@ -12,6 +12,9 @@
 //   - "ta41"  version 2 of the chart reader ($5,000, added 8 Dec; user: "2 versions, first version is to keep current 5,
 //             second version includes all"): the same rule on all 41 markets of api/_lib/universe41.js; since the night
 //             of 8 Dec (user: "make chart reader 41 reduced to a+ class") only the 20 graded A+ (own.V2), currencies read only.
+//   - "sc"    the scalper ($5,000, added 10 Dec; user: "use best tuned version without xm spread"): the user's short-candle
+//             reversal plan in the version the tuning study picked with NO spread paid, on 5-minute candles of the 41
+//             markets (api/_lib/scalper.js). It pays no spread on purpose (with XM's spread the rule lost in every test).
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
 // signal detail (the shared tp:det cache, refreshed the same way the desk refreshes it), and it writes
@@ -30,14 +33,15 @@ const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const dollar = require('./dollar');
 const own = require('./ownsignals');
+const scalper = require('./scalper');
 const { explainTrade } = require('./explaintrade');
 
-const BOTS = ['usd', 'ta', 'ta41'];
+const BOTS = ['usd', 'ta', 'ta41', 'sc'];
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const START_BALANCE = 1000;
-const START = { lp: 1000, model: 5000, usd: 1000, ta: 5000, ta41: 5000 };   // the chart readers have $5,000 (user, 7 Dec)
+const START = { lp: 1000, model: 5000, usd: 1000, ta: 5000, ta41: 5000, sc: scalper.START };   // the chart readers have $5,000 (user, 7 Dec)
 const startOf = (b) => START[b] || START_BALANCE;
-const LATE_BOTS = ['usd', 'ta', 'ta41'];                          // added after the start: own start time
+const LATE_BOTS = ['usd', 'ta', 'ta41', 'sc'];                          // added after the start: own start time
 const CHART_READERS = ['ta', 'ta41'];                             // version 1 (5 markets) and version 2 (all 41)
 // Platinum (version 2): XM files XPTUSD under "Derivatives", which the desk's spec builder does not model. The experiment
 // adds the spec in its own memory only (never written to inst:dyn), so the desk is unchanged.
@@ -65,9 +69,14 @@ const X = {
   log: (b) => `exp:${b}:log`,      // list of decisions, newest first
   ownSeen: 'exp:ta:own_seen',      // hash "GOLD:H1" -> closing time (ms) of the last candle the chart reader judged
   ownSeen41: 'exp:ta41:own_seen',  // the same for version 2 (41 markets)
+  scSeen: 'exp:sc:seen',           // hash market -> start time (ms) of the last 5-minute candle the scalper judged
+  scState: 'exp:sc:state',         // { run, pause, day, dayStart, dayPnl }: its losing run, pause and daily stop
 };
 
 const RULES_X = { ...deskRules.riskRules(RULES, { riskPct: RISK_PCT, maxOpenRisk: MAX_OPEN_RISK }),
+  maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
+// the scalper: the plan's 0.5% per trade (its own daily stop is kept in exp:sc:state)
+const RULES_SC = { ...deskRules.riskRules(RULES, { riskPct: scalper.RULE.riskPct, maxOpenRisk: MAX_OPEN_RISK }),
   maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
 
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -134,7 +143,7 @@ function sizeFor(acct, marks, item, now) {
 // not the instrument's own (the chart reader's own trades pay the spread they were tested with).
 // sellSpreadInRisk: a sell's risk counts the spread it pays at the stop (risk.js); false for the chart
 // reader, which the user asked to keep as it is.
-function sizeCore(acct, marks, { sym, label, direction, en, sl, tp, spread: spreadIn, sellSpreadInRisk = true }, now) {
+function sizeCore(acct, marks, { sym, label, direction, en, sl, tp, spread: spreadIn, sellSpreadInRisk = true, rules = RULES_X }, now) {
   const inst = sym && INSTRUMENTS[sym];
   if (!inst) return { ok: false, why: 'the desk has no price details for this market' };
   const spread = spreadIn != null ? spreadIn : inst.spread || 0, buy = direction === 'BUY';
@@ -149,7 +158,7 @@ function sizeCore(acct, marks, { sym, label, direction, en, sl, tp, spread: spre
     equity: a.equity, freeMargin: a.freeMargin, marginPerLot: margin, openRisk: a.openRisk, dailyLoss: 0,
     isDuplicate: false, connected: true, now, killSwitch: false, fillAt: fill, driftAt: en, sellStopPaysSpread: sellSpreadInRisk,
   };
-  const d = evaluate(ctx, { approved: true, rules: RULES_X });
+  const d = evaluate(ctx, { approved: true, rules });
   if (d.action !== 'EXECUTE') return { ok: false, why: [...d.suspends, ...d.rejects][0] || 'not allowed by the risk limits' };
   return { ok: true, volume: d.sizing.volume, riskAmount: d.sizing.riskAmount, fill, equity: a.equity };
 }
@@ -278,7 +287,7 @@ async function run(opts = {}) {
     try { usdSnap = await (opts.dollarLoad || dollar.load)(); } catch (e) { usdSnap = null; }
 
     // 1. Tradepedia's record for every open trade (one read per signal, shared by both bots)
-    const open = BOTS.flatMap((b) => accts[b].positions.map((p) => ({ b, p })));
+    const open = BOTS.filter((b) => b !== 'sc').flatMap((b) => accts[b].positions.map((p) => ({ b, p })));   // the scalper: step 4b
     const tpOpen = open.filter((x) => !x.p.own), ownOpen = open.filter((x) => x.p.own);
     const det = await details(tpOpen.map((x) => x.p.uid), { fetchDetail });
     const marks = {};
@@ -335,7 +344,7 @@ async function run(opts = {}) {
       // what the dollar said, on every bot's record of a signal on its five markets (for later study)
       const usdTag = dj.info ? { usd: { ...dj.info, agrees: dj.info.side ? dj.info.side === it.signal.direction : null } } : {};
       for (const b of BOTS) {
-        if (CHART_READERS.includes(b)) continue;   // they find their own trades (step 4)
+        if (CHART_READERS.includes(b) || b === 'sc') continue;   // they find their own trades (steps 4 and 4b)
         const acct = accts[b];
         if (b === 'usd' && !dj.mk) { stats[b].other = (stats[b].other || 0) + 1; continue; }
         const j = { edge: null };
@@ -421,10 +430,18 @@ async function run(opts = {}) {
       }
     }
 
+    // 4b. the scalper (10 Dec): its 5-minute candles since the last run, replayed in time order (scalpStep below)
+    let sc = null;
+    const scFetch = opts.scalpChart || (opts.fetchChart ? null : require('./market').fetchChart);   // tests without scalpChart: off
+    if (scFetch) {
+      try { sc = await scalpStep({ acct: accts.sc, marks, stats: stats.sc, writes, now, nowMs, fetchChart: scFetch }); }
+      catch (e) { console.error('[trade-exp] scalper', e.message); sc = { error: e.message }; }
+    }
+
     // 5. save (each close is decided once: HDEL says whether this run removed it)
     let closed = 0;
     for (const c of writes.closes) {
-      if (!(await db().hdel(X.pos(c.b), c.id))) continue;
+      if (!(await db().hdel(X.pos(c.b), c.id)) && !c.fresh) continue;
       await db().incrbyfloat(X.bal(c.b), c.profit);
       await db().lpush(X.closed(c.b), c.rec);
       closed++;
@@ -442,9 +459,9 @@ async function run(opts = {}) {
     await db().zremrangebyscore(X.done, 0, nowMs - 3 * 86400000);
     if (Object.keys(ownSeenW).length) await db().hset(X.ownSeen, ownSeenW);
     if (Object.keys(ownSeen41W).length) await db().hset(X.ownSeen41, ownSeen41W);
-    if (cards.length || ownChecked || own41Checked || taReset) await db().set(X.stats, stats);
+    if (cards.length || ownChecked || own41Checked || taReset || (sc && sc.checked)) await db().set(X.stats, stats);
     const summary = { at: isoOf(nowMs), signals: cards.length, opened: writes.opens.length, closed, open_checked: det.size + ownOpen.length, open_total: open.length,
-      own_checked: ownChecked, own41_checked: own41Checked, own_prices: ownPx ? Object.keys(ownPx).filter((k) => ownPx[k]).length : 0, ...(removedNow ? { removed: removedNow } : {}) };
+      own_checked: ownChecked, own41_checked: own41Checked, own_prices: ownPx ? Object.keys(ownPx).filter((k) => ownPx[k]).length : 0, ...(sc ? { scalper: sc } : {}), ...(removedNow ? { removed: removedNow } : {}) };
     await db().set(X.snap, { ...summary, marks });
     return summary;
   } finally {
@@ -452,10 +469,114 @@ async function run(opts = {}) {
   }
 }
 
+// ---- the scalper (10 Dec) ---------------------------------------------------------------------------------------
+// One run: closes of its open trades and new setups on the 5-minute candles that closed since the last run (15 minutes
+// after their close, Yahoo is late), in time order, under the plan's account rules. Entries are at the next candle's
+// open, as a bot watching live would have filled; no spread is paid (see scalper.js).
+async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart }) {
+  const R = scalper.RULE, M5 = scalper.M5;
+  const [px, seen0, st0] = await Promise.all([scalper.load({ fetchChart, nowMs }), db().hgetall(X.scSeen), db().get(X.scState)]);
+  const seen = seen0 || {}, st = { run: 0, pause: 0, day: null, dayStart: null, dayPnl: 0, ...(st0 || {}) };
+  const ev = [], seenW = {};
+  let checked = 0;
+  // open trades: where they end on the candles so far
+  for (const p of acct.positions) {
+    const d = px[p.sc && p.sc.mk];
+    if (!d) continue;
+    marks[p.id] = d.price;
+    const ex = scalper.exitOf(p, d.k);
+    if (ex && ex.at <= nowMs) ev.push({ t: ex.at, kind: 0, p, ex });
+  }
+  // new candles: judged once each, 15 minutes after they close, while the next candle (the entry) is there
+  for (const [mk, d] of Object.entries(px)) {
+    if (!d) continue;
+    const k = d.k, ind = scalper.indicators(k), last = Number(seen[mk] || 0);
+    let newest = last;
+    for (let i = 0; i + 1 < k.length; i++) {
+      const t = k[i][0];
+      if (t <= last || t + M5 > nowMs - scalper.SETTLE_MS) continue;
+      newest = Math.max(newest, t);
+      if (t + M5 < nowMs - scalper.CATCHUP_MS) continue;        // too old to enter (missed runs): only marked as seen
+      checked++;
+      const j = scalper.judge(k, ind, i);
+      if (j) ev.push({ t: j.entryAt, kind: 1, mk, j, k });
+    }
+    if (newest > last) seenW[mk] = newest;
+  }
+  ev.sort((a, b) => a.t - b.t || a.kind - b.kind);
+  const dayOf = (t) => {
+    const d = Math.floor(t / 86400000);
+    if (st.day !== d) { st.day = d; st.dayStart = round(acct.balance, 2); st.dayPnl = 0; }
+  };
+  let opened = 0, closed = 0;
+  for (let q = 0; q < ev.length; q++) {
+    const e = ev[q];
+    dayOf(e.t);
+    if (e.kind === 0) {
+      const at = acct.positions.findIndex((x) => x.id === e.p.id);
+      if (at < 0) continue;
+      acct.positions.splice(at, 1);
+      let profit = 0;
+      try { profit = round(pnl(e.p.symbol, e.p.direction, e.p.volume, e.p.entry, e.ex.price), 2); } catch (err) { continue; }
+      acct.balance = round(acct.balance + profit, 2);
+      st.dayPnl = round(st.dayPnl + profit, 2);
+      if (profit < 0) { st.run++; if (st.run >= R.lossRun) { st.pause = e.ex.at + R.pauseMin * 60000; st.run = 0; } } else st.run = 0;
+      writes.closes.push({ b: 'sc', id: e.p.id, profit, rec: { ...e.p, exit: e.ex.price, pnl: profit, reason: e.ex.reason,
+        r: e.p.risk_amount > 0 ? round(profit / e.p.risk_amount, 2) : null, closed_at: isoOf(e.ex.at), balance_after: acct.balance } });
+      delete marks[e.p.id];
+      closed++;
+      continue;
+    }
+    const { mk, j, k } = e, m = scalper.MARKETS[mk], id = `sc-${mk}-${k[j.i][0]}`;
+    const entry = { id, at: isoOf(k[j.i][0] + M5), sym: m.symbol, market: m.name, side: j.side, tf: 'M5', edge: null,
+      risk_usd: round(accountNow(acct, marks).equity * R.riskPct / 100, 2) };
+    const pass = (why) => { stats.passed++; writes.logs.sc.push({ ...entry, act: 'passed', why }); };
+    if (acct.positions.some((p) => p.sc && p.sc.mk === mk)) { pass(`a trade on ${m.name} is still open`); continue; }
+    if (e.t < st.pause) { pass('paused for 15 minutes after 4 losing trades in a row'); continue; }
+    if (st.dayStart != null && st.dayPnl <= -R.dayLossPct / 100 * st.dayStart) { pass(`today's trades lost ${R.dayLossPct}% of the day's starting balance: no new trade until tomorrow (UTC)`); continue; }
+    let sym = m.symbol;
+    try { const r = await registry.ensure(m.symbol, { ref: j.en }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
+    const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
+    const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread: 0, sellSpreadInRisk: false, rules: RULES_SC }, now);
+    if (!size.ok) { stats.blocked++; writes.logs.sc.push({ ...entry, act: 'blocked', why: size.why }); continue; }
+    const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(j.en, dg), sl: round(j.sl, dg), tp: round(j.tp, dg),
+      target: '1 ATR', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread: 0, edge: null,
+      sc: { mk, yahoo: m.yahoo, c1: isoOf(k[j.i][0]), atr: Number(j.atr.toPrecision(8)) }, why: j.why };
+    acct.positions.push(p);
+    marks[p.id] = px[mk].price;
+    stats.taken++;
+    opened++;
+    writes.opens.push({ b: 'sc', p });
+    writes.logs.sc.push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp });
+    const ex = scalper.exitOf(p, k);
+    if (ex && ex.at <= nowMs) {                                     // it already ended on the candles we have: in its place
+      const ce = { t: ex.at, kind: 0, p, ex };
+      let at = q + 1;
+      while (at < ev.length && (ev[at].t < ce.t || (ev[at].t === ce.t && ev[at].kind === 0))) at++;
+      ev.splice(at, 0, ce);
+    }
+  }
+  dayOf(nowMs);
+  stats.seen += checked;
+  // a trade opened and closed in this run must not be saved as open
+  const closedIds = new Set(writes.closes.filter((c) => c.b === 'sc').map((c) => c.id));
+  for (let q = writes.opens.length - 1; q >= 0; q--) {
+    const o = writes.opens[q];
+    if (o.b === 'sc' && closedIds.has(o.p.id)) {
+      writes.opens.splice(q, 1);
+      const c = writes.closes.find((x) => x.b === 'sc' && x.id === o.p.id);
+      c.fresh = true;                                               // never saved as open: no HDEL to wait for
+    }
+  }
+  await db().set(X.scState, st);
+  if (Object.keys(seenW).length) await db().hset(X.scSeen, seenW);
+  return { checked, opened, closed, markets: Object.values(px).filter(Boolean).length };
+}
+
 // ---- for the page ----------------------------------------------------------------------------
 async function state({ closedN = 300, logN = 150 } = {}) {
-  const [meta, snap, stats, usd, ...rest] = await Promise.all([
-    db().get(X.meta), db().get(X.snap), db().get(X.stats), dollar.peek(),
+  const [meta, snap, stats, usd, scState, ...rest] = await Promise.all([
+    db().get(X.meta), db().get(X.snap), db().get(X.stats), dollar.peek(), db().get(X.scState),
     ...BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, closedN - 1), db().lrange(X.log(b), 0, logN - 1)]),
   ]);
   const marks = (snap && snap.marks) || {};
@@ -470,12 +591,24 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     let floating = 0;
     const open = positions.map((p) => { const f = marks[p.id] != null ? floatOrNull(p, marks[p.id]) : null; floating += f || 0; return { ...p, mark: marks[p.id] ?? null, pnl: f }; })
       .sort((x, y) => Date.parse(y.opened_at) - Date.parse(x.opened_at));
+    const closedL = (closed || []).map(parse);
     bots[b] = { balance: round(balance, 2), equity: round(balance + floating, 2), floating: round(floating, 2), open,
-      closed: (closed || []).map(parse), log: (log || []).map(parse), stats: (stats && stats[b]) || null };
+      closed: closedL, log: (log || []).map(parse), stats: (stats && stats[b]) || null };
+    // the chart readers without the spread (user, 10 Dec: "show me chart reader 5 and chart reader a+ results without
+    // spreads"): the same trades, with what XM's spread cost each one given back (a buy filled one spread higher, a sell
+    // closed one spread higher)
+    if (CHART_READERS.includes(b)) {
+      let cost = 0, n = 0, openCost = 0;
+      const costOf = (p) => { const sp = spreadOfPos(p); if (!(sp > 0)) return 0; try { return Math.abs(pnl(p.symbol, 'BUY', p.volume, p.entry, p.entry + sp)); } catch (e) { return 0; } };
+      for (const c of closedL) { cost += costOf(c); n++; }
+      for (const p of open) openCost += costOf(p);
+      bots[b].nospread = { cost: round(cost, 2), closed: n, balance: round(balance + cost, 2), open_cost: round(openCost, 2) };
+    }
   });
   const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
   const starts = Object.fromEntries(BOTS.map((b) => [b, startOf(b)]));
-  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, dollar: dollarOut, start_balance: START_BALANCE, starts, own_rule: own.BACKTEST, own_rule41: own.BACKTEST41, books: own.BOOKS };
+  return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, dollar: dollarOut, start_balance: START_BALANCE, starts, own_rule: own.BACKTEST, own_rule41: own.BACKTEST41, books: own.BOOKS,
+    scalper: { study: scalper.STUDY, rule: scalper.RULE, state: scState || null } };
 }
 
 // "Why this trade?": one of a chart reader's own trades redrawn for the page
