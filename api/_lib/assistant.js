@@ -18,6 +18,11 @@
 //   - a chat (the free AI writer, Pollinations, as Brand Studio uses), given the client's rules, setups, record, alerts,
 //     the method (Elliott, KG, Wilder: what the tests kept and dropped) and the chart reader's reading of the markets named.
 // Alerts also reach the MT5 Expert Advisor (api/trade.js ea-sync ALERT lines: Alert() and a push to the MT5 phone app).
+// 10 Dec, after the client's first use (a gold sell on 9 Dec, stopped in the Fed press-conference spike; in the chat the
+// assistant said it could not see the chart): everything is in XM's prices (Yahoo's gold futures sat $26 above XM's gold);
+// the chat gets the swings of the chart (highs and lows with times, retracement levels, where a count breaks), the open
+// trade's profit or loss and the news, and keeps the market of the conversation; a stop on the wrong side of the price or a
+// level far from it (a typo: 3186.855 for 3816.855) is refused; big news warns on the setup and alerts 40 minutes before.
 const { db } = require('./store');
 const { INSTRUMENTS, pnl, round } = require('./instruments');
 const registry = require('./registry');
@@ -39,6 +44,9 @@ const A = {
   pushAt: 'exp:asst:push_at',  // when the newest alert for MT5 was made (ms)
   eaCur: 'exp:asst:ea_cursor', // the newest alert MT5 has been sent (ms)
   lock: 'exp:asst:lock',
+  gap: 'exp:asst:gap',         // hash market -> { s: [[ms, XM minus Yahoo]] }: XM's prices (10 Dec)
+  cal: 'exp:asst:calendar',    // the week's high-impact news (ForexFactory's free calendar), cached
+  news: 'exp:asst:news_seen',  // the news already alerted (array)
 };
 const START_BALANCE = 5000, RISK_PCT = 1, MAX_SETUPS = 60, KEEP_ALERTS = 200, KEEP_CHAT = 60, KEEP_CLOSED = 300;
 const HOUR = 3600000, TFS = { M15: 15, H1: 60, H4: 240, D1: 1440 }, WIN = 120;
@@ -65,6 +73,85 @@ function resolveMarket(text) {
   return key && own.ALL[key] ? { mk: key, m: own.ALL[key] } : null;
 }
 const spreadOf = (m, price, dg) => (m.spread != null ? m.spread : round(m.bp / 1e4 * price, dg));
+const marketsIn = (text) => {
+  const out = [];
+  for (const w of String(text || '').toUpperCase().split(/[^A-Z0-9.]+/)) { const f = resolveMarket(w); if (f && !out.some((x) => x.mk === f.mk)) out.push(f); if (out.length >= 2) break; }
+  return out;
+};
+
+// Outside calls the tests replace: XM's live price (Tradepedia's price feed: prices only, never its signals) and the web.
+const io = { quote: (symbol) => market.liveQuote(symbol), fetch: (...a) => fetch(...a) };
+const UA = 'Mozilla/5.0 (compatible; trade-assistant/1.0)';
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
+const dayTime = (ms) => { const d = new Date(ms); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${hhmm(ms)}`; };
+const dgOf = (m, price) => (INSTRUMENTS[m.symbol] || {}).digits ?? (price >= 10 ? 2 : price >= 1 ? 4 : 5);
+const keyOf = (m) => Object.keys(own.ALL).find((k) => own.ALL[k] === m);
+
+// ---- XM's prices (10 Dec) ----
+// The chart readers read Yahoo, but the client trades on XM, and Yahoo's gold, silver, oil, US indexes and Nikkei are
+// futures that sit away from XM's cash prices (10 Dec 06:58 UTC: Yahoo's gold 3,807.7, spot gold 3,781.4). On 9 Dec the
+// client's gold levels were checked and traded $26 off. The gap = XM's live mid minus Yahoo's latest price, sampled at most
+// every 10 minutes while Yahoo's price is fresh (its futures run ~10 minutes late; the median of the last 24 samples
+// smooths that out), is added to every Yahoo candle the assistant uses, so all it shows and checks is in XM's prices.
+// No XM price yet: Yahoo's own, and it says so.
+const GAP_EVERY = 10 * 60000, GAP_KEEP = 24, GAP_AGE = 7 * 24 * HOUR;
+async function gapFor(k, y, nowMs, ref) {
+  const m = own.ALL[k];
+  if (!m) return { gap: 0, xm: false };
+  const g = parse(((await db().hgetall(A.gap)) || {})[k]) || { s: [] };
+  const fresh = y && Number.isFinite(y.price) && y.price > 0 && !(y.time && nowMs - y.time > 20 * 60000);
+  if (fresh && nowMs - (g.s.length ? g.s[g.s.length - 1][0] : 0) >= GAP_EVERY) {
+    const q = await Promise.resolve().then(() => io.quote(m.symbol)).catch(() => null);
+    if (q && q.mid > 0 && Math.abs(q.mid / y.price - 1) < 0.1) {       // a wrong symbol would be far off
+      g.s = [...g.s, [nowMs, q.mid - y.price]].slice(-GAP_KEEP);
+      await db().hset(A.gap, { [k]: g });
+    }
+  }
+  const v = g.s.filter(([t]) => nowMs - t < GAP_AGE).map((x) => x[1]).sort((a, b) => a - b);
+  if (!v.length) return { gap: 0, xm: false };
+  const med = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+  const base = ref || (y && y.price) || 0;
+  return { gap: base && Math.abs(med) < 0.0003 * base ? 0 : round(med, dgOf(m, base || 1)), xm: true };
+}
+const shift = (rows, gap, dg) => (gap ? rows.map(([t, o, h, l, c]) => [t, round(o + gap, dg), round(h + gap, dg), round(l + gap, dg), round(c + gap, dg)]) : rows);
+
+// ---- big news (10 Dec): ForexFactory's free weekly calendar, high impact only, cached 6 hours (it's rate-limited: 429s). KG stays aside around
+// rate decisions and jobs reports, and the client's 9 Dec gold sell went in 18 minutes after the Fed's decision and was
+// stopped in the press-conference spike. The chart readers' tests dropped a news-day rule, so it warns and never blocks. ----
+const CAL_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
+async function calendar(nowMs) {
+  const c = parse(await db().get(A.cal));
+  if (c && nowMs - c.at >= 0 && nowMs - c.at < (c.ok ? 6 * HOUR : 30 * 60000)) return c.events || [];
+  let events = null;
+  try {
+    const r = await io.fetch(CAL_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+    if (r.ok) {
+      const j = await r.json();
+      if (Array.isArray(j)) events = j.filter((e) => e && e.impact === 'High').map((e) => ({ t: Date.parse(e.date), cur: clean(e.country, 4), title: clean(e.title, 80),
+        f: clean(e.forecast, 20) || null, p: clean(e.previous, 20) || null })).filter((e) => Number.isFinite(e.t));
+    }
+  } catch (e) { events = null; }
+  const keep = events || (c && c.events) || [];
+  await db().set(A.cal, { at: nowMs, ok: !!events, events: keep });
+  return keep;
+}
+const CUR = { DAX: ['EUR'], SX5E: ['EUR'], CAC: ['EUR'], UKX: ['GBP'], SMI: ['CHF'], NI225: ['JPY', 'USD'], ASX: ['AUD'], HSI: ['CNY'] };
+function newsFor(k, events, nowMs, back, ahead) {
+  const m = own.ALL[k];
+  if (!m || !events) return [];
+  const cur = m.group === 'fx' ? [m.symbol.slice(0, 3), m.symbol.slice(3, 6)] : CUR[k] || ['USD'];
+  return events.filter((e) => cur.includes(e.cur) && e.t >= nowMs - back && e.t <= nowMs + ahead).sort((a, b) => a.t - b.t);
+}
+const ago = (ms, nowMs) => {
+  const m = Math.round((ms - nowMs) / 60000), a = Math.abs(m), w = a < 90 ? `${a} minute${a === 1 ? '' : 's'}` : `${Math.round(a / 60)} hours`;
+  return m >= 0 ? `in ${w}` : `${w} ago`;
+};
+function newsList(evs, nowMs) {
+  const g = new Map();
+  for (const e of evs) { const k = `${e.t}|${e.cur}`, x = g.get(k) || { ...e, titles: [] }; if (!x.titles.includes(e.title)) x.titles.push(e.title); g.set(k, x); }
+  return [...g.values()].map((x) => `${x.cur} ${x.titles.join(', ')} at ${hhmm(x.t)} UTC (${ago(x.t, nowMs)})`).join('; ');
+}
 
 // ---- prices ----
 async function candlesFor(m, tf, fetchChart, nowMs) {
@@ -74,7 +161,28 @@ async function candlesFor(m, tf, fetchChart, nowMs) {
   const len = (tf === 'M15' ? 15 : tf === 'D1' ? 1440 : 60) * 60000;
   let rows = r.candles.filter((b) => b.t + len <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
   if (tf === 'H4') rows = own.resample(rows, 240, own.offsetOf(rows)).filter((b) => b[0] + 4 * HOUR <= nowMs);
-  return { rows: rows.slice(-WIN), price: Number.isFinite(r.price) ? r.price : rows.length ? rows[rows.length - 1][4] : null };
+  const yp = Number.isFinite(r.price) ? r.price : rows.length ? rows[rows.length - 1][4] : null;
+  const { gap, xm: onXm } = await gapFor(keyOf(m), r, nowMs, yp), dg = dgOf(m, yp || 1);
+  return { rows: shift(rows.slice(-WIN), gap, dg), price: yp == null ? null : gap ? round(yp + gap, dg) : yp, gap, xm: onXm };
+}
+
+// The swings of a chart for the chat, on XM's prices: the last highs and lows with their times, the last finished swing's
+// retracement levels, and where a count built on it breaks or confirms (the client: "couldn't you access the chart?").
+function structure(c, price, dg, label, nowMs) {
+  const atr = chartread.atr(c), zz = chartread.zigzag(c, 1.5 * atr), P = zz.pivots.slice(-6), f = (v) => round(v, dg);
+  if (P.length < 2 || price == null) return `${label} chart: no clear swings yet.`;
+  const pts = P.map((p) => `${p.type === 'H' ? 'high' : 'low'} ${f(p.p)} (${dayTime(c[p.i][0])})`);
+  if (zz.open && zz.open.type && zz.open.i > P[P.length - 1].i) pts.push(`${zz.open.type === 'H' ? 'highest since' : 'lowest since'} ${f(zz.open.p)} (${dayTime(c[zz.open.i][0])})`);
+  const a = P[P.length - 2], b = P[P.length - 1], up = b.p > a.p, lvl = (x) => f(b.p - (b.p - a.p) * x);
+  let out = `${label} swings, oldest first: ${pts.join(' -> ')}; price now ${f(price)}. `
+    + `The last finished swing ran ${up ? 'up' : 'down'} from ${f(a.p)} to ${f(b.p)} (${f(Math.abs(b.p - a.p))}); the price has given back ${Math.round((b.p - price) / (b.p - a.p) * 100)}% of it. `
+    + `Its retracements: 38.2% ${lvl(0.382)}, 50% ${lvl(0.5)}, 61.8% ${lvl(0.618)}, 78.6% ${lvl(0.786)}. `
+    + `If that swing is a wave 1 (or A) ${up ? 'up' : 'down'}, the pullback is wave 2 (or B): wrong ${up ? 'below' : 'above'} ${f(a.p)}, usual zone ${lvl(0.5)} to ${lvl(0.618)}; taking ${f(b.p)} again confirms wave 3 (or C).`;
+  if (nowMs) {
+    const d0 = nowMs - (nowMs % (24 * HOUR)), td = c.filter((x) => x[0] >= d0);
+    if (td.length) out += ` Today since 00:00 UTC: high ${f(Math.max(...td.map((x) => x[2])))}, low ${f(Math.min(...td.map((x) => x[3])))}.`;
+  }
+  return out;
 }
 
 // Wilder's ADX(14) on the window (information only: as a filter it did not hold up, chartread_books.js).
@@ -138,14 +246,16 @@ function similar(rec, s) {
 }
 
 // ---- the second opinion ----
-async function opinion(s, { fetchChart, nowMs, rec, equity }) {
+async function opinion(s, { fetchChart, nowMs, rec, equity, events }) {
   const side = s.direction === 'BUY' ? 1 : -1, mk = own.ALL[s.mk];
   const out = { at: iso(nowMs), checks: [] };
   let price = null;
   try {
-    const { rows, price: p } = await candlesFor(mk, s.tf, fetchChart, nowMs);
+    const { rows, price: p, xm: onXm, gap } = await candlesFor(mk, s.tf, fetchChart, nowMs);
     price = p;
     out.price = p;
+    out.xm = onXm;
+    if (gap) out.gap = gap;
     if (rows.length >= 45) out.reading = reading(rows, side);
     else out.none = `only ${rows.length} closed ${s.tf} candles at Yahoo`;
   } catch (e) { out.none = `no prices from Yahoo (${e.message})`; }
@@ -175,6 +285,11 @@ async function opinion(s, { fetchChart, nowMs, rec, equity }) {
     C(R.verdict === 'agrees' ? true : R.verdict === 'against' ? false : null, R.verdict === 'agrees' ? `The chart reader agrees: ${R.trend}, ${R.wave}.`
       : R.verdict === 'against' ? `The chart reader is against it: ${R.trend} on this chart.` : `The chart reader is not sure: ${R.trend}, ${R.wave}.`);
     if (R.div || R.fibOk) C(true, R.div ? R.rsi.replace(/^./, (x) => x.toUpperCase()) + '.' : `${R.fibz.replace(/^a /, 'A ')}.`);
+  }
+  if (events) {
+    const N = newsFor(s.mk, events, nowMs, HOUR, 24 * HOUR), near = N.filter((e) => Math.abs(e.t - nowMs) <= HOUR);
+    if (near.length) C(false, `Big news: ${newsList(near, nowMs)}. Prices jump around news and can hit a stop in the spike; KG stays aside around rate decisions and jobs reports.`);
+    else if (N.length) C(null, `Big news in the next day: ${newsList(N.slice(0, 6), nowMs)}.`);
   }
   if (rec) { const sim = similar(rec, s); if (sim.length) C(null, `Your record: ${sim.join('; ')}.`); }
   return out;
@@ -222,14 +337,24 @@ async function addSetup(b, { fetchChart, nowMs = Date.now() } = {}) {
     wave: clean(b.wave, 12), fib: clean(b.fib, 300), notes: clean(b.notes, 1500), media, auto: !!b.auto,
     valid_until: iso(nowMs + Math.min(30 * 24, Math.max(1, Number(b.valid_hours) || 72)) * HOUR), from: clean(b.from, 40) || 'you', events: [] };
   const acct = { balance: all.balance, positions: all.positions };
-  s.opinion = await opinion(s, { fetchChart, nowMs, rec: record(all.closed, all.setups), equity: experiment.accountNow(acct, {}).equity });
+  s.opinion = await opinion(s, { fetchChart, nowMs, rec: record(all.closed, all.setups), equity: experiment.accountNow(acct, {}).equity, events: await calendar(nowMs).catch(() => null) });
+  // against the price now (9 Dec: a sell saved with its stop typed 3186.855 for 3816.855, then the same as a buy)
+  const px = s.opinion.price;
+  if (px > 0) {
+    const where = `${found.m.name} is at ${px}${s.opinion.xm ? ' on XM' : ''}`;
+    const far = [['entry', f.entry, 0.15], ['stop', f.sl, 0.15], ['invalidation', f.invalidation, 0.15], ['confirmation', f.confirmation, 0.15], ['take profit 1', f.tp1, 0.3]]
+      .find(([, v, lim]) => v != null && Math.abs(v / px - 1) > lim);
+    if (far) return { error: `The ${far[0]} (${far[1]}) is ${Math.round(Math.abs(far[1] / px - 1) * 100)}% away from the price: ${where}. Is it a typo?` };
+    if (entry_type === 'market' && !(side * (px - f.sl) > 0)) return { error: `For a ${side > 0 ? 'buy' : 'sell'} now the stop must be ${side > 0 ? 'below' : 'above'} the price: ${where}. Check the stop, and buy or sell.` };
+    if (entry_type === 'market' && f.tp1 != null && !(side * (f.tp1 - px) > 0)) return { error: `For a ${side > 0 ? 'buy' : 'sell'} now the take profit must be ${side > 0 ? 'above' : 'below'} the price: ${where}.` };
+  }
   event(s, nowMs, `Saved. ${entry_type === 'market' ? 'Waiting for your "Trade it".' : `Watching for the entry at ${s.entry}.`}`);
   await saveSetup(s);
   return { setup: s };
 }
 
 // ---- trades on its own paper account ----
-async function openTrade(s, price, { nowMs, fetchChart }) {
+async function openTrade(s, price, { nowMs, fetchChart, onXm }) {
   const all = await loadAll();
   await db().set(A.bal, START_BALANCE, { nx: true });
   const side = s.direction === 'BUY' ? 1 : -1, mk = own.ALL[s.mk];
@@ -248,7 +373,7 @@ async function openTrade(s, price, { nowMs, fetchChart }) {
   const p = { id: `as-${s.id}`, setup: s.id, symbol: sym, market: mk.name, mk: s.mk, yahoo: mk.yahoo, direction: s.direction, volume: size.volume,
     entry: round(size.fill, dg), sl: s.sl, tp: s.tp1, spread, risk_amount: round(size.riskAmount, 2), opened_at: iso(nowMs), tf: s.tf,
     trail: { kind: s.trail.kind, value: s.trail.value, sl0: s.sl, atr: atr ? Number(atr.toPrecision(8)) : null }, wave: s.wave || null,
-    verdict: R ? R.verdict : null, fibOk: R ? R.fibOk : null, rr: s.opinion ? s.opinion.rr ?? null : null, invalidation: s.invalidation };
+    verdict: R ? R.verdict : null, fibOk: R ? R.fibOk : null, rr: s.opinion ? s.opinion.rr ?? null : null, invalidation: s.invalidation, prices: onXm ? 'XM' : 'Yahoo' };
   await db().hset(A.pos, { [p.id]: p });
   return { position: p };
 }
@@ -300,15 +425,16 @@ async function act({ id, act: what }, { fetchChart, nowMs = Date.now() } = {}) {
     s.status = 'cancelled'; event(s, nowMs, 'Cancelled by you.'); await saveSetup(s); return { setup: s };
   }
   if (what === 'recheck') {
-    s.opinion = await opinion(s, { fetchChart, nowMs, rec: record(all.closed, all.setups), equity: experiment.accountNow({ balance: all.balance, positions: all.positions }, {}).equity });
+    s.opinion = await opinion(s, { fetchChart, nowMs, rec: record(all.closed, all.setups), equity: experiment.accountNow({ balance: all.balance, positions: all.positions }, {}).equity,
+      events: await calendar(nowMs).catch(() => null) });
     await saveSetup(s); return { setup: s };
   }
   if (what === 'auto') { s.auto = !s.auto; event(s, nowMs, s.auto ? 'It may now trade this by itself when the entry is reached.' : 'It will ask before trading this.'); await saveSetup(s); return { setup: s }; }
   if (what === 'trade') {
     if (!['watching', 'ready'].includes(s.status)) return { error: `It is ${s.status}.` };
-    let price;
-    try { price = (await candlesFor(own.ALL[s.mk], 'M15', fetchChart, nowMs)).price; } catch (e) { return { error: `No price from Yahoo (${e.message}).` }; }
-    const out = await openTrade(s, price, { nowMs, fetchChart });
+    let price, onXm = false;
+    try { const c = await candlesFor(own.ALL[s.mk], 'M15', fetchChart, nowMs); price = c.price; onXm = c.xm; } catch (e) { return { error: `No price from Yahoo (${e.message}).` }; }
+    const out = await openTrade(s, price, { nowMs, fetchChart, onXm });
     if (out.error) return out;
     s.status = 'open'; s.position = out.position.id; event(s, nowMs, `Traded at ${out.position.entry} on your OK (risk $${out.position.risk_amount}).`);
     await saveSetup(s);
@@ -368,7 +494,8 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
       try {
         const [h, f] = await Promise.all([fc(own.ALL[k].yahoo, '60m', '1mo'), fc(own.ALL[k].yahoo, '5m', '5d')]);
         const rows = (r, len) => r.candles.filter((b) => b.t + len <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
-        px[k] = { hourly: rows(h, HOUR), five: rows(f, 300000), price: Number.isFinite(f.price) ? f.price : null };
+        const yp = Number.isFinite(f.price) ? f.price : null, { gap, xm: onXm } = await gapFor(k, f, nowMs, yp), dg = dgOf(own.ALL[k], yp || 1);
+        px[k] = { hourly: shift(rows(h, HOUR), gap, dg), five: shift(rows(f, 300000), gap, dg), price: yp == null ? null : gap ? round(yp + gap, dg) : yp, xm: onXm };
       } catch (e) { px[k] = null; }
     }));
     const say = async (a) => { out.alerts++; return alert(a, nowMs); };
@@ -420,7 +547,7 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
       if (!done && s.status === 'watching' && s.entry_type === 'market' && s.auto) s.status = 'ready';
       if (!done && s.status === 'ready') {
         if (s.auto) {
-          const res = await openTrade(s, P.price, { nowMs, fetchChart });
+          const res = await openTrade(s, P.price, { nowMs, fetchChart, onXm: P.xm });
           if (res.error) { s.status = 'watching'; event(s, nowMs, `Could not trade it: ${res.error}`); await say({ kind: 'info', setup: s.id, text: `${s.market}: entry reached but not traded: ${res.error}` }); }
           else { s.status = 'open'; s.position = res.position.id; out.opened++; event(s, nowMs, `Traded by itself at ${res.position.entry} (you allowed it).`);
             await say({ kind: 'opened', setup: s.id, text: `${side > 0 ? 'Bought' : 'Sold'} ${s.market} at ${res.position.entry} by itself, as you allowed (stop ${s.sl}${s.tp1 ? `, target ${s.tp1}` : ''})` }); }
@@ -446,11 +573,34 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
       const k = `${p.own.mk}|${p.tf}|${p.direction}`;
       if (seenKey.has(k)) continue;           // version 1 and 2 often take the same one
       seenKey.add(k);
-      const L = p.levels || {};
-      await say({ kind: 'reader', text: `Chart reader setup: ${p.direction === 'BUY' ? 'buy' : 'sell'} ${p.market} on the ${p.tf} chart (wave ${p.own.wave}) at ${p.entry}, stop ${p.sl}${L.invalid != null ? `, invalidation ${L.invalid}, confirmation ${L.confirm}` : ''}`,
-        data: { market: p.own.mk, direction: p.direction, tf: p.tf, entry: p.entry, sl: p.sl, wave: String(p.own.wave || ''), invalidation: L.invalid ?? null, confirmation: L.confirm ?? null, tp1: L.target ?? null, bot: p.bot } });
+      // the chart readers work on Yahoo's prices: their levels are passed on in XM's
+      const L = p.levels || {}, m = own.ALL[p.own.mk];
+      let gap = 0;
+      if (m) { let y = null; try { y = await fc(m.yahoo, '5m', '1d'); } catch (e) { y = null; } gap = (await gapFor(p.own.mk, y, nowMs, p.entry)).gap; }
+      const dg = m ? dgOf(m, p.entry) : 5, mv = (v) => (v == null ? null : gap ? round(v + gap, dg) : v);
+      await say({ kind: 'reader', text: `Chart reader setup: ${p.direction === 'BUY' ? 'buy' : 'sell'} ${p.market} on the ${p.tf} chart (wave ${p.own.wave}) at ${mv(p.entry)}, stop ${mv(p.sl)}${L.invalid != null ? `, invalidation ${mv(L.invalid)}, confirmation ${mv(L.confirm)}` : ''}${gap ? ' (XM prices)' : ''}`,
+        data: { market: p.own.mk, direction: p.direction, tf: p.tf, entry: mv(p.entry), sl: mv(p.sl), wave: String(p.own.wave || ''), invalidation: mv(L.invalid ?? null), confirmation: mv(L.confirm ?? null),
+          tp1: mv(L.target ?? null), bot: p.bot, ...(gap ? { gap } : {}) } });
     }
     await db().set(A.seen, nowMs);
+    // 4. big news in the next 40 minutes on a market with a live setup or an open trade: one alert per release
+    const events = await calendar(nowMs).catch(() => []);
+    const liveMk = new Set(all.setups.filter((s) => ['watching', 'ready', 'open'].includes(s.status)).map((s) => s.mk));
+    const seenNews = parse(await db().get(A.news)) || [], due = new Map();
+    for (const k of liveMk) {
+      for (const e of newsFor(k, events, nowMs, 0, 40 * 60000)) {
+        const id = `${e.t}|${e.cur}`;
+        if (seenNews.includes(id)) continue;
+        const x = due.get(id) || { evs: [], mk: new Set() };
+        if (!x.evs.some((v) => v.title === e.title)) x.evs.push(e);
+        x.mk.add(k); due.set(id, x);
+      }
+    }
+    for (const x of due.values()) {
+      const names = [...x.mk].map((k) => own.ALL[k].name), open = all.setups.some((s) => s.status === 'open' && x.mk.has(s.mk));
+      await say({ kind: 'news', text: `Big news: ${newsList(x.evs, nowMs)}. You have ${open ? 'a trade open' : 'a setup'} on ${names.join(' and ')}: prices can jump and hit stops in the spike.` });
+    }
+    if (due.size) await db().set(A.news, [...seenNews, ...due.keys()].slice(-100));
     await db().set(A.marks, marks);
   } finally { await db().del(A.lock); }
   return out;
@@ -487,33 +637,79 @@ const imgOf = (u) => {
   if (tv) return `https://s3.tradingview.com/snapshots/${tv[1][0].toLowerCase()}/${tv[1]}.png`;
   return /^https:\/\/\S+\.(png|jpe?g|webp)(\?\S*)?$/i.test(u) ? u : null;
 };
-async function chat({ message }, { fetchChart, nowMs = Date.now(), fetchImpl = fetch } = {}) {
+// What the chat knows about one market: the price on XM, the chart reader's reading and the swings on the 1-hour and
+// 4-hour charts, the client's open trade (live profit or loss) and setups there, its last closed trades, and the news.
+async function marketContext(f, { fetchChart, nowMs, all, events }) {
+  let h1;
+  try { h1 = await candlesFor(f.m, 'H1', fetchChart, nowMs); } catch (e) { return `${f.m.name}: no prices right now (${e.message}).`; }
+  const price = h1.price, dg = dgOf(f.m, price || 1), out = [];
+  out.push(`${f.m.name} (XM symbol ${f.m.symbol}): price now ${price}, ${h1.xm ? `in XM's prices (Yahoo's ${f.m.yahoo} chart moved by ${h1.gap} to match XM)` : `in Yahoo's prices (${f.m.yahoo}; XM's own price is not available yet)`}.`);
+  if (h1.rows.length >= 45) {
+    const b = reading(h1.rows, 1), s = reading(h1.rows, -1);
+    out.push(`1-hour chart reader: ${b.trend}; for a buy: ${b.wave}, ${b.rsi}, ${b.fibz}; for a sell: ${s.wave}, ${s.rsi}; ADX ${b.adx}; average candle ${round(b.atr, dg)}.`);
+    out.push(structure(h1.rows, price, dg, '1-hour', nowMs));
+  }
+  try {
+    const h4 = await candlesFor(f.m, 'H4', fetchChart, nowMs);
+    if (h4.rows.length >= 45) out.push(`4-hour chart: ${reading(h4.rows, 1).trend}. ${structure(h4.rows, h4.price, dg, '4-hour')}`);
+  } catch (e) { /* the 1-hour chart is enough */ }
+  for (const p of all.positions.filter((x) => x.mk === f.mk)) {
+    let pl = null;
+    try { pl = price == null ? null : round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'SELL' ? price + (p.spread || 0) : price), 2); } catch (e) { pl = null; }
+    out.push(`Open paper trade: ${p.direction === 'BUY' ? 'bought' : 'sold'} ${p.volume} lots at ${p.entry} on ${dayTime(Date.parse(p.opened_at))}, stop ${p.sl}${p.tp ? `, take profit ${p.tp}` : ''}${p.invalidation != null ? `, invalidation ${p.invalidation}` : ''}; now ${price}: `
+      + `${pl == null ? 'no profit figure' : `${money(pl)} (${p.risk_amount ? round(pl / p.risk_amount, 2) : '?'}R)`}, the stop is ${price == null ? '?' : round(Math.abs(p.sl - price), dg)} away${p.prices === 'XM' ? '' : " (opened on Yahoo's prices, before the XM fix)"}.`);
+  }
+  for (const s of all.setups.filter((x) => x.mk === f.mk && ['watching', 'ready'].includes(x.status))) {
+    out.push(`Setup waiting (${s.status === 'ready' ? 'entry reached, waiting for "Trade it"' : 'watching'}): ${s.direction} on the ${TFWORD[s.tf]} chart, entry ${s.entry_type === 'market' ? 'now' : s.entry}, stop ${s.sl}, take profit ${s.tp1 ?? '-'}, invalidation ${s.invalidation ?? '-'}, confirmation ${s.confirmation ?? '-'}, wave ${s.wave || '-'}.`);
+  }
+  const past = all.closed.filter((x) => x.mk === f.mk).slice(0, 3);
+  if (past.length) {
+    out.push(`Closed paper trades here: ${past.map((x) => `${x.direction === 'BUY' ? 'buy' : 'sell'} at ${x.entry} on ${dayTime(Date.parse(x.opened_at))}, stop ${x.trail && x.trail.sl0 != null ? x.trail.sl0 : x.sl}, `
+      + `${ENDS[x.reason] || x.reason} at ${x.exit} on ${dayTime(Date.parse(x.closed_at))}: ${money(x.pnl)}${x.prices === 'XM' ? '' : " (on Yahoo's prices, before the XM fix: gold was then about $26 above XM's)"}`).join('; ')}.`);
+  }
+  const N = newsFor(f.mk, events, nowMs, 12 * HOUR, 24 * HOUR);
+  out.push(N.length ? `Big news for it (last 12 hours, next 24): ${newsList(N, nowMs)}.` : 'No high-impact news for it in the last 12 hours or the next 24.');
+  return out.join('\n');
+}
+
+async function chat({ message }, { fetchChart, nowMs, fetchImpl = fetch } = {}) {
   const text = clean(message, 2000);
   if (!text) return { error: 'Write something.' };
+  const t0 = nowMs == null ? Date.now() : nowMs;
   const all = await loadAll();
-  // the chart reader's reading of up to two markets named in the message, on the 1-hour chart, both ways
-  const named = [];
-  for (const w of text.toUpperCase().split(/[^A-Z0-9.]+/)) { const f = resolveMarket(w); if (f && !named.some((x) => x.mk === f.mk)) named.push(f); if (named.length >= 2) break; }
-  const reads = [];
-  for (const f of named) {
-    try { const { rows, price } = await candlesFor(f.m, 'H1', fetchChart, nowMs); if (rows.length >= 45) { const b = reading(rows, 1), s = reading(rows, -1);
-      reads.push(`${f.m.name} 1-hour at ${price}: ${b.trend}; for a buy: ${b.wave}, ${b.rsi}, ${b.fibz}; for a sell: ${s.wave}, ${s.rsi}; ADX ${b.adx}.`); } } catch (e) { /* none */ }
+  // the markets of the conversation: named now, else in the client's last messages, else the open trade or the newest setup
+  // (9 Dec: "existing order..." and "couldn't you access the chart?" named no market, so the assistant had no prices)
+  let mkts = marketsIn(text);
+  if (!mkts.length) mkts = all.chat.filter((m) => m.role === 'you').slice(0, 6).map((m) => marketsIn(m.text)).find((x) => x.length) || [];
+  if (!mkts.length) {
+    const k = [...all.positions.map((p) => p.mk), ...all.setups.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .filter((s) => ['watching', 'ready', 'open'].includes(s.status) || t0 - Date.parse(s.created_at) < 48 * HOUR).map((s) => s.mk)].find((x) => own.ALL[x]);
+    if (k) mkts = [{ mk: k, m: own.ALL[k] }];
   }
+  const events = await calendar(t0).catch(() => []);
+  const charts = [];
+  for (const f of mkts) charts.push(await marketContext(f, { fetchChart, nowMs: t0, all, events }));
   const rec = record(all.closed, all.setups);
   const live = all.setups.filter((s) => ['watching', 'ready', 'open'].includes(s.status)).slice(0, 12)
     .map((s) => `${s.market} ${s.direction} ${s.tf} ${s.status} entry ${s.entry_type === 'market' ? 'now' : s.entry} stop ${s.sl} tp ${s.tp1 ?? '-'} invalidation ${s.invalidation ?? '-'} wave ${s.wave || '-'}${s.notes ? ` notes: ${s.notes.slice(0, 160)}` : ''}`);
-  const system = `You are the client's trading assistant on a paper-money experiment (epical.art/trade/experiment). You trade the client's own ideas: they share setups (entry, stop, take profit, trailing stop, Elliott wave count, Fibonacci levels) and you give an honest second opinion, alert them, and trade only when they agree. Plain English, short, no jargon without a one-line explanation, prices as numbers. Never promise profit; say when something is uncertain. You cannot see their screen; if they send a chart snapshot, read what you can and say what you cannot.
+  const usd = newsFor('DXY', events, t0, 6 * HOUR, 24 * HOUR);
+  const system = `You are the client's trading assistant on a paper-money experiment (epical.art/trade/experiment). You trade the client's own ideas: they share setups (entry, stop, take profit, trailing stop, Elliott wave count, Fibonacci levels) and you give an honest second opinion, alert them, and trade your $5,000 paper account only when they tap "Trade it" (or allowed it to trade by itself). Their MT5 account is theirs: you never trade it.
+What you can see: the live prices and the swings of the charts under "The charts now" below, read again for every message (Yahoo's charts moved onto XM's prices, the prices the client trades). So never say you cannot see or access the chart or the market: answer from these numbers and quote them. What you cannot see is the client's own drawing (their wave labels and lines): when a count depends on it, say what the swings below show first, then ask for the start and end prices or a TradingView snapshot link.
+When the client suggests a wave count, test it on the swings: name the wave's start and end prices, the price where the count is wrong (the invalidation), the usual retracement zone in prices, and what would confirm it; then give the main alternative count with its own levels. When they talk about a trade, give its live profit or loss in dollars and how far the stop is. Mention big news when it matters: prices jump around it.
+Plain English, short (3 to 8 sentences unless they ask for more), numbers rather than adjectives, no jargon without a one-line explanation. Never promise profit; say when something is uncertain. Time now: ${iso(t0).slice(0, 16).replace('T', ' ')} UTC.
 ${METHOD}
 The client's own rules: ${all.rules.length ? all.rules.map((r) => r.text).join(' | ') : 'none written yet'}.
 Their record: ${rec.n} closed trades, ${rec.won} won, ${rec.avgR == null ? 'no average yet' : `${rec.avgR}R average`}; ${rec.invalidated} counts invalidated before entry. ${rec.notes.join(' ')}
 Live setups: ${live.length ? live.join(' || ') : 'none'}.
-Latest alerts: ${all.alerts.slice(0, 5).map((a) => a.text).join(' || ') || 'none'}.
-${reads.length ? `The chart reader's reading now: ${reads.join(' ')}` : ''}`;
-  const history = all.chat.slice(0, 8).reverse().map((m) => ({ role: m.role === 'you' ? 'user' : 'assistant', content: m.text }));
+Latest alerts: ${all.alerts.slice(0, 5).map((a) => `${dayTime(Date.parse(a.at))} ${a.text}`).join(' || ') || 'none'}.
+US news (moves gold, oil, US indexes and Bitcoin): ${usd.length ? newsList(usd, t0) : 'nothing high-impact in the last 6 hours or the next 24'}.
+The charts now:
+${charts.length ? charts.join('\n\n') : 'No market named yet: ask which market they mean.'}`;
+  const history = all.chat.slice(0, 10).reverse().map((m) => ({ role: m.role === 'you' ? 'user' : 'assistant', content: m.text }));
   const imgs = [...new Set((text.match(/https:\/\/\S+/g) || []).map(imgOf).filter(Boolean))].slice(0, 2);
   const ask = async (withImgs) => {
     const content = withImgs && imgs.length ? [{ type: 'text', text }, ...imgs.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : text;
-    const r = await fetchImpl('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; trade-assistant/1.0)' },
+    const r = await fetchImpl('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
       body: JSON.stringify({ model: 'openai', private: true, messages: [{ role: 'system', content: system }, ...history, { role: 'user', content }] }), signal: AbortSignal.timeout(50000) });
     if (r.status === 402 || r.status === 429) throw new Error('the free AI writer has used up its free allowance for now');
     if (!r.ok) throw new Error(`the free AI writer answered ${r.status}`);
@@ -527,7 +723,9 @@ ${reads.length ? `The chart reader's reading now: ${reads.join(' ')}` : ''}`;
     if (!imgs.length) return { error: e.message };
     try { answer = await ask(false); note = 'It could not open the picture, so this answer is from your words only.'; } catch (e2) { return { error: e2.message }; }
   }
-  const mine = { at: iso(nowMs), role: 'you', text }, theirs = { at: iso(nowMs + 1), role: 'assistant', text: clean(answer, 6000), ...(note ? { note } : {}), ...(imgs.length ? { images: imgs } : {}) };
+  const done = nowMs == null ? Math.max(Date.now(), t0 + 1) : t0 + 1;
+  const mine = { at: iso(t0), role: 'you', text }, theirs = { at: iso(done), role: 'assistant', text: clean(answer, 6000), ...(note ? { note } : {}), ...(imgs.length ? { images: imgs } : {}),
+    ...(mkts.length ? { markets: mkts.map((x) => x.mk) } : {}) };
   await db().lpush(A.chat, mine);
   await db().lpush(A.chat, theirs);
   await db().ltrim(A.chat, 0, KEEP_CHAT - 1);
@@ -545,4 +743,5 @@ async function eaAlerts(nowMs = Date.now()) {
   return list.reverse().map((a) => `ALERT|${a.id}|${String(a.text).replace(/[|\r\n]+/g, ' ').slice(0, 240)}`);
 }
 
-module.exports = { A, START_BALANCE, TFS, resolveMarket, reading, record, opinion, addSetup, act, check, walk, state, setRules, chat, eaAlerts, imgOf };
+module.exports = { A, START_BALANCE, TFS, io, resolveMarket, marketsIn, reading, record, opinion, addSetup, act, check, walk, state, setRules, chat, eaAlerts, imgOf,
+  gapFor, calendar, newsFor, structure };

@@ -21,6 +21,9 @@ const redis = {
 const store = require('./store');
 require.cache[require.resolve('./store')].exports = { ...store, db: () => redis };
 const asst = require('./assistant');
+const NO_NEWS = async () => ({ ok: false, status: 503 });
+asst.io.quote = async () => null;     // no XM price unless a test gives one
+asst.io.fetch = NO_NEWS;               // no news calendar unless a test gives one
 
 const HOUR = 3600000, U = (h, m = 0) => Date.UTC(2026, 11, 9, h, m);
 // a gold uptrend for 10 days, then a 1-hour wave 1 up and a wave 2 pullback ending at 10:00
@@ -196,4 +199,91 @@ test('the chart readers\' new setups become alerts the client can copy; chat ans
   assert.match(r2.reply.note, /could not open the picture/);
   st = await asst.state();
   assert.deepEqual(st.chat.map((m) => m.role), ['you', 'assistant', 'you', 'assistant']);
+});
+
+test('XM\'s prices: Yahoo\'s futures move onto XM\'s; a stop on the wrong side of the price or a typo is refused; the chart readers\' levels come in XM\'s prices', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4], xm = Math.round((last - 26) * 100) / 100;
+  const feed = { hourly, five: [[U(10), last, last + 1, last - 1, last]], price: last };
+  asst.io.quote = async (sym) => (sym === 'GOLD' ? { mid: last - 26 } : null);
+  try {
+    // 9 Dec: a sell now with its stop typed below the price (3186.855 for 3816.855)
+    const wrong = await asst.addSetup({ market: 'GOLD', direction: 'SELL', tf: 'H1', entry_type: 'market', sl: xm - 60 }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+    assert.match(wrong.error, /For a sell now the stop must be above the price: Gold is at [\d.]+ on XM/);
+    const typo = await asst.addSetup({ market: 'GOLD', direction: 'SELL', tf: 'H1', entry_type: 'limit', entry: Math.round(xm * 0.8), sl: Math.round(xm * 0.8) + 30 }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+    assert.match(typo.error, /The entry \(\d+\) is 20% away from the price: Gold is at [\d.]+ on XM\. Is it a typo\?/);
+    const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'SELL', tf: 'H1', entry_type: 'market', sl: xm + 40, invalidation: xm + 36 }, { fetchChart: yahoo(feed), nowMs: U(10, 21) });
+    assert.equal(s.opinion.price, xm);
+    assert.equal(s.opinion.xm, true);
+    assert.equal(s.opinion.gap, -26);
+    // Yahoo reaches the invalidation in futures terms, XM does not: nothing yet
+    feed.five.push([U(10, 25), last, last + 30, last - 1, last + 20]);
+    await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 35) });
+    let st = await asst.state();
+    assert.equal(st.setups[0].status, 'watching', 'on XM the high was only ' + (xm + 30));
+    feed.five.push([U(10, 40), last + 20, last + 37, last + 19, last + 30]);
+    await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 50) });
+    st = await asst.state();
+    assert.equal(st.setups[0].status, 'invalidated');
+    // a chart reader's setup (Yahoo's prices) is passed on in XM's
+    await redis.set(asst.A.seen, U(10, 50));
+    await redis.hset('exp:ta:pos', { 'own-GOLD-H1-2': { id: 'own-GOLD-H1-2', market: 'Gold', direction: 'BUY', entry: 3700, sl: 3680, tf: 'H1', opened_at: new Date(U(10, 55)).toISOString(),
+      own: { mk: 'GOLD', tf: 60, wave: 2 }, levels: { invalid: 3681, confirm: 3720, target: 3760 } } });
+    await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 5) });
+    const r = (await asst.state()).alerts.find((a) => a.kind === 'reader');
+    assert.deepEqual([r.data.entry, r.data.sl, r.data.invalidation, r.data.confirmation, r.data.tp1], [3674, 3654, 3655, 3694, 3734]);
+    assert.match(r.text, /at 3674, stop 3654, invalidation 3655, confirmation 3694 \(XM prices\)$/);
+  } finally { asst.io.quote = async () => null; }
+});
+
+test('big news: a warning on the setup, and one alert 40 minutes before for the markets with a live setup', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [[U(10), last, last + 1, last - 1, last]], price: last };
+  const at = new Date(U(11)).toISOString();
+  asst.io.fetch = async () => ({ ok: true, status: 200, json: async () => [{ title: 'Federal Funds Rate', country: 'USD', date: at, impact: 'High', forecast: '4.25%', previous: '4.00%' },
+    { title: 'FOMC Statement', country: 'USD', date: at, impact: 'High' }, { title: 'Bank Holiday', country: 'JPY', date: at, impact: 'Holiday' }, { title: 'GDP m/m', country: 'GBP', date: at, impact: 'High' }] });
+  try {
+    const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'limit', entry: last - 10, sl: last - 30 }, { fetchChart: yahoo(feed), nowMs: U(10, 5) });
+    assert.ok(s.opinion.checks.some((c) => c.ok === false && /^Big news: USD Federal Funds Rate, FOMC Statement at 11:00 UTC \(in 55 minutes\)\. Prices jump/.test(c.text)), JSON.stringify(s.opinion.checks));
+    await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 10) });
+    assert.equal((await asst.state()).alerts.filter((a) => a.kind === 'news').length, 0, '50 minutes before: not yet');
+    await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 25) });
+    await asst.check({ fetchChart: yahoo(feed), nowMs: U(10, 40) });
+    const news = (await asst.state()).alerts.filter((a) => a.kind === 'news');
+    assert.equal(news.length, 1, 'once');
+    assert.equal(news[0].text, 'Big news: USD Federal Funds Rate, FOMC Statement at 11:00 UTC (in 35 minutes). You have a setup on Gold: prices can jump and hit stops in the spike.');
+    assert.ok((await asst.eaAlerts(U(10, 41))).some((l) => /^ALERT\|[a-z0-9]+\|Big news: USD Federal Funds Rate/.test(l)), 'it reaches MT5');
+  } finally { asst.io.fetch = NO_NEWS; }
+});
+
+test('chat: it keeps the market of the conversation and gets the swings with prices, the open trade\'s profit or loss, and the news', async () => {
+  mem.clear();
+  const hourly = goldHours(), last = hourly[hourly.length - 1][4];
+  const feed = { hourly, five: [[U(10), last, last + 1, last - 1, last]], price: last };
+  const at = new Date(U(13, 30)).toISOString();
+  asst.io.fetch = async () => ({ ok: true, status: 200, json: async () => [{ title: 'CPI y/y', country: 'USD', date: at, impact: 'High' }, { title: 'Core CPI m/m', country: 'USD', date: at, impact: 'High' }] });
+  try {
+    const { setup: s } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'market', sl: last - 25 }, { fetchChart: yahoo(feed), nowMs: U(10, 20) });
+    assert.ok(s.opinion.checks.some((c) => c.ok === null && c.text === 'Big news in the next day: USD CPI y/y, Core CPI m/m at 13:30 UTC (in 3 hours).'), JSON.stringify(s.opinion.checks));
+    assert.ok(!(await asst.act({ id: s.id, act: 'trade' }, { fetchChart: yahoo(feed), nowMs: U(10, 21) })).error);
+    const sent = [];
+    const fetchImpl = async (url, o) => { sent.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) }; };
+    await asst.chat({ message: 'Gold, after the rate decision, looks like a wave 1...' }, { fetchImpl, fetchChart: yahoo(feed), nowMs: U(10, 30) });
+    const r = await asst.chat({ message: 'couldn\'t you access the chart ?' }, { fetchImpl, fetchChart: yahoo(feed), nowMs: U(10, 31) });
+    const sys = sent[1].messages[0].content;
+    assert.match(sys, /never say you cannot see or access the chart/);
+    assert.match(sys, /Gold \(XM symbol GOLD\): price now [\d.]+, in Yahoo's prices/);
+    assert.match(sys, /1-hour swings, oldest first: .*(high|low) [\d.]+ \(\d+ Dec \d\d:\d\d\)/);
+    assert.match(sys, /If that swing is a wave 1 \(or A\) (up|down), the pullback is wave 2 \(or B\): wrong (below|above) [\d.]+, usual zone [\d.]+ to [\d.]+/);
+    assert.match(sys, /4-hour chart: /);
+    assert.match(sys, /Open paper trade: bought [\d.]+ lots at [\d.]+ on 9 Dec 10:21, stop [\d.]+; now [\d.]+: [+−]\$[\d.]+ \(-?[\d.]+R\), the stop is [\d.]+ away/);
+    assert.match(sys, /Big news for it \(last 12 hours, next 24\): USD CPI y\/y, Core CPI m\/m at 13:30 UTC \(in 3 hours\)/);
+    assert.deepEqual(r.reply.markets, ['GOLD'], 'from the earlier message');
+    assert.equal(sent[1].messages.length, 4, 'the system message, the earlier exchange and the new message');
+    // nothing named anywhere: the open trade's market
+    mem.set(asst.A.chat, []);
+    const r2 = await asst.chat({ message: 'how is it going?' }, { fetchImpl, fetchChart: yahoo(feed), nowMs: U(10, 40) });
+    assert.deepEqual(r2.reply.markets, ['GOLD']);
+  } finally { asst.io.fetch = NO_NEWS; }
 });
