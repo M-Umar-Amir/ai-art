@@ -98,6 +98,36 @@ function judge(k, ind, i) {
   return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp, atr: A, exit: RULE.exit, why: why + (RULE.exit === 'dav' ? '; target: back to the day\'s average price' : '') };
 }
 
+// The daily target (user, 10 Dec: "make it take 20 a day"): a setup the rule did NOT take, scored by how close it came, for
+// the extra trades (api/_lib/quota.js). Same hours, same entry (next open), same stop (0.05 ATR beyond the candle) and exit
+// (the day's average when it is on the profit side, otherwise 1 ATR). The side fades the stretch: below the 200-candle
+// average a buy, above it a sell. Points: short candle (range <= 0.55 ATR) 2, or <= 0.8 ATR 1; small body 1; at the
+// 12-candle extreme 2; 2 of the 3 candles before ran into it 1; the day's average on the profit side 1. Needs 3 or more.
+function near(k, ind, i) {
+  if (i < Math.max(30, RULE.look) || i + 1 >= k.length) return null;
+  const [t, o, h, l, c] = k[i], A = ind.atr[i], E = ind.ema[i];
+  if (!(A > 0) || E == null) return null;
+  if (k[i + 1][0] !== t + M5) return null;
+  const close = new Date(t + M5), mins = close.getUTCHours() * 60 + close.getUTCMinutes(), wd = close.getUTCDay();
+  if (mins >= 20 * 60 + 30 && mins < 23 * 60 + 30) return null;
+  if (wd === 6 || (wd === 5 && mins >= 19 * 60 + 30)) return null;
+  const R = h - l, B = Math.abs(c - o);
+  if (!(R > 0) || R > 1.5 * A) return null;                         // a long candle is not this kind of setup at all
+  const side = c <= E ? 1 : -1;
+  let lowK = Infinity, highK = -Infinity, run = 0;
+  for (let j = i - RULE.look + 1; j <= i; j++) { lowK = Math.min(lowK, k[j][3]); highK = Math.max(highK, k[j][2]); }
+  for (let j = i - 3; j < i; j++) if (side * (k[j][4] - k[j][1]) < 0) run++;
+  const en = k[i + 1][1], sl = side > 0 ? l - RULE.buf * A : h + RULE.buf * A;
+  if (!(side * (en - sl) > 0)) return null;
+  const davOk = side * (ind.dav[i] - en) > 0;
+  let score = (R <= RULE.maxRange * A ? 2 : R <= 0.8 * A ? 1 : 0) + (B <= RULE.maxBody * R ? 1 : 0)
+    + ((side > 0 ? l <= lowK : h >= highK) ? 2 : 0) + (run >= 2 ? 1 : 0) + (davOk ? 1 : 0);
+  if (score < 3) return null;
+  const tp = davOk ? ind.dav[i] : en + side * RULE.target * A;
+  const why = `extra trade (near miss, ${score} of 7 points): ${R <= RULE.maxRange * A ? 'short' : 'mid-size'} candle (range ${(R / A).toFixed(2)} ATR) ${side > 0 ? 'below' : 'above'} the 200-candle average${(side > 0 ? l <= lowK : h >= highK) ? `, at the ${side > 0 ? 'lowest low' : 'highest high'} of 12 candles` : ''}; target: ${davOk ? "back to the day's average price" : '1 ATR'}`;
+  return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp, atr: A, exit: davOk ? 'dav' : 'atr', score, why };
+}
+
 // Where a trade ends on the candles after it opened: { price, reason, at } or null (still open). k from the entry candle on.
 // p.exit 'dav' (since 10 Dec evening): the target is the day's average as known when each candle opens (the one before it).
 function exitOf(p, k) {
@@ -131,4 +161,4 @@ async function load({ fetchChart, nowMs = Date.now(), keys = Object.keys(MARKETS
   return out;
 }
 
-module.exports = { RULE, START, STUDY, MARKETS, SETTLE_MS, CATCHUP_MS, M5, indicators, dayAverage, judge, exitOf, load };
+module.exports = { RULE, START, STUDY, MARKETS, SETTLE_MS, CATCHUP_MS, M5, indicators, dayAverage, judge, near, exitOf, load };

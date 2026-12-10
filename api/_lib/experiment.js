@@ -34,6 +34,8 @@ const tradepedia = require('./tradepedia');
 const dollar = require('./dollar');
 const own = require('./ownsignals');
 const scalper = require('./scalper');
+const quota = require('./quota');
+const chartread = require('./chartread');
 const { explainTrade } = require('./explaintrade');
 
 const BOTS = ['usd', 'ta', 'ta41', 'sc'];
@@ -71,6 +73,8 @@ const X = {
   ownSeen41: 'exp:ta41:own_seen',  // the same for version 2 (41 markets)
   scSeen: 'exp:sc:seen',           // hash market -> start time (ms) of the last 5-minute candle the scalper judged
   scState: 'exp:sc:state',         // { run, pause, day, dayStart, dayPnl }: its losing run, pause and daily stop
+  quota: 'exp:quota',              // hash bot -> { day, own, extra }: today's trades for the daily target of 20 (quota.js)
+  usdSeen: 'exp:usd:own_seen',     // hash market -> closing time (ms) of the last hourly candle the dollar bot judged itself
 };
 
 const RULES_X = { ...deskRules.riskRules(RULES, { riskPct: RISK_PCT, maxOpenRisk: MAX_OPEN_RISK }),
@@ -78,6 +82,12 @@ const RULES_X = { ...deskRules.riskRules(RULES, { riskPct: RISK_PCT, maxOpenRisk
 // the scalper: the plan's 0.5% per trade (its own daily stop is kept in exp:sc:state)
 const RULES_SC = { ...deskRules.riskRules(RULES, { riskPct: scalper.RULE.riskPct, maxOpenRisk: MAX_OPEN_RISK }),
   maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
+// the extra trades of the daily target (quota.js, user 10 Dec): 0.25% risk, any lot step between 0.1% and 0.5%
+const RULES_EXTRA = { ...RULES_X, targetPct: quota.EXTRA_RISK.riskPct, minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct, nearest: true };
+// the dollar bot's own hourly signal (10 Dec): 1.5 average candles of the hourly chart to the stop, then version 2's exit
+// (trailing 1.5 average candles behind the best price from +1R, stop to break-even at +1R), 48 hourly candles at most
+const USD_STOP_ATR = 1.5;
+const USD_OWN = { GOLD: 'gold', SILVER: 'silver', NASDAQ: 'nasdaq', OIL: 'oil', BTC: 'btc' };
 
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const isoOf = (ms) => new Date(ms).toISOString();
@@ -282,6 +292,10 @@ async function run(opts = {}) {
     const stats = (await db().get(X.stats)) || {};
     if (taReset) delete stats.ta;
     for (const b of BOTS) stats[b] = { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0, ...(b === 'usd' ? { other: 0 } : {}), ...(stats[b] || {}) };
+    // the daily target (quota.js): today's trades per bot so far
+    const qh = (await db().hgetall(X.quota)) || {};
+    const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
+    const ownCands = { usd: [], ta: [], ta41: [] };       // near misses of this run, for the extra trades
     // The dollar reading (Yahoo, refreshed at most every 30 minutes; the page shows it too)
     let usdSnap = null;
     try { usdSnap = await (opts.dollarLoad || dollar.load)(); } catch (e) { usdSnap = null; }
@@ -362,6 +376,7 @@ async function run(opts = {}) {
           tf: raw.timeframe, edge: j.edge, ...(j.p != null ? { p: j.p } : {}), ...(b === 'usd' && dj.info ? { usd: dj.info } : {}) };
         acct.positions.push(p);
         stats[b].taken++;
+        if (quota.dayOf(it._act) === Q[b].day) Q[b].own++;
         writes.opens.push({ b, p });
         writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount });
       }
@@ -382,9 +397,11 @@ async function run(opts = {}) {
       if (jd.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: jd.none }); return; }
       let why = jd.take ? null : jd.why;
       if (!why && b === 'ta41') why = own.skip41(m.group);                // the fix (8 Dec evening): no currencies
-      if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+      if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
       if (!why) why = own.recheck(jd, px.price);
-      const pass = (w) => { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: w }); };
+      // a setup it skips is a candidate for the daily target's extra trades (quota.js)
+      const candidate = () => { const n = own.near(jd, cand.window, px.hourly, cand.t, off, px.price); if (n) ownCands[b].push({ ...n, b, mk, m, tfName, tf, t: cand.t, px, id: `${id}-x`, entry }); };
+      const pass = (w) => { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: w }); candidate(); };
       if (why) return pass(why);
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: px.price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
@@ -393,7 +410,7 @@ async function run(opts = {}) {
       why = own.spreadCheck(jd, px.price, spread);                        // the fix (8 Dec evening): spread <= 10% of the stop
       if (why) return pass(why);
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false }, now);
-      if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); return; }
+      if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); candidate(); return; }
       const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
         sl: round(jd.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
         tf: tfName, spread, edge: null, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(cand.t), wave: jd.wave, ...(off ? { off } : {}),
@@ -404,11 +421,75 @@ async function run(opts = {}) {
       acct.positions.push(p);
       marks[p.id] = px.price;
       stats[b].taken++;
+      Q[b].own++;
       writes.opens.push({ b, p });
       writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: jd.why, stop: p.sl, target: p.tp });
     };
-    const [ownSeen, ownSeen41] = (await Promise.all([db().hgetall(X.ownSeen), db().hgetall(X.ownSeen41)])).map((h) => h || {});
-    const ownSeenW = {}, ownSeen41W = {};
+    // the dollar bot's own signal (10 Dec, user: "dollar bot ... make it take 20 a day"): at each closed hourly candle of gold,
+    // silver, the Nasdaq 100, WTI crude and Bitcoin, the dollar's 24-hour move as of the candle's close (dollar.leanAt). When
+    // the link is clear and the dollar moved (its rule), a trade at 1% risk; otherwise the way the dollar points is a
+    // candidate for the extra trades (score = the move it points to, in %). Stop 1.5 average candles; version 2's exit.
+    const usdTrade = (mk, m, cand, px, side, atr, { extra = false, why, rules = RULES_X } = {}) => {
+      const acct = accts.usd, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, s = side === 'BUY' ? 1 : -1;
+      const stop = px.price - s * USD_STOP_ATR * atr, id = `usd-${mk}-H1-${cand.t}${extra ? '-x' : ''}`;
+      const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: m.spread, sellSpreadInRisk: false, rules }, now);
+      if (!size.ok) return { why: size.why };
+      const p = { id, symbol: m.symbol, market: m.name, direction: side, volume: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
+        target: 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: 'H1', spread: m.spread, edge: null,
+        own: { mk, yahoo: m.yahoo, tf: 60, candle: isoOf(cand.t), trail: { ...own.TRAIL, atr: Number(atr.toPrecision(8)), sl0: round(stop, dg), be: true } },
+        why, ...(extra ? { extra: true } : {}) };
+      acct.positions.push(p);
+      marks[p.id] = px.price;
+      writes.opens.push({ b: 'usd', p });
+      return { p };
+    };
+    const judgeUsd = (mk, cand, px) => {
+      const m = own.MARKETS[mk], key = USD_OWN[mk], acct = accts.usd, id = `usd-${mk}-H1-${cand.t}`;
+      const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
+      const L = usdSnap ? dollar.leanAt(usdSnap, key, cand.t) : null;
+      const info = L ? { mk: key, side: L.side, points: L.points, usd24: L.usd24, r30: L.r30 } : null;
+      const entry = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: L && L.side, tf: 'H1', edge: null, risk_usd: riskUsd, own_signal: true, ...(info ? { usd: info } : {}) };
+      stats.usd.seen++;
+      if (!L || cand.none) { stats.usd.no_score++; writes.logs.usd.push({ ...entry, act: 'no-score', why: !L ? 'the dollar prices could not be read' : cand.none }); return; }
+      const atr = chartread.atr(cand.window);
+      const lean = L.points ? (L.points > 0 ? 'BUY' : 'SELL') : null;
+      const candidate = () => { if (lean && atr > 0) ownCands.usd.push({ b: 'usd', mk, m, t: cand.t, px, cand, side: lean, atr, score: Math.abs(L.points),
+        why: `extra trade (near miss): the dollar's move points ${lean === 'BUY' ? 'up' : 'down'} for ${m.name} (${L.points > 0 ? '+' : ''}${L.points}%), but ${L.why || 'the rule did not take it'}`, entry }); };
+      let why = L.side ? null : L.why;
+      if (!why && !(atr > 0)) why = 'the candles have no range';
+      if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && !p.extra)) why = `a trade on ${m.name} is still open`;
+      if (why) { stats.usd.passed++; writes.logs.usd.push({ ...entry, act: 'passed', why }); candidate(); return; }
+      const r = usdTrade(mk, m, cand, px, L.side, atr, { why: `the dollar's 24-hour move (${L.usd24 > 0 ? '+' : ''}${L.usd24}%) points ${L.side === 'BUY' ? 'up' : 'down'} for ${m.name} (link ${L.r30})` });
+      if (!r.p) { stats.usd.blocked++; writes.logs.usd.push({ ...entry, act: 'blocked', why: r.why }); candidate(); return; }
+      stats.usd.taken++;
+      Q.usd.own++;
+      writes.logs.usd.push({ ...entry, act: 'took', risk_usd: r.p.risk_amount, why: r.p.why, stop: r.p.sl });
+    };
+    // an extra trade for a chart reader (quota.js): the candle's near miss, 0.25% risk, the bot's own exit
+    const ownExtra = async (c) => {
+      const { b, mk, m, tfName, tf, px } = c, acct = accts[b], off = px.off || 0;
+      if (acct.positions.some((p) => p.id === c.id)) return { why: 'already open' };
+      let sym = m.symbol;
+      try { const r = await registry.ensure(m.symbol, { ref: px.price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
+      const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
+      const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg);
+      const sd = Math.abs(px.price - c.stop);
+      if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: c.side, en: px.price, sl: c.stop, tp: null, spread, sellSpreadInRisk: false, rules: RULES_EXTRA }, now);
+      if (!size.ok) return { why: size.why };
+      const p = { id: c.id, symbol: sym, market: m.name, direction: c.side, volume: size.volume, entry: round(size.fill, dg),
+        sl: round(c.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
+        tf: tfName, spread, edge: null, extra: true, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(c.t), ...(off ? { off } : {}),
+          ...(b === 'ta' ? { vol: { ...own.VOL, sl0: round(c.stop, dg), at: null } }
+            : { trail: { ...own.TRAIL, atr: Number(c.atr.toPrecision(8)), sl0: round(c.stop, dg), be: true } }) }, why: c.why };
+      acct.positions.push(p);
+      marks[p.id] = px.price;
+      writes.opens.push({ b, p });
+      return { p };
+    };
+    const [ownSeen, ownSeen41, usdSeen] = (await Promise.all([db().hgetall(X.ownSeen), db().hgetall(X.ownSeen41), db().hgetall(X.usdSeen)])).map((h) => h || {});
+    const ownSeenW = {}, ownSeen41W = {}, usdSeenW = {};
+    let usdChecked = 0;
     let ownChecked = 0, own41Checked = 0;
     // version 1's five first, in their usual order, then the rest of the 41
     for (const mk of [...Object.keys(own.MARKETS), ...Object.keys(own.V2).filter((k) => !own.MARKETS[k])]) {
@@ -427,6 +508,23 @@ async function run(opts = {}) {
           ownSeen41W[sk] = cand.t;
           if (nowMs - cand.t <= own.FRESH_MS) { own41Checked++; await judgeOwn('ta41', mk, own.ALL[mk], tfName, tf, cand, px); }
         }
+        if (USD_OWN[mk] && tfName === 'H1' && Number(usdSeen[mk] || 0) < cand.t) {
+          usdSeenW[mk] = cand.t;
+          if (nowMs - cand.t <= own.FRESH_MS) { usdChecked++; judgeUsd(mk, cand, px); }
+        }
+      }
+    }
+    // 4a. the daily target (quota.js): a bot behind schedule takes the best near misses of this run as extra trades
+    const extraTaken = {};
+    for (const b of ['ta', 'ta41', 'usd']) {
+      let want = quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
+      for (const c of quota.rank(ownCands[b])) {
+        if (want <= 0) break;
+        const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { extra: true, why: c.why, rules: RULES_EXTRA }) : await ownExtra(c);
+        const entry = { ...c.entry, id: `${c.entry.id}-x`, side: c.side, extra: true, score: c.score };
+        if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
+        Q[b].extra++; want--; extraTaken[b] = (extraTaken[b] || 0) + 1;
+        writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl });
       }
     }
 
@@ -434,7 +532,7 @@ async function run(opts = {}) {
     let sc = null;
     const scFetch = opts.scalpChart || (opts.fetchChart ? null : require('./market').fetchChart);   // tests without scalpChart: off
     if (scFetch) {
-      try { sc = await scalpStep({ acct: accts.sc, marks, stats: stats.sc, writes, now, nowMs, fetchChart: scFetch }); }
+      try { sc = await scalpStep({ acct: accts.sc, marks, stats: stats.sc, writes, now, nowMs, fetchChart: scFetch, Q: Q.sc }); }
       catch (e) { console.error('[trade-exp] scalper', e.message); sc = { error: e.message }; }
     }
 
@@ -459,9 +557,12 @@ async function run(opts = {}) {
     await db().zremrangebyscore(X.done, 0, nowMs - 3 * 86400000);
     if (Object.keys(ownSeenW).length) await db().hset(X.ownSeen, ownSeenW);
     if (Object.keys(ownSeen41W).length) await db().hset(X.ownSeen41, ownSeen41W);
-    if (cards.length || ownChecked || own41Checked || taReset || (sc && sc.checked)) await db().set(X.stats, stats);
+    if (Object.keys(usdSeenW).length) await db().hset(X.usdSeen, usdSeenW);
+    await db().hset(X.quota, Object.fromEntries(BOTS.map((b) => [b, Q[b]])));
+    if (cards.length || ownChecked || own41Checked || usdChecked || taReset || (sc && sc.checked)) await db().set(X.stats, stats);
     const summary = { at: isoOf(nowMs), signals: cards.length, opened: writes.opens.length, closed, open_checked: det.size + ownOpen.length, open_total: open.length,
-      own_checked: ownChecked, own41_checked: own41Checked, own_prices: ownPx ? Object.keys(ownPx).filter((k) => ownPx[k]).length : 0, ...(sc ? { scalper: sc } : {}), ...(removedNow ? { removed: removedNow } : {}) };
+      own_checked: ownChecked, own41_checked: own41Checked, usd_checked: usdChecked, extra: extraTaken,
+      quota: Object.fromEntries(BOTS.map((b) => [b, Q[b].own + Q[b].extra])), own_prices: ownPx ? Object.keys(ownPx).filter((k) => ownPx[k]).length : 0, ...(sc ? { scalper: sc } : {}), ...(removedNow ? { removed: removedNow } : {}) };
     await db().set(X.snap, { ...summary, marks });
     return summary;
   } finally {
@@ -473,11 +574,11 @@ async function run(opts = {}) {
 // One run: closes of its open trades and new setups on the 5-minute candles that closed since the last run (15 minutes
 // after their close, Yahoo is late), in time order, under the plan's account rules. Entries are at the next candle's
 // open, as a bot watching live would have filled; no spread is paid (see scalper.js).
-async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart }) {
+async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q = null }) {
   const R = scalper.RULE, M5 = scalper.M5;
   const [px, seen0, st0] = await Promise.all([scalper.load({ fetchChart, nowMs }), db().hgetall(X.scSeen), db().get(X.scState)]);
   const seen = seen0 || {}, st = { run: 0, pause: 0, day: null, dayStart: null, dayPnl: 0, ...(st0 || {}) };
-  const ev = [], seenW = {};
+  const ev = [], seenW = {}, cands = [];
   let checked = 0;
   // open trades: where they end on the candles so far
   for (const p of acct.positions) {
@@ -500,6 +601,7 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart })
       checked++;
       const j = scalper.judge(k, ind, i);
       if (j) ev.push({ t: j.entryAt, kind: 1, mk, j, k });
+      else if (Q) { const n = scalper.near(k, ind, i); if (n) cands.push({ mk, j: n, k, score: n.score, t: n.entryAt }); }
     }
     if (newest > last) seenW[mk] = newest;
   }
@@ -546,6 +648,7 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart })
     marks[p.id] = px[mk].price;
     stats.taken++;
     opened++;
+    if (Q && quota.dayOf(j.entryAt) === Q.day) Q.own++;
     writes.opens.push({ b: 'sc', p });
     writes.logs.sc.push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp });
     const ex = scalper.exitOf(p, k);
@@ -554,6 +657,46 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart })
       let at = q + 1;
       while (at < ev.length && (ev[at].t < ce.t || (ev[at].t === ce.t && ev[at].kind === 0))) at++;
       ev.splice(at, 0, ce);
+    }
+  }
+  // the daily target (quota.js): behind schedule, the best near misses of this run as extra trades (0.25% risk). The 4-loss
+  // pause does not stop them; the day's -3% stop does.
+  let extra = 0;
+  if (Q) {
+    let want = quota.need(Q.own + Q.extra, nowMs), shown = 0;
+    dayOf(nowMs);
+    const stopped = st.dayStart != null && st.dayPnl <= -R.dayLossPct / 100 * st.dayStart;
+    for (const c of quota.rank(cands)) {
+      if (want <= 0 || stopped) break;
+      const { mk, j, k } = c, m = scalper.MARKETS[mk], id = `sc-${mk}-${k[j.i][0]}-x`;
+      if (acct.positions.some((p) => p.sc && p.sc.mk === mk)) continue;
+      const entry = { id, at: isoOf(k[j.i][0] + M5), sym: m.symbol, market: m.name, side: j.side, tf: 'M5', edge: null, extra: true, score: j.score,
+        risk_usd: round(accountNow(acct, marks).equity * quota.EXTRA_RISK.riskPct / 100, 2) };
+      let sym = m.symbol;
+      try { const r = await registry.ensure(m.symbol, { ref: j.en }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
+      const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread: 0, sellSpreadInRisk: false, rules: { ...RULES_EXTRA, maxOpenRiskPct: MAX_OPEN_RISK } }, now);
+      if (!size.ok) { if (shown++ < 3) writes.logs.sc.push({ ...entry, act: 'extra-blocked', why: size.why }); continue; }
+      const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(j.en, dg), sl: round(j.sl, dg), tp: round(j.tp, dg),
+        target: j.exit === 'dav' ? 'day average' : '1 ATR', exit: j.exit, risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread: 0, edge: null,
+        extra: true, sc: { mk, yahoo: m.yahoo, c1: isoOf(k[j.i][0]), atr: Number(j.atr.toPrecision(8)) }, why: j.why };
+      acct.positions.push(p);
+      marks[p.id] = px[mk].price;
+      writes.opens.push({ b: 'sc', p });
+      writes.logs.sc.push({ ...entry, act: 'took-extra', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp });
+      Q.extra++; want--; extra++;
+      const ex = scalper.exitOf(p, k);
+      if (ex && ex.at <= nowMs) {                                   // it already ended on the candles we have
+        acct.positions.splice(acct.positions.indexOf(p), 1);
+        let profit = 0;
+        try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, ex.price), 2); } catch (err) { profit = 0; }
+        acct.balance = round(acct.balance + profit, 2);
+        st.dayPnl = round(st.dayPnl + profit, 2);
+        writes.closes.push({ b: 'sc', id: p.id, profit, rec: { ...p, exit: ex.price, pnl: profit, reason: ex.reason,
+          r: p.risk_amount > 0 ? round(profit / p.risk_amount, 2) : null, closed_at: isoOf(ex.at), balance_after: acct.balance } });
+        delete marks[p.id];
+        closed++;
+      }
     }
   }
   dayOf(nowMs);
@@ -570,13 +713,13 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart })
   }
   await db().set(X.scState, st);
   if (Object.keys(seenW).length) await db().hset(X.scSeen, seenW);
-  return { checked, opened, closed, markets: Object.values(px).filter(Boolean).length };
+  return { checked, opened, extra, closed, markets: Object.values(px).filter(Boolean).length };
 }
 
 // ---- for the page ----------------------------------------------------------------------------
 async function state({ closedN = 300, logN = 150 } = {}) {
-  const [meta, snap, stats, usd, scState, ...rest] = await Promise.all([
-    db().get(X.meta), db().get(X.snap), db().get(X.stats), dollar.peek(), db().get(X.scState),
+  const [meta, snap, stats, usd, scState, qh, ...rest] = await Promise.all([
+    db().get(X.meta), db().get(X.snap), db().get(X.stats), dollar.peek(), db().get(X.scState), db().hgetall(X.quota),
     ...BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, closedN - 1), db().lrange(X.log(b), 0, logN - 1)]),
   ]);
   const marks = (snap && snap.marks) || {};
@@ -608,7 +751,10 @@ async function state({ closedN = 300, logN = 150 } = {}) {
   const dollarOut = usd ? { ...usd, recent: undefined, names: Object.fromEntries(Object.entries(dollar.MARKETS).map(([k, m]) => [k, m.name])) } : null;
   const starts = Object.fromEntries(BOTS.map((b) => [b, startOf(b)]));
   return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, dollar: dollarOut, start_balance: START_BALANCE, starts, own_rule: own.BACKTEST, own_rule41: own.BACKTEST41, books: own.BOOKS,
-    scalper: { study: scalper.STUDY, rule: scalper.RULE, state: scState || null } };
+    scalper: { study: scalper.STUDY, rule: scalper.RULE, state: scState || null },
+    // the daily target (quota.js): today's trades per bot, the rule
+    quota: { daily: quota.DAILY, close_utc: '20:30', extra_risk_pct: quota.EXTRA_RISK.riskPct, today: quota.dayOf(Date.now()),
+      bots: Object.fromEntries(BOTS.map((b) => { const r = quota.fresh(qh && qh[b] ? parse(qh[b]) : null, Date.now()); return [b, { own: r.own, extra: r.extra, due: quota.due(Date.now()) }]; })) } };
 }
 
 // "Why this trade?": one of a chart reader's own trades redrawn for the page

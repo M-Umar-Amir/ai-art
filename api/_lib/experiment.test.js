@@ -730,6 +730,7 @@ test('the scalper finds a short candle at a 12-candle low below the 200-candle a
 });
 
 test('the scalper bot trades its 5-minute setups with no spread, closes them in time order and judges each candle once', async () => {
+  let s0;
   for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
   const k = scalpSeries(), last = k[k.length - 1][0];
   const chart = async (sym, interval) => {
@@ -739,9 +740,10 @@ test('the scalper bot trades its 5-minute setups with no spread, closes them in 
   const now = new Date(last + 300000 + 16 * 60000);
   const r = await experiment.run({ now, fetchDetail, scalpChart: chart });
   assert.equal(r.scalper.opened, 1);
-  assert.equal(r.scalper.closed, 1, 'it reached its target inside this run');
+  // Monday 10:xx UTC: the daily target (quota.js) also takes extra trades from the near misses; the rule's own trade is apart
+  assert.equal(r.scalper.closed - (s0 = (await experiment.state()).bots.sc.closed.filter((x) => x.extra).length), 1, 'it reached its target inside this run');
   const s = await experiment.state();
-  const sc = s.bots.sc;
+  const sc = { ...s.bots.sc, open: s.bots.sc.open.filter((x) => !x.extra), closed: s.bots.sc.closed.filter((x) => !x.extra) };
   assert.equal(sc.open.length, 0, 'not left open');
   assert.equal(sc.closed.length, 1);
   const c = sc.closed[0];
@@ -750,13 +752,56 @@ test('the scalper bot trades its 5-minute setups with no spread, closes them in 
   assert.ok(c.pnl > 0 && c.exit > c.entry && Math.abs(c.r - (c.exit - c.entry) / (c.entry - c.sl)) < 0.05, 'closed at the day\'s average: R = move / stop distance');
   assert.equal(c.target, 'day average');
   assert.ok(Math.abs(c.risk_amount - 5000 * 0.005) <= 5000 * 0.005 * 0.2 + 0.01, '0.5% of $5,000 within a lot step');
-  assert.equal(sc.balance, Math.round((5000 + c.pnl) * 100) / 100);
+  const all = s.bots.sc.closed.reduce((a, x) => a + x.pnl, 0);
+  assert.ok(Math.abs(sc.balance - (5000 + all)) < 0.05, 'balance = start + every closed trade');
+  assert.ok(s.bots.sc.closed.filter((x) => x.extra).every((x) => x.risk_amount <= 5000 * 0.005 + 0.01), 'extra trades risk 0.1-0.5%');
   assert.equal(sc.stats.taken, 1);
   assert.ok(s.scalper && s.scalper.study.spread === 'none');
   // the next run: nothing judged again
   const r2 = await experiment.run({ now: new Date(now.getTime() + 15 * 60000), fetchDetail, scalpChart: chart });
   assert.equal(r2.scalper.opened, 0);
-  assert.equal((await experiment.state()).bots.sc.closed.length, 1);
+  assert.equal((await experiment.state()).bots.sc.closed.filter((x) => !x.extra).length, 1);
+});
+
+// ---- the daily target (10 Dec, user: "make it take 20 a day ... check before day close their trades = 20") ----------
+const quota = require('./quota');
+test('the daily target: 20 trades by 20:30 UTC, on schedule through the day, weekdays only', () => {
+  const at = (d, h, m = 0) => Date.UTC(2026, 11, d, h, m);       // 7 Dec 2026 = Monday
+  assert.equal(quota.due(at(7, 0)), Math.floor(20 * 60 / 1230), 'one hour of lead at midnight');
+  assert.equal(quota.due(at(7, 10)), Math.floor(20 * 660 / 1230));
+  assert.equal(quota.due(at(7, 19, 30)), 20);
+  assert.equal(quota.due(at(7, 20, 30)), null, 'after the close: nothing more');
+  assert.equal(quota.due(at(12, 10)), null, 'Saturday');
+  assert.equal(quota.due(at(13, 10)), null, 'Sunday');
+  assert.equal(quota.need(3, at(7, 10)), Math.floor(20 * 660 / 1230) - 3);
+  assert.equal(quota.need(30, at(7, 10)), 0);
+  assert.ok(quota.isFinal(at(7, 20, 5)) && !quota.isFinal(at(7, 19, 55)));
+  assert.equal(quota.need(12, at(7, 20, 15)), 8, 'the final check: up to 20');
+  const r = quota.fresh({ day: quota.dayOf(at(7, 9)), own: 4, extra: 2 }, at(7, 15));
+  assert.deepEqual(r, { day: quota.dayOf(at(7, 9)), own: 4, extra: 2 });
+  assert.deepEqual(quota.fresh(r, at(8, 1)), { day: quota.dayOf(at(8, 1)), own: 0, extra: 0 }, 'a new day starts at 0');
+  assert.deepEqual(quota.rank([{ score: 1, t: 1, mk: 'A' }, { score: 5, t: 2, mk: 'B' }, { score: 5, t: 1, mk: 'C' }]).map((c) => c.mk), ['C', 'B', 'A']);
+});
+
+test('the scalper keeps to the daily target: extras only when behind, counted apart, none at the weekend', async () => {
+  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
+  const k = scalpSeries(), last = k[k.length - 1][0];
+  const chart = async (sym, interval) => {
+    if (interval !== '5m' || !['GC=F', 'SI=F', 'CL=F'].includes(sym)) throw new Error('offline');
+    return { price: k[k.length - 1][4], candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) };
+  };
+  const now = new Date(last + 300000 + 16 * 60000);
+  const r = await experiment.run({ now, fetchDetail, scalpChart: chart });
+  const want = quota.need(0, now.getTime());
+  assert.ok(r.scalper.extra > 0 && r.scalper.extra <= want - r.scalper.opened, `up to what the schedule asks: ${JSON.stringify(r.scalper)} want ${want} at ${now.toISOString()}`);
+  const q = mem.get('exp:quota').sc;
+  assert.equal(q.own, r.scalper.opened);
+  assert.equal(q.extra, r.scalper.extra);
+  const log = (await experiment.state()).bots.sc.log;
+  assert.ok(log.some((x) => x.act === 'took-extra' && x.extra && /^extra trade/.test(x.why)));
+  // on schedule: the next run (no new candles) takes none
+  const r2 = await experiment.run({ now: new Date(now.getTime() + 15 * 60000), fetchDetail, scalpChart: chart });
+  assert.equal(r2.scalper.extra, 0);
 });
 
 test('the scalper keeps to the plan\'s daily stop', async () => {

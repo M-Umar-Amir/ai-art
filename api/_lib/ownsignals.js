@@ -265,6 +265,36 @@ function topDown(j, c, hourly, at, off = 0) {
   return { ...j, info, why: `daily and 4-hour ${side > 0 ? 'up' : 'down'}trends, ${j.why}, ${dv.s ? dv.kind + ' RSI divergence' : 'Fibonacci golden zone'}` };
 }
 
+// The daily target (user, 10 Dec: "chart readers also take 20 a day"): a candle the rule did NOT take, scored by how close it
+// came, for the extra trades (api/_lib/quota.js). jd: judge() (and topDown() when judge took it); c: the chart window;
+// price: the live price it would enter at. Returns { side, stop, atr, score, why } or null.
+//   - a setup the whole rule took but a later check skipped (price moved, spread, an open trade, currencies): 20
+//   - the textbook setup with the big picture or the RSI/Fibonacci check failing: 12 + the checks it passed (0-3)
+//   - a trend with no clean wave 2/4 setup: 4 + the reading's score
+//   - no trend on this chart: the 4-hour trend's side (else the daily's): 1 + its strength
+// The stop is the setup's own when it has one (and is still beyond the price), otherwise 1.5 average candles away.
+function near(jd, c, hourly, at, off, price) {
+  if (!jd || jd.none || !c || !(price > 0)) return null;
+  const atr = jd.atr || chartread.atr(c);
+  if (!(atr > 0)) return null;
+  let side = jd.side, score, why;
+  if (jd.take) { score = 20; why = 'the rule\'s own setup, skipped by a later check'; }
+  else if (jd.stop != null && jd.info && jd.info.d1s !== undefined) {
+    const s = side === 'BUY' ? 1 : -1, ok = (v) => v != null && v * s >= 1;
+    score = 12 + (ok(jd.info.d1s) ? 1 : 0) + (ok(jd.info.h4s) ? 1 : 0) + (jd.info.rsiDiv || jd.info.fibOk ? 1 : 0);
+    why = `the textbook setup without the full check (${jd.why})`;
+  } else if (side) { score = 4 + Math.max(0, (jd.info && jd.info.score) || 0); why = `${(jd.info && jd.info.trend) || 'trend'}, no clean setup (${jd.why})`; }
+  else {
+    const h4 = trendAt(hourly, 4 * HOUR, off, at), d1 = h4 && h4.s ? null : trendAt(hourly, 24 * HOUR, 22 * HOUR + off, at);
+    const t = h4 && h4.s ? { ...h4, chart: '4-hour' } : d1 && d1.s ? { ...d1, chart: 'daily' } : null;
+    if (!t) return null;
+    side = t.s > 0 ? 'BUY' : 'SELL'; score = 1 + Math.abs(t.s); why = `no trend on this chart; the ${t.chart} chart: ${t.word}`;
+  }
+  const s = side === 'BUY' ? 1 : -1;
+  const stop = jd.stop != null && s * (price - jd.stop) >= 0.3 * atr && s * (price - jd.stop) <= 5 * atr ? jd.stop : price - s * 1.5 * atr;
+  return { side, stop, atr, score, why: `extra trade (near miss, score ${score}): ${why}` };
+}
+
 // Yahoo prices: closed hourly bars (six months: the daily chart needs 120 days) for every market; five-minute bars (five days) for the
 // markets with an open trade, to see exactly when a stop or target was reached. markets: MARKETS (version 1) or ALL
 // (version 2: 41 markets, read 8 at a time so Yahoo is not asked for everything at once). off: see offsetOf.
@@ -365,4 +395,4 @@ function walk(p, px, nowMs) {
 function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
 module.exports = { MARKETS, ALL, V2, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, BOOKS, TRAIL, VOL, BE, MAX_SPREAD_OF_STOP, SKIP41,
-  atrWilder, resample, offsetOf, latestCandle, judge, topDown, recheck, spreadCheck, skip41, load, walk, exitOf };
+  atrWilder, resample, offsetOf, latestCandle, judge, topDown, near, trendAt, recheck, spreadCheck, skip41, load, walk, exitOf };

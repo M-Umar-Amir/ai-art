@@ -712,8 +712,17 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const since = `<span class="${tone(net)}">${usd(net, true)}</span> since ${LATE.includes(b) && S.meta && S.meta.bots_started && S.meta.bots_started[b] ? `it started ${when(S.meta.bots_started[b])}` : 'the start'} (${(net / start * 100).toFixed(1)}%)${d.open.length ? ` · with open trades ${usd(d.equity)}` : ''}`;
     const funnel = `${b === 'sc' ? `Checked <b>${st.seen}</b> five-minute candles` : ownBot(b) ? `Checked <b>${st.seen}</b> closed candles` : b === 'usd' ? `Saw <b>${st.seen}</b> gold, silver, Bitcoin, Nasdaq or WTI crude signals${st.other ? ` (and ignored <b>${st.other}</b> on other markets)` : ''}` : `Saw <b>${st.seen}</b> signals`} · took <b>${st.taken}</b> · passed on <b>${st.passed}</b>${st.blocked ? ` · couldn't take <b>${st.blocked}</b> (risk limits)` : ''}${st.no_score ? ` · ${isTa(b) ? 'too few candles' : 'no score'} <b>${st.no_score}</b>` : ''}`;
     const table = b === 'ta' ? ownTable() + booksTable('v1') : b === 'ta41' ? groupTable() + booksTable('v2') : b === 'model' && L && L.own ? labTable(L.lab) : '';
+    // the daily target (10 Dec, user: "20 a day"): today's count, and the extra trades' score apart from the bot's own
+    const Q = S.quota && S.quota.bots && S.quota.bots[b];
+    let daily = '';
+    if (Q) {
+      const n = Q.own + Q.extra, all = d.closed || [], ex = all.filter((c) => c.extra), ow = all.filter((c) => !c.extra);
+      const sum = (xs) => xs.reduce((a, c) => a + c.pnl, 0), pct = (xs) => (xs.length ? ` (${Math.round(xs.filter((c) => c.pnl > 0).length / xs.length * 100)}% won)` : '');
+      daily = `<p class="funnel daily"><b class="${n >= S.quota.daily ? 'pos' : ''}">Today: ${n} / ${S.quota.daily} trades</b> (${Q.own} by its rule, ${Q.extra} extra)${Q.due == null ? ' · the target counts Monday–Friday until 20:30 UTC' : ` · due by now: ${Q.due}`}<br>`
+        + `Extra trades (${S.quota.extra_risk_pct}% risk): ${ex.length} closed, <b class="${tone(sum(ex))}">${usd(sum(ex), true)}</b>${pct(ex)} · by its rule: ${ow.length} closed, <b class="${tone(sum(ow))}">${usd(sum(ow), true)}</b>${pct(ow)}</p>`;
+    }
     const why = ownBot(b) && whyList(b).length ? `<button class="why-btn bot-why" type="button" data-whybot="${b}">See every trade explained (${whyList(b).length})</button>` : '';
-    return { d, start, closed, won, avg, pill, since, funnel, check, table, why };
+    return { d, start, closed, won, avg, pill, since, funnel, check, table, why, daily };
   }
   const wonTxt = (f) => (f.closed.length ? Math.round(f.won / f.closed.length * 100) + '%' : '–');
   // the main bot, version 1 and version 2: big balance, its own balance chart, its rule's test
@@ -741,6 +750,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div><dt>Open now</dt><dd>${f.d.open.length}</dd></div>
           <div><dt>Per trade</dt><dd class="${tone(f.avg)}">${f.avg == null ? '–' : usd(f.avg, true)}</dd></div>
         </dl>
+        ${f.daily}
         <p class="funnel">${f.funnel}</p>
         ${f.check ? `<p class="check">${f.check}</p>` : ''}
         ${f.why}
@@ -772,6 +782,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div><dt>Won</dt><dd>${wonTxt(f)}</dd></div>
         <div><dt>Open</dt><dd>${f.d.open.length}</dd></div>
       </dl>
+      ${f.daily}
       ${f.pill}
       <details data-more="${b}">
         <summary>Details</summary>
@@ -1108,7 +1119,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       </tbody></table>${more(d.closed.length)}`;
     }
     if (!d.log.length) return `<p class="empty">${bot === 'usd' ? 'No gold, silver, Bitcoin, Nasdaq or WTI crude signal judged yet. They appear here after the next check.' : 'No signals judged yet. They appear here after the next check.'}</p>`;
-    const word = { took: ['took', 'Took it'], passed: ['', 'Passed'], blocked: ['block', "Couldn't take it"], 'no-score': ['', 'No score'] };
+    const word = { took: ['took', 'Took it'], 'took-extra': ['took', 'Took it (extra)'], 'extra-blocked': ['block', "Couldn't take the extra"], passed: ['', 'Passed'], blocked: ['block', "Couldn't take it"], 'no-score': ['', 'No score'] };
     // what the dollar said on gold, silver, Bitcoin, Nasdaq and WTI crude signals (every bot notes it)
     const usdLine = (e) => (e.usd && bot !== 'usd' ? `<span class="why">Dollar: ${e.usd.side ? (e.usd.agrees ? 'agreed' : 'pointed the other way') : 'no view'}</span>` : '');
     const usdCell = (e) => (!e.usd ? '–' : e.usd.side ? leanChip(e.usd.side, e.usd.points) : `<span class="muted">${esc(whyShort(e.why))}</span>`);
