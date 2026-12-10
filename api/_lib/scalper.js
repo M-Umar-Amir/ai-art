@@ -7,30 +7,32 @@
 //   - the candle is short and undecided: its range at most 0.55 x the 14-candle average range (ATR, Wilder), its body at
 //     most a quarter of its range (the plan's pattern 3, the "compression" candle);
 //   - it leans one way: a buy after 3 falling candles, or a low at the lower Bollinger band (20, 2) or at the lowest low of
-//     the last 24 candles (a sell mirrored);
-//   - exhaustion (the plan's must): a buy only if its low is the lowest of the last 24 candles and 2 of the 3 candles before
+//     the last 12 candles (a sell mirrored);
+//   - exhaustion (the plan's must): a buy only if its low is the lowest of the last 12 candles and 2 of the 3 candles before
 //     it fell (a sell mirrored);
 //   - stretched: a buy only below the 200-candle average, a sell only above it (fading the stretch);
-//   - hours: the candle closes 07:00-17:00 UTC (London and New York mornings);
+//   - hours: all, except 20:30-23:30 UTC (rollover), Saturdays and Fridays from 19:30 UTC (the weekend gap);
 //   - entry at the next candle's open; stop 0.05 ATR beyond the candle's low (buy) or high (sell); target 1 ATR away;
 //     closed at the 24th candle's close if neither (a stop and target in one candle = stop; a gap past the stop = the open);
 //   - account (the plan's): 0.5% of the balance at risk, one trade per market, 4 losing trades in a row = 15 minutes
 //     pause, no new trade for the rest of a UTC day once it lost 3% of that day's starting balance.
-// Study (ml-lab/scripts/scalper_tune.js NOSPREAD=1, out/scalper_tune_nospread.log), per $10 risked, no spread: picked on
-// Jan 2025 - May 2026 +3.57 (1,987 trades); unseen Jun - Nov 2026 +0.92 +-0.73 (806); unseen Yahoo 14 Sep - 10 Dec +3.60
-// +-1.48 (534). With XM's spread the same rule: -2.62 / -2.43 / -3.58 (its stops are tiny: the spread is ~14% of the target).
+// Study (ml-lab/scripts/scalper_tune.js NOSPREAD=1 RATE=5160,8256, out/scalper_tune_nospread_rate.log; user, 10 Dec: "make sure
+// no spread scalper trader bot makes around 20 trades a day"): the best version among those trading ~20 a day on the 41
+// markets, per $10 risked, no spread: picked on Jan 2025 - May 2026 +2.85 (7,488 trades); unseen Jun - Nov 2026 +1.48 +-0.44
+// (2,774); unseen Yahoo 14 Sep - 10 Dec +2.35 +-0.78 (1,542, 18 a day). The first version (10 Dec morning: 24-candle
+// extreme, 07-17 UTC only) made ~6 a day: +0.92 / +3.60. With XM's spread these rules lose (stops of a few ticks).
 const universe = require('./universe41');
 
 const M5 = 300000;
-const RULE = { maxRange: 0.55, maxBody: 0.25, prevN: 3, look: 24, bb: 20, ema: 200, buf: 0.05, target: 1, hold: 24,
-  fromH: 7, toH: 17, riskPct: 0.5, dayLossPct: 3, lossRun: 4, pauseMin: 15 };
+const RULE = { maxRange: 0.55, maxBody: 0.25, prevN: 3, look: 12, bb: 20, ema: 200, buf: 0.05, target: 1, hold: 24,
+  riskPct: 0.5, dayLossPct: 3, lossRun: 4, pauseMin: 15 };
 const SETTLE_MS = 15 * 60000;          // Yahoo's futures prices are ~10 minutes late: a candle is judged 15 minutes after it closes
 const CATCHUP_MS = 3 * 3600000;        // after missed runs, candles older than this are only marked as seen
 const START = 5000;
-const STUDY = { at: '2026-12-10', spread: 'none', pick: { from: '2025-01-01', to: '2026-05-31', per10: 3.57, trades: 1987 },
-  unseen1: { from: '2026-06-01', to: '2026-11-13', per10: 0.92, se10: 0.73, trades: 806 },
-  unseen2: { from: '2026-09-14', to: '2026-12-10', per10: 3.60, se10: 1.48, trades: 534 },
-  withSpread: { pick: -2.62, unseen1: -2.43, unseen2: -3.58 }, planDefaults: { pick: -1.61, unseen1: -1.69, unseen2: -1.23, noSpread: -0.52 },
+const STUDY = { at: '2026-12-10', spread: 'none', perDay: 18, pick: { from: '2025-01-01', to: '2026-05-31', per10: 2.85, trades: 7488 },
+  unseen1: { from: '2026-06-01', to: '2026-11-13', per10: 1.48, se10: 0.44, trades: 2774 },
+  unseen2: { from: '2026-09-14', to: '2026-12-10', per10: 2.35, se10: 0.78, trades: 1542 },
+  withSpread: { pick: -2.66, unseen1: -2.48, unseen2: -3.06 }, planDefaults: { pick: -1.61, unseen1: -1.69, unseen2: -1.23, noSpread: -0.52 },
   win: 0.27 };
 const MARKETS = Object.fromEntries(universe.LIST.map(([key, name, group, symbol, yahoo]) => [key, { key, name, group, symbol, yahoo }]));
 
@@ -60,7 +62,9 @@ function judge(k, ind, i) {
   if (!(A > 0) || E == null) return null;
   if (k[i + 1][0] !== t + M5) return null;                       // the next candle must follow straight on
   const close = new Date(t + M5), hr = close.getUTCHours();
-  if (hr < RULE.fromH || hr >= RULE.toH || close.getUTCDay() === 6) return null;   // as the study: Saturdays out
+  const mins = hr * 60 + close.getUTCMinutes(), wd = close.getUTCDay();
+  if (mins >= 20 * 60 + 30 && mins < 23 * 60 + 30) return null;   // rollover: XM's spreads widen (as the study)
+  if (wd === 6 || (wd === 5 && mins >= 19 * 60 + 30)) return null; // Saturdays, and Friday evening before the weekend gap
   const R = h - l, B = Math.abs(c - o);
   if (!(R > 0) || R > RULE.maxRange * A || B > RULE.maxBody * R) return null;
   let lowK = Infinity, highK = -Infinity, nd = 0, nu = 0, nd3 = 0, nu3 = 0;
@@ -76,7 +80,7 @@ function judge(k, ind, i) {
   const en = k[i + 1][1], sl = side > 0 ? l - RULE.buf * A : h + RULE.buf * A;
   if (!(side * (en - sl) > 0)) return null;
   const tp = en + side * RULE.target * A;
-  const why = `short ${side > 0 ? 'falling' : 'rising'}-run candle (range ${(R / A).toFixed(2)} ATR) at the ${side > 0 ? 'lowest low' : 'highest high'} of 24 candles, ${side > 0 ? 'below' : 'above'} the 200-candle average`;
+  const why = `short ${side > 0 ? 'falling' : 'rising'}-run candle (range ${(R / A).toFixed(2)} ATR) at the ${side > 0 ? 'lowest low' : 'highest high'} of 12 candles, ${side > 0 ? 'below' : 'above'} the 200-candle average`;
   return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp, atr: A, why };
 }
 

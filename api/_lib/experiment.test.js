@@ -706,7 +706,7 @@ function scalpSeries() {
   for (let q = 0; q < 6; q++, t += M5) { const o = k[k.length - 1][4]; k.push([t, o, o + 0.3, o - 0.05, o + 0.25]); }
   return k;
 }
-test('the scalper finds a short candle at a 24-candle low below the 200-candle average, and its exit', () => {
+test('the scalper finds a short candle at a 12-candle low below the 200-candle average, and its exit', () => {
   const k = scalpSeries(), ind = scalper.indicators(k), i = 260;
   assert.equal(new Date(k[i][0]).toISOString().slice(11, 16), '10:00');
   const j = scalper.judge(k, ind, i);
@@ -718,8 +718,8 @@ test('the scalper finds a short candle at a 24-candle low below the 200-candle a
   assert.equal(scalper.judge(k, ind, i - 1), null, 'a falling candle is not a setup');
   const ex = scalper.exitOf({ direction: 'BUY', opened_at: new Date(j.entryAt).toISOString(), sl: j.sl, tp: j.tp }, k);
   assert.equal(ex.reason, 'target');
-  // outside 07-17 UTC the same candle is not taken
-  const late = k.map((b) => [b[0] + 8 * 3600000, ...b.slice(1)]);
+  // in the rollover hours (20:30-23:30 UTC) the same candle is not taken
+  const late = k.map((b) => [b[0] + 11 * 3600000, ...b.slice(1)]);
   assert.equal(scalper.judge(late, scalper.indicators(late), i), null);
 });
 
