@@ -27,11 +27,21 @@
 // average price instead of 1 ATR (ml-lab/scripts/scalper_improve.js, out/scalper_improve.log; from the web research: exit at
 // the mean). No spread, per $10: picked +3.19 (6,912 trades); unseen Jun - Nov +3.04 +-0.84 (2,541); unseen Yahoo +4.65 +-2.29
 // (1,430, ~20 a day). With XM's spread still a loss (-3.99 / -4.18 / -4.95): nothing of the 864 versions tested survived it.
+// 11 Dec 2026 (user: "update scalper with the version that looks most positive without spread", then "head-to-head
+// first", then "both rules"): a SECOND rule in the same account, the short-candle COLOUR FADE (judgeB below), from
+// ml-lab/scripts/shortcandle_colour.js (5m pick: range <= 0.3 ATR, wicks <= half the body, colour agrees with the 12-candle
+// move, against the colour, 0.5 ATR stop, out after 6 candles). The user's idea was "a short green candle is followed by a
+// big red one": on average it is not (next candle opposite 43-51%, smaller than usual), but as a no-spread trade the pick
+// held up. Head-to-head in this account's rules (ml-lab/scripts/scalper_h2h.js, out/scalper_h2h.log), per $10, no spread:
+// colour fade alone +1.98 picked / +5.47 unseen Jun-Dec / +3.06 Yahoo; both rules in one account +2.98 / +2.77 / +3.40,
+// the most money in both unseen periods, deeper dips (41% / 50%). With XM's spread every version lost.
+// The live rule (judge) is checked first; the colour fade only on a candle it did not take.
 const universe = require('./universe41');
 
 const M5 = 300000;
 const RULE = { maxRange: 0.55, maxBody: 0.25, prevN: 3, look: 12, bb: 20, ema: 200, buf: 0.05, target: 1, exit: 'dav', hold: 24,
   riskPct: 0.5, dayLossPct: 3, lossRun: 4, pauseMin: 15 };
+const RULE_B = { name: 'colour fade', maxRange: 0.3, maxWick: 0.5, look: 12, stopAtr: 0.5, hold: 6 };
 const SETTLE_MS = 15 * 60000;          // Yahoo's futures prices are ~10 minutes late: a candle is judged 15 minutes after it closes
 const CATCHUP_MS = 3 * 3600000;        // after missed runs, candles older than this are only marked as seen
 const START = 5000;
@@ -40,7 +50,10 @@ const STUDY = { at: '2026-12-10', spread: 'none', perDay: 20, exit: 'the day\'s 
   unseen2: { from: '2026-09-14', to: '2026-12-10', per10: 4.65, se10: 2.29, trades: 1430 },
   before: { exit: '1 ATR', unseen1: 1.48, unseen2: 2.35 },
   withSpread: { pick: -3.99, unseen1: -4.18, unseen2: -4.95 }, planDefaults: { pick: -1.61, unseen1: -1.69, unseen2: -1.23, noSpread: -0.52 },
-  win: 0.27 };
+  win: 0.27,
+  colour: { at: '2026-12-11', rule: RULE_B, alone: { pick: 1.98, unseen1: 5.47, se1: 1.46, unseen2: 3.06, se2: 0.99, perDay: [4.2, 23.1] },
+    both: { pick: 2.98, unseen1: 2.77, se1: 0.85, unseen2: 3.40, se2: 1.00, perDay: [13.0, 28.7], dip: [40.6, 49.9] },
+    liveAlone: { unseen1: 2.87, unseen2: 5.65 }, nextOpposite: '43-51%' } };
 const MARKETS = Object.fromEntries(universe.LIST.map(([key, name, group, symbol, yahoo]) => [key, { key, name, group, symbol, yahoo }]));
 
 // ---- candle maths (closed candles [t, o, h, l, c]) ------------------------------------------------------------------
@@ -98,6 +111,28 @@ function judge(k, ind, i) {
   return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp, atr: A, exit: RULE.exit, why: why + (RULE.exit === 'dav' ? '; target: back to the day\'s average price' : '') };
 }
 
+// The second rule (11 Dec), the colour fade, on candle i: null, or the same shape as judge() with exit 'colour' and no target.
+// The candle: body > 0, range at most 0.3 x the ATR of the candle before, each wick at most half the body; its colour (green
+// = close above open) points the same way as the close-to-close move of the 12 candles before it. Trade AGAINST its colour
+// at the next open; stop 0.5 x that ATR from the entry; closed at the close of the 6th candle (exitOf), or at the stop.
+function judgeB(k, ind, i) {
+  if (i < 30 || i + 1 >= k.length) return null;
+  const [t, o, h, l, c] = k[i], A = ind.atr[i - 1];
+  if (!(A > 0)) return null;
+  if (k[i + 1][0] !== t + M5) return null;
+  const close = new Date(t + M5), mins = close.getUTCHours() * 60 + close.getUTCMinutes(), wd = close.getUTCDay();
+  if (mins >= 20 * 60 + 30 && mins < 23 * 60 + 30) return null;
+  if (wd === 6 || (wd === 5 && mins >= 19 * 60 + 30)) return null;
+  const body = Math.abs(c - o), R = h - l;
+  if (!(body > 0) || R > RULE_B.maxRange * A) return null;
+  if (h - Math.max(o, c) > RULE_B.maxWick * body || Math.min(o, c) - l > RULE_B.maxWick * body) return null;
+  const col = c > o ? 1 : -1, mv = k[i - 1][4] - k[i - 1 - RULE_B.look][4];
+  if (Math.sign(mv) !== col) return null;
+  const side = -col, en = k[i + 1][1], sl = en - side * RULE_B.stopAtr * A;
+  const why = `colour fade: a tiny ${col > 0 ? 'green' : 'red'} candle (range ${(R / A).toFixed(2)} ATR, wicks under half its body) after ${col > 0 ? 'a rise' : 'a fall'}; trading against it, out after 6 candles`;
+  return { side: side > 0 ? 'BUY' : 'SELL', i, entryAt: k[i + 1][0], en, sl, tp: null, atr: A, exit: 'colour', rule: 'colour', why };
+}
+
 // The daily target (user, 10 Dec: "make it take 20 a day"): a setup the rule did NOT take, scored by how close it came, for
 // the extra trades (api/_lib/quota.js). Same hours, same entry (next open), same stop (0.05 ATR beyond the candle) and exit
 // (the day's average when it is on the profit side, otherwise 1 ATR). The side fades the stretch: below the 200-candle
@@ -132,6 +167,7 @@ function near(k, ind, i) {
 // p.exit 'dav' (since 10 Dec evening): the target is the day's average as known when each candle opens (the one before it).
 function exitOf(p, k) {
   const side = p.direction === 'BUY' ? 1 : -1, from = Date.parse(p.opened_at), dav = p.exit === 'dav' ? dayAverage(k) : null;
+  const hold = p.exit === 'colour' ? RULE_B.hold : RULE.hold;
   let held = 0;
   for (let q = 0; q < k.length; q++) {
     const [t, o, h, l, c] = k[q];
@@ -141,7 +177,7 @@ function exitOf(p, k) {
     const tp = dav ? (q > 0 ? dav[q - 1] : null) : p.tp, en = p.entry != null ? p.entry : p.en;
     if (tp != null && (!dav || side * (tp - en) > 0) && (side > 0 ? h >= tp : l <= tp)) return { price: tp, reason: 'target', at: t + M5 };
     held++;
-    if (held >= RULE.hold) return { price: c, reason: 'time-limit', at: t + M5 };
+    if (held >= hold) return { price: c, reason: 'time-limit', at: t + M5 };
   }
   return null;
 }
@@ -161,4 +197,4 @@ async function load({ fetchChart, nowMs = Date.now(), keys = Object.keys(MARKETS
   return out;
 }
 
-module.exports = { RULE, START, STUDY, MARKETS, SETTLE_MS, CATCHUP_MS, M5, indicators, dayAverage, judge, near, exitOf, load };
+module.exports = { RULE, RULE_B, START, STUDY, MARKETS, SETTLE_MS, CATCHUP_MS, M5, indicators, dayAverage, judge, judgeB, near, exitOf, load };

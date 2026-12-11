@@ -763,6 +763,55 @@ test('the scalper bot trades its 5-minute setups with no spread, closes them in 
   assert.equal((await experiment.state()).bots.sc.closed.filter((x) => !x.extra).length, 1);
 });
 
+// ---- the scalper's second rule, the colour fade (11 Dec) ---------------------------------------------------------
+function colourSeries() {
+  const M5 = 300000, end = Date.UTC(2026, 11, 7, 10, 0), k = [];   // Monday; the tiny green candle starts at 10:00
+  let t = end - 260 * M5, c = 100;
+  for (let q = 0; q < 230; q++, t += M5) k.push([t, 100, 100.2, 99.8, 100]);
+  for (let q = 0; q < 30; q++, t += M5) { const o = c; c = +(o + 0.3).toFixed(2); k.push([t, o, +(c + 0.05).toFixed(2), +(o - 0.05).toFixed(2), c]); }
+  k.push([t, c, c + 0.1, c - 0.02, c + 0.08]); t += M5;           // tiny green: range 0.12, body 0.08, wicks 0.02
+  for (let q = 0; q < 8; q++, t += M5) { const o = k[k.length - 1][4]; k.push([t, o, o + 0.05, o - 0.15, o - 0.1]); }
+  return k;
+}
+test('the colour fade: a tiny green candle after a rise is sold, stop 0.5 ATR, out after 6 candles', () => {
+  const k = colourSeries(), ind = scalper.indicators(k), i = 260;
+  assert.equal(new Date(k[i][0]).toISOString().slice(11, 16), '10:00');
+  assert.equal(scalper.judge(k, ind, i), null, 'the first rule does not take it');
+  const j = scalper.judgeB(k, ind, i);
+  assert.ok(j, 'a setup');
+  assert.equal(j.side, 'SELL');
+  assert.equal(j.exit, 'colour');
+  assert.equal(j.tp, null);
+  assert.equal(j.en, k[i + 1][1]);
+  assert.ok(Math.abs(j.sl - (j.en + 0.5 * ind.atr[i - 1])) < 1e-9, 'stop 0.5 ATR above the entry');
+  assert.equal(scalper.judgeB(k, ind, i - 1), null, 'a rising candle with a normal range is not a setup');
+  const ex = scalper.exitOf({ direction: 'SELL', opened_at: new Date(j.entryAt).toISOString(), sl: j.sl, tp: null, exit: 'colour', entry: j.en }, k);
+  assert.equal(ex.reason, 'time-limit');
+  assert.equal(ex.price, k[i + 6][4], 'closed at the 6th candle\'s close');
+  const late = k.map((b) => [b[0] + 11 * 3600000, ...b.slice(1)]);
+  assert.equal(scalper.judgeB(late, scalper.indicators(late), i), null, 'not in the rollover hours');
+});
+test('the scalper bot trades the colour fade in the same account, labelled, with no target', async () => {
+  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
+  const k = colourSeries(), last = k[k.length - 1][0];
+  const chart = async (sym, interval) => {
+    if (sym !== 'GC=F' || interval !== '5m') throw new Error('offline');
+    return { price: k[k.length - 1][4], candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) };
+  };
+  const r = await experiment.run({ now: new Date(last + 300000 + 16 * 60000), fetchDetail, scalpChart: chart });
+  assert.equal(r.scalper.opened, 1);
+  const s = await experiment.state();
+  const c = s.bots.sc.closed.filter((x) => !x.extra);
+  assert.equal(c.length, 1);
+  assert.equal(c[0].rule, 'colour');
+  assert.equal(c[0].target, 'after 6 candles');
+  assert.equal(c[0].tp, null);
+  assert.equal(c[0].reason, 'time-limit');
+  assert.ok(c[0].pnl > 0 && c[0].exit < c[0].entry, 'a sell that fell');
+  assert.ok(Math.abs(c[0].risk_amount - 25) <= 5.01, '0.5% of $5,000 within a lot step');
+  assert.ok(s.scalper.study.colour && s.scalper.study.colour.rule.hold === 6);
+});
+
 // ---- the daily target (10 Dec, user: "make it take 20 a day ... check before day close their trades = 20") ----------
 const quota = require('./quota');
 test('the daily target: 20 trades by 20:30 UTC, on schedule through the day, weekdays only', () => {
