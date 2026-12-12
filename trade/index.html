@@ -750,7 +750,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
           <h2 class="group">Safety</h2>
           <div class="set-group"><div class="set-row"><div><div class="t">Stop all trading</div><div class="d">No new fills until you resume. Open stops and targets still apply.</div></div>
-            <button class="btn danger small" id="killBtn" type="button">Stop</button></div></div>
+            <button class="btn danger small" id="killBtn" type="button">Stop</button></div>
+            <div class="set-row"><div><div class="t">Reset the paper account to $1,000</div><div class="d" id="resetNote">Closes every open trade at its last price (on MT5 too), keeps the old history in an archive and starts again at $1,000. What the desk learned is kept. Once a day at most.</div></div>
+            <button class="btn danger small" id="resetBtn" type="button" aria-describedby="resetNote">Reset</button></div></div>
         </div>
       </div>
     </section>
@@ -1963,6 +1965,20 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   $('killBtn').addEventListener('click', async () => {
     if (!confirm('Stop all trading? No new signals or fills until you resume. Stops and targets on open trades still apply.')) return;
     await call('kill', {on: true}).catch(() => {}); refresh();
+  });
+  // the paper reset (12 Dec, user: "can i do reset manually?")
+  $('resetBtn').addEventListener('click', async () => {
+    const n = (S && S.account && S.account.positions || []).length;
+    const typed = prompt(`Reset the paper account to $1,000?\n\nThis closes all ${n} open trade${n === 1 ? '' : 's'} at the last price (on MT5 too) and starts again at $1,000. The old history is archived, not deleted.\n\nType RESET to go ahead.`);
+    if (typed == null) return;
+    if (typed.trim().toUpperCase() !== 'RESET') { toast('Not reset: type RESET to confirm'); return; }
+    const b = $('resetBtn'); b.disabled = true; b.textContent = 'Resetting…';
+    try {
+      const r = await call('paper-reset', { confirm: 'RESET-1000' });
+      toast(`Reset done: ${r.closed.length} trades closed, balance now $1,000 (old history saved as ${r.archive})`);
+      refresh();
+    } catch (e) { if (e.message !== 'locked') toast(`Not reset: ${e.message}`); }
+    finally { b.disabled = false; b.textContent = 'Reset'; }
   });
   $('resumeBtn').addEventListener('click', async () => { await call('kill', {on: false}).catch(() => {}); refresh(); });
 

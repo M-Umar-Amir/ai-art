@@ -36,6 +36,7 @@ test('paper-reset closes every open trade, archives the history and starts a cle
     b: { id: 'b', symbol: 'EURUSD', direction: 'SELL', volume: 0.01, entry: 1.172, sl: 1.175, risk_amount: 3, opened_at: '2026-12-10T00:00:00Z' } });
   mem.set('paper:closed', [{ id: 'old1', pnl: -5 }, { id: 'old2', pnl: 7 }]);
   mem.set('ml:rows', { keep: 1 });
+  mem.set('trade:managelock', 1);                             // the throttle, held: must not block the reset
   const handler = require(path.join('..', 'trade.js'));
   process.env.TRADE_APPROVER_KEY = process.env.TRADE_APPROVER_KEY || 'k-test';
   const call = async (bodyObj) => {
@@ -57,6 +58,6 @@ test('paper-reset closes every open trade, archives the history and starts a cle
   assert.equal(mem.get('paper:meta').start_balance, 1000);
   assert.equal(mem.get('paper:meta').previous.final_balance, arch.balance_after_closes);
   assert.deepEqual(mem.get('ml:rows'), { keep: 1 });           // learning untouched
-  assert.equal(mem.has('trade:managelock'), false);
+  assert.equal(mem.has('paper:resetlock'), false);
   assert.equal((await call({ confirm: 'RESET-1000' })).code, 409);   // once a day
 });

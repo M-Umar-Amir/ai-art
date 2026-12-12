@@ -178,9 +178,9 @@ async function paperReset(res, b) {
   if (b.confirm !== 'RESET-1000') return res.status(400).json({ error: 'confirm with RESET-1000' });
   const day = new Date().toISOString().slice(0, 10), arch = `paper:archive:${day}`;
   if (await db().get(arch)) return res.status(409).json({ error: `already reset today (${arch})` });
-  let locked = false;
-  for (let i = 0; i < 10 && !locked; i++) { locked = !!(await db().set(K.manageLock, 1, { nx: true, ex: 60 })); if (!locked) await new Promise((r) => setTimeout(r, 1500)); }
-  if (!locked) return res.status(429).json({ error: 'a check is running; try again in a minute' });
+  // its own lock (trade:managelock is a once-a-minute throttle, held most of the time); a trade the regular check closes at the
+  // same moment cannot be closed twice (paper.close: HDEL decides who wins)
+  if (!(await db().set('paper:resetlock', 1, { nx: true, ex: 120 }))) return res.status(429).json({ error: 'a reset is already running' });
   try {
     const open = await paper.positions();
     // every trade needs a price first: nothing changes unless all of them can close
@@ -210,7 +210,7 @@ async function paperReset(res, b) {
     metric('trade.paper_reset', 1, { closed: String(closed.length) });
     res.status(200).json({ ok: true, archive: arch, closed: closed.map((c) => ({ id: c.id, symbol: c.symbol, direction: c.direction, exit: c.exit, pnl: c.pnl })),
       balance_before: before.balance, equity_before: before.equity, balance_after_closes: Number(balance), history_archived: (history || []).length, balance_now: paper.START_BALANCE });
-  } finally { await db().del(K.manageLock); }
+  } finally { await db().del('paper:resetlock'); }
 }
 
 async function scanNow(res) {
