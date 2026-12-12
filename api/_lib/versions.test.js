@@ -157,7 +157,9 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.bots.c5v3.exit, 'fibB');
   assert.equal(st.bots.tp2.balance, 1000);
   assert.equal(st.bots.sc2.balance, 5000);
-  assert.equal(st.order.length, 10);
+  assert.equal(st.order.length, 11);
+  assert.equal(st.bots.usd4.balance, 1000);
+  assert.equal(st.bots.usd4.maxUsd, 20);
 });
 
 test('Dollar V2 size limit (12 Dec): the 0.01 lot may risk up to 11%, normal sizes unchanged', () => {
@@ -173,4 +175,23 @@ test('Dollar V2 size limit (12 Dec): the 0.01 lot may risk up to 11%, normal siz
   const narrow = risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3990, spec, rules });
   assert.equal(narrow.volume, 0.02);
   assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3900, spec, rules: versions.rulesFor(2) }).ok, false);
+});
+
+test('Dollar V4 (12 Dec): a trade loses at most $20 whatever the balance; no extra trades', () => {
+  const versions = require('./versions');
+  const risk = require('./risk');
+  const V4 = versions.V.usd4;
+  assert.equal(V4.maxUsd, 20); assert.equal(V4.noExtras, true); assert.equal(V4.tf, 60); assert.equal(V4.exit, 'trailbe'); assert.equal(V4.start, 1000);
+  const spec = { name: 'GOLD', tick_size: 0.01, tick_value_loss: 1, slippage_ticks: 0, commission_per_lot: 0, volume_step: 0.01, volume_min: 0.01, volume_max: 100 };
+  const R = (bal) => versions.capUsd(versions.rulesFor(2), 20, bal);
+  // a 10-point gold stop: 0.02 lot = $20 on $1,000; still 0.02 (not 0.03) on $1,400
+  assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3990, spec, rules: R(1000) }).volume, 0.02);
+  assert.equal(risk.sizePosition({ equity: 1400, entry: 4000, stopLoss: 3990, spec, rules: R(1400) }).volume, 0.02);
+  // a 17-point stop: 0.01 lot = $17 (rounded down, not up to $34); a 15-point stop loses only $15 (< $16, the lab's band) -> skipped
+  assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3983, spec, rules: R(1000) }).volume, 0.01);
+  assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3985, spec, rules: R(1000) }).ok, false);
+  // a 25-point stop: even 0.01 lot loses $25 -> skipped
+  assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3975, spec, rules: R(1000) }).ok, false);
+  // other versions are unchanged
+  assert.deepEqual(versions.capUsd(versions.rulesFor(2), null, 1000), versions.rulesFor(2));
 });

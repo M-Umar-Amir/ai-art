@@ -1830,11 +1830,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ---- the new versions (12 Dec, client email; api/_lib/versions.js, xv:* keys) ----
   let XV = null, xvBot = 'c5v2', xvTab = 'open';
   const XV_GROUPS = [['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'], ['Scalper', ['sc2'], 'var(--c-sc)'],
-    ['Dollar', ['usd2', 'usd3'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
+    ['Dollar', ['usd2', 'usd3', 'usd4'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
   const XV_COLOR = Object.fromEntries(XV_GROUPS.flatMap(([, bs, c]) => bs.map((b) => [b, c])));
   const per10 = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`);
   function xvTest(b, t) {
     if (!t) return '';
+    if (t.lab) return `<b>Lab test</b> (${esc(t.from)}–${esc(t.to)}, $1,000, Dollar V1's rule at $20 max loss a trade): <b class="${tone(t.end - 1000)}">${usd(t.end)}</b> after ${t.trades} trades, ${t.won}% won, lowest ${usd(t.low)}. Dollar V1 as it runs (0.25% extras) on the same weeks: ${usd(t.extras)}. It trades about 3 times a week, and not at all when even the smallest gold or silver lot would lose more than $20.`;
     if (/^tp/.test(b)) {
       const v1 = t.v1 ? ` Version 1 the same week: ${t.v1.weekN} trades, ${t.v1.won}% won, ${usd(t.v1.week, true)}.` : '';
       return `<b>This week (7–11 Dec)</b>, replayed on the desk's recorded Tradepedia signals at $20 risk: ${t.weekN} trades, ${t.won}% won, <b class="${tone(t.week)}">${usd(t.week, true)}</b>${t.note ? ` (${esc(t.note)})` : ''}.${v1}`;
@@ -1865,9 +1866,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return `<article class="card xv-card" style="--xc:${XV_COLOR[b]}" aria-labelledby="xvh-${b}">
       <h3 class="xv-name" id="xvh-${b}">${esc(B.name)}<span class="xv-brief">- (${esc(B.brief)})</span></h3>
       <div><div class="label">Account value</div><div class="xv-num">${usd(B.equity)}</div>
-        <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ' · starts at its first check'} · ${B.risk}% risk</div></div>
+        <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ' · starts at its first check'} · ${B.maxUsd ? `at most ${usd(B.maxUsd)} lost a trade` : `${B.risk}% risk`}</div></div>
       <dl class="xv-stats"><div><dt>Closed trades</dt><dd>${closed.length}</dd></div><div><dt>Won</dt><dd>${closed.length ? `${won} (${Math.round(won / closed.length * 100)}%)` : '–'}</dd></div><div><dt>Open now</dt><dd>${B.open.length}</dd></div></dl>
-      ${XV.snap && XV.snap.quota ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
+      ${XV.snap && XV.snap.quota && !B.noExtras ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
       ${B.test ? `<p class="xv-test">${xvTest(b, B.test)}</p>` : ''}
       ${b === 'c5v3' ? xvForm() : ''}${b === 'tp3' ? xvPick() : ''}
       <details><summary>How it decides</summary><p>${esc(B.about)}</p></details>

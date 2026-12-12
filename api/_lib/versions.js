@@ -10,6 +10,8 @@
 //         golden zone; half at the 1st Fibonacci level, rest Wilder (15-minute chart), break-even after. No spread (as Scalper V1).
 //   usd2  Dollar V2: the dollar lean at each closed 4-hour candle, 2% risk, Wilder + half at the 1st Fibonacci level
 //   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec)
+//   usd4  Dollar V4 (user 12 Dec: "max 20 dollar loss on 1000"): V1's own dollar rule on 1-hour candles, trailing stop + break-even,
+//         each trade sized so its stop loses at most $20 (whatever the balance), NO extra trades (no daily target)
 //   tp2   Tradepedia V2: the new profile (Gold, Silver, BTC, Oil, US30, US100, US500, EURUSD, GBPUSD, USDJPY; all timeframes;
 //         strength 7-10)
 //   tp3   Tradepedia V3: the 5 best market + strategy + timeframe combinations of the last 5 trading days, picked again each day
@@ -45,6 +47,7 @@ const TESTS = {
   apv3: { pick: 0.58, pickN: 938, unseen: 1.54, se: 1.02, unseenN: 281, week: -194, weekN: 11, v1: { pick: 0.86, unseen: 2.16, week: -186 } },
   sc2: { nospread: true, pick: 0.31, pickN: 7247, unseen: 0.54, se: 0.41, unseenN: 2455, recent: 0.84, perDay: 15.4, week: -935, weekN: 120, withSpread: { pick: -0.24, unseen: 0.02 } },
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
+  usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1216, trades: 26, won: 58, low: 967, week: 0, weekN: 0, extras: 995 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
@@ -65,6 +68,8 @@ const V = {
     about: "The dollar's lean (its 24-hour move and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. 2% risk, stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
   usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; 2% risk, Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
     about: "The same as V2 on 1-hour candles: 2% risk, Wilder's exit with half at the 1st Fibonacci level." },
+  usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each trade loses at most $20; no extra trades", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: true, tf: 60, exit: 'trailbe',
+    about: "Dollar V1's own rule: the dollar's 24-hour move (0.1% or more) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). No extra trades and no daily target." },
   tp2: { kind: 'tp', brief: "Tradepedia's new profile: 10 markets, strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
     about: 'The new profile: Gold, Silver, BTC, Oil, US30, US100, US500, EURUSD, GBPUSD, USDJPY; every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },
   tp3: { kind: 'tp', brief: "Only Tradepedia's 5 best market + strategy + timeframe combinations of the last 5 trading days", name: 'Tradepedia · V3 (top 5)', short: 'Tradepedia V3', start: 1000, risk: 2,
@@ -93,6 +98,11 @@ const isoOf = (ms) => new Date(ms).toISOString();
 // the usual band (risk x 1.2). Only lets the 0.01 lot through on wide stops; normal trades keep their size.
 const rulesFor = (riskPct, maxRisk) => { const r = { ...deskRules.riskRules(RULES, { riskPct, maxOpenRisk: MAX_OPEN_RISK }), maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
   if (maxRisk > r.maxPct) r.maxPct = maxRisk; return r; };
+
+// maxUsd (Dollar V4, user 12 Dec: "max 20 dollar loss on 1000"): the stop may lose at most `usd` dollars whatever the balance;
+// the lot is rounded down and must lose at least 80% of it, else the trade is skipped
+const capUsd = (r, usd, balance) => { if (!usd) return r; const pc = (usd / Math.max(1, balance)) * 100;
+  return { ...r, targetPct: pc, maxPct: pc, minPct: pc * 0.8, nearest: false }; };
 
 // ---- the user's rules for Chart reader 5 V3 ----
 const MANUAL_DEFAULT = { risk: 1, exit: 'vol', markets: C5, tfs: ['H1', 'H4'] };
@@ -374,7 +384,9 @@ async function run(opts = {}) {
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
     const open = (b, p, logEntry) => { if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
-    const sizeIt = (b, sym, label, side, en, sl, spread) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesFor(riskOf(b), V[b].maxRisk) }, now);
+    const sizeIt = (b, sym, label, side, en, sl, spread) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b) }, now);
+    // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
+    const rulesOf = (b) => capUsd(rulesFor(riskOf(b), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
     const chartBots = BOTS.filter((b) => V[b].kind === 'chart');
     for (const mk of Object.keys(chartMkts)) {
       const d = px[mk], m = own.ALL[mk];
@@ -536,7 +548,7 @@ async function run(opts = {}) {
     // misses of this run as EXTRA trades at 0.25% risk, with its own exit. Its own rule still comes first.
     const extraTaken = {};
     for (const b of BOTS) {
-      let want = quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
+      let want = V[b].noExtras ? 0 : quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
       for (const c of quota.rank(cands[b])) {
         if (want <= 0) break;
         const r = await extraTrade(c);
@@ -631,8 +643,8 @@ async function state({ closedN = 200, logN = 80 } = {}) {
       if (f != null) floating += f;
       return { ...p, mark: mk ?? null, floating: f };
     }).sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
-    const { kind, name, short, brief, start, risk, about, exit, tf } = V[b];
-    bots[b] = { kind, name, short, brief, start, risk: b === 'c5v3' ? cleanSettings(settings).risk : risk, about, exit: b === 'c5v3' ? cleanSettings(settings).exit : exit, tf,
+    const { kind, name, short, brief, start, risk, about, exit, tf, maxUsd = null, noExtras = false } = V[b];
+    bots[b] = { kind, name, short, brief, start, maxUsd, noExtras, risk: b === 'c5v3' ? cleanSettings(settings).risk : risk, about, exit: b === 'c5v3' ? cleanSettings(settings).exit : exit, tf,
       balance, equity: round(balance + floating, 2), floating: round(floating, 2), open: openList,
       closed: (rest[4 * i + 2] || []).map(parse), log: (rest[4 * i + 3] || []).map(parse), test: TESTS[b] || null,
       started_at: meta && meta.bots_started ? meta.bots_started[b] || null : null };
@@ -641,4 +653,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
