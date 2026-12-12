@@ -513,7 +513,7 @@ button{text-transform:none}
   function watchPrice() {
     clearInterval(priceTimer);
     const tickPx = async () => {
-      if (document.hidden || !current) return;
+      if (!live() || !current) return;
       const c = current;
       try { const q = await call('tpprice', '&symbol=' + encodeURIComponent(c.symbol)); const v = parseFloat(c.sell ? q?.bid : q?.ask);
         if (c === current && !Number.isNaN(v) && $('curPx')) $('curPx').textContent = v.toFixed(c.dg); } catch (e) { /* keep last */ }
@@ -651,10 +651,27 @@ button{text-transform:none}
       renderDetail(d); $('detail').scrollTop = top;
     } catch (e) { /* keep what is shown */ }
   }
+  // ---- Upstash bandwidth guard (13 Dec 2026): refresh only while someone is here. On its own page: stops after 10 minutes
+  // with no mouse/key/touch/scroll. Inside the desk (/trade tabs): also only while its tab is the one on screen.
+  const EMBED = window.parent !== window, IDLE_MS = 10 * 60000;
+  let deskActive = true, lastAct = Date.now(), lastPing = 0;
+  const live = () => !document.hidden && (!EMBED || deskActive) && Date.now() - lastAct < IDLE_MS;
+  let onWake = () => {};
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !e.data || !('deskActive' in e.data)) return;
+    const was = live(); deskActive = !!e.data.deskActive; if (deskActive) lastAct = Date.now();
+    if (!was && live()) onWake();
+  });
+  ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll', 'mousemove'].forEach((ev) => window.addEventListener(ev, () => {
+    const was = live(); lastAct = Date.now();
+    if (EMBED && Date.now() - lastPing > 30000) { lastPing = Date.now(); window.parent.postMessage({ frameActivity: 1 }, location.origin); }
+    if (!was && live()) onWake();
+  }, { passive: true }));
   let liveTimers = [];
+  onWake = () => { refreshList(); refreshDetail(); };
   function start() {
     $('locked').hidden = true; $('page').hidden = false; load();
-    liveTimers.forEach(clearInterval); liveTimers = [setInterval(refreshList, 30000), setInterval(refreshDetail, 60000)];
+    liveTimers.forEach(clearInterval); liveTimers = [setInterval(() => live() && refreshList(), 30000), setInterval(() => live() && refreshDetail(), 60000)];
   }
   if (key) start(); else lock('');
 })();

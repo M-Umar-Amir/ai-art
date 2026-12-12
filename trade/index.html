@@ -880,15 +880,46 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     clearTimeout(timer);
     try { const s = await call('state'); skew = Date.parse(s.now) - Date.now(); S = s; render(); }
     catch (e) { if (e.message === 'locked') return; $('statusText').textContent = 'Offline · cannot reach epical.art'; $('dot').className = 'dot off'; }
-    if (!document.hidden) timer = setTimeout(refresh, 15000);
+    if (!document.hidden && !idle()) timer = setTimeout(refresh, REFRESH_MS);
+    else if (idle()) pauseNote();
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && key) refresh(); else clearTimeout(timer); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && key) { touch(); refresh(); } else clearTimeout(timer); tellFrames(); });
+
+  // ---- Upstash bandwidth (13 Dec 2026: 8 GB of the free 10 GB a month used, mostly by open pages) ----
+  // The page refreshes every 60 s (was 15 s) and stops after 10 minutes with no mouse, key, touch or scroll. Any activity
+  // refreshes at once. The Main bots / Experiment / Signals frames refresh only while their tab is the one on screen.
+  const REFRESH_MS = 60000, IDLE_MS = 10 * 60000;
+  let lastAct = Date.now(), paused = false;
+  const idle = () => Date.now() - lastAct > IDLE_MS;
+  function pauseNote() {
+    paused = true;
+    $('statusText').textContent = 'Paused (no activity) · tap anywhere to refresh';
+    tellFrames();
+  }
+  function touch() {
+    const was = paused || idle(); lastAct = Date.now();
+    if (was && key && !document.hidden) { paused = false; refresh(); tellFrames(); }
+  }
+  let lastTell = 0;
+  ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll', 'mousemove'].forEach((ev) => window.addEventListener(ev, () => {
+    touch(); if (Date.now() - lastTell > 30000) tellFrames();
+  }, { passive: true }));
+  // a frame refreshes only when it is on screen and the person is here
+  function tellFrames() {
+    lastTell = Date.now();
+    for (const [id, t] of [['botsFrame', 'bots'], ['expFrame', 'experiment'], ['sigFrame', 'signals']]) {
+      const fr = $(id); if (!fr || !fr.contentWindow || !fr.getAttribute('src')) continue;
+      fr.contentWindow.postMessage({ deskActive: tab === t && !document.hidden && !idle() }, location.origin);
+    }
+  }
+  // activity inside a frame keeps the desk awake too
+  window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.frameActivity) touch(); });
 
   async function loadInsights(fresh) {
     try { INS = await call('insights', null, fresh ? '&fresh=1' : ''); renderInsights(); }
     catch (e) { if (e.message !== 'locked') $('insights').innerHTML = `<div class="card"><p class="muted" style="margin:0">Insights unavailable: ${esc(e.message)}</p></div>`; }
   }
-  setInterval(() => key && !document.hidden && loadInsights(), 10 * 60000);
+  setInterval(() => key && !document.hidden && !idle() && loadInsights(), 60 * 60000);   // hourly (server cache is an hour too)
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
   const TABS = ['trades', 'bots', 'performance', 'rulebook', 'experiment', 'settings', 'signals'];
@@ -914,6 +945,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     // the experiment (12 Dec, user: "embed the experiment page into main page"): the new versions, in a frame
     if (t === 'experiment') { const fr = $('expFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/experiment?embed=1'; sizeFrame(); }
     if (t === 'bots') { const fr = $('botsFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/experiment?view=main&embed=1'; sizeFrame(); }
+    setTimeout(tellFrames, 0);
     history.replaceState(null, '', t === 'trades' ? location.pathname : `${location.pathname}?tab=${t}`);
     if (changed && !quiet) window.scrollTo(0, 0);
   }

@@ -71,14 +71,25 @@ async function viewsState() {
   return { active: live, log, durations: views.DURATIONS };
 }
 
+// Upstash bandwidth (13 Dec 2026, Upstash email: 8 GB of the 10 GB monthly transfer used): the signal profile (~36 KB)
+// changes only when Tradepedia's profile is switched, so the page's state reads it at most every 10 minutes per instance.
+let profileMemo = null;
+async function profileCached() {
+  if (profileMemo && Date.now() - profileMemo.t < 10 * 60000) return profileMemo.v;
+  const v = await db().get(tradepedia.PROFILE_KEY);
+  profileMemo = { t: Date.now(), v };
+  return v;
+}
+
 async function state(res) {
   quickPollLater();
   await engine.manageThrottled();
   const [items, account, closed, misc, viewsNow] = await Promise.all([
     recentItems(80), paper.snapshot(), db().lrange(K.closed, 0, 99),
-    db().mget(K.kill, K.scan, K.agent, tradepedia.PROFILE_KEY, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox, K.rulebookBrief),
+    db().mget(K.kill, K.scan, K.agent, K.settings, K.mlModel, K.eaStatus, K.mlHarvest, K.inbox, K.rulebookBrief),
     viewsState().catch(() => null)]);
-  const [kill, lastscan, agent, profile, st, model, ea, harvest, inbox, book] = misc || [];
+  const [kill, lastscan, agent, st, model, ea, harvest, inbox, book] = misc || [];
+  const profile = await profileCached();
   res.status(200).json({ now: new Date().toISOString(), mode: 'paper', kill: !!kill, lastscan: lastscan || null,
     rules: { min: RULES.minPct, max: RULES.maxPct, window: RULES.approvalWindowMinutes, daily: RULES.maxDailyLossPct },
     settings: settings.clean(st), profile: slimProfile(profile), model: modelSummary(model), rulebook: book || null,
@@ -315,7 +326,7 @@ async function insights(res, q) {
     // as [opened, closed, symbol, side, reason, profit/loss in dollars, target].
     perf: closed.map((c) => [c.opened_at, c.closed_at, c.symbol, c.direction, c.reason, Number(Number(c.pnl || 0).toFixed(2)), c.target || null]),
   };
-  await db().set(K.insights, out, { ex: 600 });
+  await db().set(K.insights, out, { ex: 3600 });   // an hour (13 Dec, Upstash bandwidth: each rebuild reads ~3.6 MB)
   res.status(200).json(out);
 }
 
@@ -414,6 +425,7 @@ async function profileNow(res) {
     const c = await tradepedia.catalogEntry(s).catch(() => null);
     return { symbol: s, class: learn.classOf(c && c.category), known: !!c };
   }));
+  profileMemo = null;
   res.status(200).json({ ok: true, profile: { ...p, symbols_info: symbols } });
 }
 
