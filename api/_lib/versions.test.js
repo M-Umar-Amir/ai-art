@@ -114,13 +114,19 @@ test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, t
   const record = new Map();
   const fetchDetail = async (uid) => { if (!record.has(uid)) throw new Error('none'); return clone(record.get(uid)); };
   await run({ now: new Date(U(11, 10, 20)), fetchDetail });
-  const ids = (b) => Object.keys(mem.get(`xv:${b}:pos`) || {}).sort();
+  // own trades (the daily target's extra trades, id ending -x, are checked after)
+  const ids = (b) => Object.keys(mem.get(`xv:${b}:pos`) || {}).filter((id) => !id.endsWith('-x')).sort();
   assert.deepEqual(ids('tp2'), ['tp2-tp-a']);
   assert.deepEqual(ids('tp3'), ['tp3-tp-b']);
   assert.deepEqual(ids('tp4'), ['tp4-tp-a', 'tp4-tp-b', 'tp4-tp-d']);
   const why = (b, id) => (mem.get(`xv:${b}:log`) || []).find((e) => e.id === id);
   assert.match(why('tp2', 'tp-b').why, /strength 5/);
   assert.match(why('tp2', 'tp-c').why, /1\.0x the stop/);
+  // the daily target (12 Dec): 10:20 UTC on a Friday, behind schedule -> the best skipped signals as extra trades at 0.25% risk
+  const x = mem.get('xv:tp2:pos')['tp2-tp-d-x'];
+  assert.ok(x && x.extra === true, 'tp2 takes the skipped ETHUSD signal as an extra trade');
+  assert.ok(x.risk_amount >= 1000 * 0.001 && x.risk_amount <= 1000 * 0.005);
+  assert.ok(mem.get('xv:quota').tp2.extra >= 1);
   const p = mem.get('xv:tp2:pos')['tp2-tp-a'];
   assert.equal(p.entry, 3800.35);                              // a buy fills one spread higher
   assert.ok(p.risk_amount > 0 && p.risk_amount <= 1000 * 0.024);   // 2% of $1,000, lot steps within the rulebook's band
@@ -128,7 +134,7 @@ test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, t
   record.set('Ua', { raw: { ...mem.get(K.item('tp-a')).tp_raw, currentStatus: 'Target 1', reachedT1Date: T(11, 11, 40) },
     candles: [[U(11, 11, 40) / 1000, 3820, 3832, 3819, 3831]], tfSec: 3600, at: U(11, 12) });
   await run({ now: new Date(U(11, 12)), fetchDetail });
-  assert.equal(Object.keys(mem.get('xv:tp2:pos') || {}).length, 0);
+  assert.deepEqual(ids('tp2'), []);                            // own trade closed (the ETHUSD extra trade is still open)
   const c = mem.get('xv:tp2:closed')[0];
   assert.equal(c.exit, 3830);
   assert.ok(c.pnl > 0);

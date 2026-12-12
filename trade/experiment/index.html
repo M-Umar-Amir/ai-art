@@ -1867,6 +1867,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div><div class="label">Account value</div><div class="xv-num">${usd(B.equity)}</div>
         <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ' · starts at its first check'} · ${B.risk}% risk</div></div>
       <dl class="xv-stats"><div><dt>Closed trades</dt><dd>${closed.length}</dd></div><div><dt>Won</dt><dd>${closed.length ? `${won} (${Math.round(won / closed.length * 100)}%)` : '–'}</dd></div><div><dt>Open now</dt><dd>${B.open.length}</dd></div></dl>
+      ${XV.snap && XV.snap.quota ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
       ${B.test ? `<p class="xv-test">${xvTest(b, B.test)}</p>` : ''}
       ${b === 'c5v3' ? xvForm() : ''}${b === 'tp3' ? xvPick() : ''}
       <details><summary>How it decides</summary><p>${esc(B.about)}</p></details>
@@ -1874,7 +1875,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     </article>`;
   }
   function xvRows() {
-    const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '');
+    const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
       return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td>${p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -1884,12 +1885,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Closed</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Lots</th><th>Why</th><th class="n">Profit</th><th class="n">Balance</th></tr></thead><tbody>${B.closed.slice(0, 150).map((c) => `<tr><td>${when(c.closed_at)}</td><td>${mk(c)}</td><td>${side(c.direction)}</td><td class="n">${apx(c.entry)}</td><td class="n">${apx(c.exit)}</td><td class="n">${c.volume}${c.part ? ' (part)' : ''}</td><td>${esc(c.reason)}</td><td class="n ${tone(c.pnl)}">${usd(c.pnl, true)}</td><td class="n">${usd(c.balance_after)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (!B.log.length) return '<p class="funnel">No decisions yet: it judges each candle (or signal) after it closes.</p>';
-    const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading' };
+    const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked' };
     return `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${B.log.map((e) => `<tr><td>${when(e.at)}</td><td>${mk(e)}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${ACT[e.act] || esc(e.act)}</td><td>${esc(e.why || '')}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function renderXV() {
     if (!XV) return;
-    $('versions').innerHTML = `<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card.</p>
+    $('versions').innerHTML = `<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>
       ${XV_GROUPS.map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
       <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
         <div class="trades-head"><h2 id="xvListTitle">Trades and decisions</h2>

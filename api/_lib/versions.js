@@ -28,6 +28,7 @@ const dollar = require('./dollar');
 const learn = require('./learn');
 const tradepedia = require('./tradepedia');
 const universe = require('./universe41');
+const quota = require('./quota');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'OILCash', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -82,6 +83,7 @@ const MAIN_BRIEF = {
 };
 const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * HOUR;
 const X = {
+  quota: 'xv:quota',   // hash bot -> { day, own, extra }: the daily target of 20 trades (quota.js; user 12 Dec: "minimum 20 trades a day")
   meta: 'xv:meta', lock: 'xv:lock', seen: 'xv:seen', done: 'xv:done', snap: 'xv:snap', pick: 'xv:tp3:pick', settings: 'xv:c5v3:settings',
   bal: (b) => `xv:${b}:balance`, pos: (b) => `xv:${b}:pos`, closed: (b) => `xv:${b}:closed`, log: (b) => `xv:${b}:log`,
 };
@@ -279,6 +281,11 @@ async function run(opts = {}) {
     const seen = (await db().hgetall(X.seen)) || {}, seenW = {};
     const writes = { closes: [], opens: [], moves: [], logs: Object.fromEntries(BOTS.map((b) => [b, []])) };
     const marks = {};
+    // the daily target (quota.js): today's trades per version, and this run's near misses for the extra trades
+    const qh = (await db().hgetall(X.quota)) || {};
+    const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
+    const cands = Object.fromEntries(BOTS.map((b) => [b, []]));
+    const RX = { ...rulesFor(quota.EXTRA_RISK.riskPct), minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct };
     const riskOf = (b) => (b === 'c5v3' ? manual.risk : V[b].risk);
     const exitFor = (b) => (b === 'c5v3' ? manual.exit : V[b].exit);
 
@@ -365,7 +372,7 @@ async function run(opts = {}) {
     }
 
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
-    const open = (b, p, logEntry) => { accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl }); };
+    const open = (b, p, logEntry) => { if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
     const sizeIt = (b, sym, label, side, en, sl, spread) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesFor(riskOf(b), V[b].maxRisk) }, now);
     const chartBots = BOTS.filter((b) => V[b].kind === 'chart');
@@ -387,19 +394,21 @@ async function run(opts = {}) {
         for (const b of want) {
           const id = `${b}-${mk}-${tfName}-${cand.t}`;
           const e = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName };
+          const nearC = () => { if (V[b].markets === 'aplus' && own.skip41(m.group)) return;
+            const n = own.near(jd, cand.window, d.hourly, cand.t, d.off || 0, d.price); if (n) cands[b].push({ kind: 'chart', ...n, b, mk, m, tfName, tf, t: cand.t, d, w: cand.window, e }); };
           let why = jd.take ? null : jd.why;
           if (!why && V[b].markets === 'aplus') why = own.skip41(m.group);
-          if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+          if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
           if (!why) why = own.recheck(jd, d.price);
-          if (why) { pass(b, e, why); continue; }
+          if (why) { pass(b, e, why); nearC(); continue; }
           let sym = m.symbol;
           try { const r = await registry.ensure(m.symbol, { ref: d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeIt says so */ }
           const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
           const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg);
           why = own.spreadCheck(jd, d.price, spread);
-          if (why) { pass(b, e, why); continue; }
+          if (why) { pass(b, e, why); nearC(); continue; }
           const size = sizeIt(b, sym, m.name, jd.side, d.price, jd.stop, spread);
-          if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); continue; }
+          if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); nearC(); continue; }
           const ex = exitFor(b), F = fibElliott(cand.window, jd, d.price), pl = planOf(ex, F);
           const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(jd.stop, dg), tp: null,
             target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread,
@@ -426,13 +435,16 @@ async function run(opts = {}) {
         const e = { id: `${b}-${mk}-${tfName}-${cand.t}`, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: L && L.side, tf: tfName,
           ...(L ? { usd: { side: L.side, points: L.points, usd24: L.usd24, r30: L.r30 } } : {}) };
         if (!L) { writes.logs[b].push({ ...e, act: 'no-score', why: 'the dollar prices could not be read' }); continue; }
-        if (!L.side) { pass(b, e, L.why); continue; }
-        if (accts[b].positions.some((p) => p.x.mk === mk)) { pass(b, e, `a trade on ${m.name} is still open`); continue; }
         const atr = chartread.atr(cand.window);
+        const lean = L.points ? (L.points > 0 ? 'BUY' : 'SELL') : null;
+        const nearU = (why) => { if (lean && atr > 0) cands[b].push({ kind: 'usd', b, mk, m, tf, tfName, t: cand.t, d, w: cand.window, e, side: lean, atr, score: Math.abs(L.points),
+          why: `extra trade (near miss): the dollar's move points ${lean === 'BUY' ? 'up' : 'down'} for ${m.name} (${L.points > 0 ? '+' : ''}${L.points}%), but ${why}` }); };
+        if (!L.side) { pass(b, e, L.why); nearU(L.why || 'the rule did not take it'); continue; }
+        if (accts[b].positions.some((p) => p.x.mk === mk && !p.extra)) { pass(b, e, `a trade on ${m.name} is still open`); nearU(`a trade on ${m.name} is still open`); continue; }
         if (!(atr > 0)) { pass(b, e, 'the candles have no range'); continue; }
         const s = L.side === 'BUY' ? 1 : -1, stop = d.price - s * 1.5 * atr, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5;
         const size = sizeIt(b, m.symbol, m.name, L.side, d.price, stop, m.spread);
-        if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); continue; }
+        if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); nearU(size.why); continue; }
         const F = fibSwing(cand.window, s, atr, d.price), pl = planOf(V[b].exit, F);
         const why = `the dollar's 24-hour move (${L.usd24 > 0 ? '+' : ''}${L.usd24}%) points ${L.side === 'BUY' ? 'up' : 'down'} for ${m.name} (link ${L.r30})`;
         const p = { id: e.id, symbol: m.symbol, market: m.name, direction: L.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
@@ -461,10 +473,12 @@ async function run(opts = {}) {
         const side = J.side === 'BUY' ? 1 : -1;
         const t1 = own.trendAt(h, HOUR, 0, close), t4 = own.trendAt(h, 4 * HOUR, 0, close);
         const e = { id: `sc2-${mk}-${close}`, at: isoOf(close), sym: m.symbol, market: m.name, side: J.side, tf: 'M15' };
-        if (!(t1 && t4 && t1.s * side >= 1 && t4.s * side >= 1)) { pass('sc2', e, `the 1-hour and 4-hour trends do not agree (1-hour ${t1 ? t1.word : '?'}, 4-hour ${t4 ? t4.word : '?'})`); continue; }
         const zz = chartread.zigzag(w, 1.5 * J.atr);
-        if (!(chartread.divergenceOf(w, zz, side, J.atr).s === 1 || chartread.fibZoneOf(J.wave, J.info.fib).s === 1)) { pass('sc2', e, 'no RSI divergence and the pullback is outside the golden zone'); continue; }
-        if (accts.sc2.positions.some((p) => p.x.mk === mk)) { pass('sc2', e, `a trade on ${m.name} is still open`); continue; }
+        const agree = (t1 && t1.s * side >= 1 ? 1 : 0) + (t4 && t4.s * side >= 1 ? 1 : 0), trig = chartread.divergenceOf(w, zz, side, J.atr).s === 1 || chartread.fibZoneOf(J.wave, J.info.fib).s === 1;
+        const nearS = (why) => cands.sc2.push({ kind: 'sc2', b: 'sc2', mk, m, f, close, w, J, e, side: J.side, t: close, score: 10 + agree + (trig ? 1 : 0), why: `extra trade (near miss): the 15-minute Elliott setup, but ${why}` });
+        if (agree < 2) { const why = `the 1-hour and 4-hour trends do not agree (1-hour ${t1 ? t1.word : '?'}, 4-hour ${t4 ? t4.word : '?'})`; pass('sc2', e, why); nearS(why); continue; }
+        if (!trig) { pass('sc2', e, 'no RSI divergence and the pullback is outside the golden zone'); nearS('no RSI divergence and the pullback is outside the golden zone'); continue; }
+        if (accts.sc2.positions.some((p) => p.x.mk === mk && !p.extra)) { pass('sc2', e, `a trade on ${m.name} is still open`); continue; }
         const nb = f.k.find((q) => q[0] >= close);
         if (!nb) continue;
         const en = nb[1];
@@ -498,22 +512,75 @@ async function run(opts = {}) {
       for (const b of tpBots) {
         const e = { id: it.id, at: isoOf(it._act), sym: sym || raw.symbol, side: it.signal.direction, tf, score, strategy: strat };
         let why = null;
-        if (b === 'tp2' && !(P2.includes(raw.symbol) || P2.includes(sym))) continue;            // not its market: not logged
+        // a signal outside the version's filter is a near miss for its extra trades (strongest first)
+        const nearT = (w) => { if (sym && rr > 0) cands[b].push({ kind: 'tp', b, it, e, sym, en, sl, t1, rr, tf, strat, score: score + (rr >= 2 ? 5 : 0), t: it._act, side: it.signal.direction, why: `extra trade (near miss): strength ${score}, ${strat || 'Tradepedia'} ${tf}, but ${w}` }); };
+        if (b === 'tp2' && !(P2.includes(raw.symbol) || P2.includes(sym))) { nearT('not one of its 10 markets'); continue; }            // not its market: not logged
         if (b === 'tp2' && !(score >= 7 && score <= 10)) why = `strength ${score} (it takes 7-10)`;
         if (b === 'tp3') {
-          if (!pick || !pick.list.some((x) => x.symbol === raw.symbol && x.strategy === strat && x.tf === tf)) continue;   // not in today's top 5: not logged
+          if (!pick || !pick.list.some((x) => x.symbol === raw.symbol && x.strategy === strat && x.tf === tf)) { nearT("not in today's top 5"); continue; }   // not in today's top 5: not logged
         }
-        if (b === 'tp4' && !TF_M5_H1.includes(tf)) continue;
+        if (b === 'tp4' && !TF_M5_H1.includes(tf)) { nearT(`timeframe ${tf} (it takes M5 to H1)`); continue; }
         if (!why && !(rr >= 2)) why = `target 1 is ${rr.toFixed(1)}x the stop (the rulebook needs 2x)`;
         if (!why && !sym) why = 'the desk has no XM market for it';
-        if (why) { pass(b, e, why); continue; }
+        if (why) { pass(b, e, why); nearT(why); continue; }
         const size = experiment.sizeCore(accts[b], marks, { sym, label: it.signal.symbol, direction: it.signal.direction, en, sl, tp: t1, rules: rulesFor(V[b].risk) }, now);
-        if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); continue; }
+        if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); nearT(size.why); continue; }
         const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
         const p = { id: `${b}-${it.id}`, symbol: sym, direction: it.signal.direction, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl, tp: t1, target: 't1',
           risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(it._act), uid: raw.uid, tf, score, strategy: strat };
         open(b, p, { ...e, why: `strength ${score}, ${strat || 'Tradepedia'} ${tf}, target 1 = ${rr.toFixed(1)}x the stop` });
       }
+    }
+
+    // 5b. the daily target (quota.js, user 12 Dec: "minimum 20 trades a day"): a version behind schedule takes the best near
+    // misses of this run as EXTRA trades at 0.25% risk, with its own exit. Its own rule still comes first.
+    const extraTaken = {};
+    for (const b of BOTS) {
+      let want = quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
+      for (const c of quota.rank(cands[b])) {
+        if (want <= 0) break;
+        const r = await extraTrade(c);
+        const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
+        if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
+        accts[b].positions.push(r.p); marks[r.p.id] = r.p.entry; writes.opens.push({ b, p: r.p });
+        writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl });
+        Q[b].extra++; want--; extraTaken[b] = (extraTaken[b] || 0) + 1;
+      }
+    }
+    async function extraTrade(c) {
+      const b = c.b, acct = accts[b], id = `${c.e.id}-x`;
+      if (acct.positions.some((p) => p.id === id || p.id === `${b}-${id}`)) return { why: 'already open' };
+      const s = c.side === 'BUY' ? 1 : -1;
+      if (c.kind === 'tp') {
+        const size = experiment.sizeCore(acct, marks, { sym: c.sym, label: c.it.signal.symbol, direction: c.side, en: c.en, sl: c.sl, tp: c.t1, rules: RX }, now);
+        if (!size.ok) return { why: size.why };
+        const dg = (INSTRUMENTS[c.sym] || {}).digits ?? 5;
+        return { p: { id: `${b}-${id}`, symbol: c.sym, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: c.sl, tp: c.t1, target: 't1',
+          risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(c.it._act), uid: c.it.tp_raw.uid, tf: c.tf, score: c.score, strategy: c.strat, extra: true, why: c.why } };
+      }
+      let sym = c.m.symbol, en, stop, spread, tf, tfName, F, ex, deadline, openedAt = nowMs, candle, atr, off = 0;
+      if (c.kind === 'sc2') {
+        const nb = c.f.k.find((q) => q[0] >= c.close);
+        if (!nb) return { why: 'no next candle yet' };
+        en = nb[1]; stop = c.J.stop; spread = 0; tf = 15; tfName = 'M15'; ex = V.sc2.exit; F = fibElliott(c.w, c.J, en); deadline = nb[0] + 48 * M15; openedAt = nb[0]; candle = c.close; atr = c.J.atr;
+        if (s * (en - stop) <= 0) return { why: 'the price opened beyond the stop' };
+      } else {
+        try { const r = await registry.ensure(c.m.symbol, { ref: c.d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
+        const dg0 = (INSTRUMENTS[sym] || {}).digits ?? 5;
+        en = c.d.price; tf = c.tf; tfName = c.tfName; candle = c.t; atr = c.atr; off = c.d.off || 0;
+        stop = c.kind === 'usd' ? en - s * 1.5 * c.atr : c.stop;
+        spread = c.m.spread != null ? c.m.spread : round(c.m.bp / 1e4 * en, dg0);
+        const sd = Math.abs(en - stop);
+        if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
+        ex = c.kind === 'usd' ? V[b].exit : exitFor(b); F = fibSwing(c.w, s, c.atr, en); deadline = nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * tf * 60000;
+      }
+      const size = experiment.sizeCore(acct, marks, { sym, label: c.m.name, direction: c.side, en, sl: stop, tp: null, spread, sellSpreadInRisk: false, rules: RX }, now);
+      if (!size.ok) return { why: size.why };
+      const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, pl = planOf(ex, F);
+      return { p: { id, symbol: sym, market: c.m.name, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(c.kind === 'sc2' ? en : size.fill, dg), sl: round(stop, dg), tp: null,
+        target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(openedAt), tf: tfName, spread, extra: true,
+        x: { mk: c.mk, yahoo: c.m.yahoo, tf, off, candle: isoOf(candle), exit: ex, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
+          takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline, fib: F.map((v) => round(v, dg)) }, why: c.why } };
     }
 
     // 6. save
@@ -537,7 +604,8 @@ async function run(opts = {}) {
     if (judged.length) await db().zadd(X.done, ...judged.map((id) => ({ score: nowMs, member: id })));
     await db().zremrangebyscore(X.done, 0, nowMs - 3 * DAY);
     if (Object.keys(seenW).length) await db().hset(X.seen, seenW);
-    const summary = { at: isoOf(nowMs), opened: writes.opens.length, closed, signals: cards.length, sc_checked: scChecked, prices: Object.values(px).filter(Boolean).length };
+    await db().hset(X.quota, Q);
+    const summary = { at: isoOf(nowMs), opened: writes.opens.length, closed, signals: cards.length, sc_checked: scChecked, extra: extraTaken, quota: Object.fromEntries(BOTS.map((b) => [b, Q[b].own + Q[b].extra])), prices: Object.values(px).filter(Boolean).length };
     await db().set(X.snap, { ...summary, marks });
     return summary;
   } finally {
