@@ -177,11 +177,11 @@ test('Dollar V2 size limit (12 Dec): the 0.01 lot may risk up to 11%, normal siz
   assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3900, spec, rules: versions.rulesFor(2) }).ok, false);
 });
 
-test('Dollar V4 (12 Dec): a trade loses at most $20 whatever the balance; no extra trades', () => {
+test('Dollar V4 (12 Dec): a trade loses at most $20 whatever the balance; extra trades on since 13 Dec', () => {
   const versions = require('./versions');
   const risk = require('./risk');
   const V4 = versions.V.usd4;
-  assert.equal(V4.maxUsd, 20); assert.equal(V4.noExtras, true); assert.equal(V4.tf, 60); assert.equal(V4.exit, 'trailbe'); assert.equal(V4.start, 1000);
+  assert.equal(V4.maxUsd, 20); assert.equal(V4.noExtras, false); assert.equal(V4.tf, 60); assert.equal(V4.exit, 'trailbe'); assert.equal(V4.start, 1000);
   const spec = { name: 'GOLD', tick_size: 0.01, tick_value_loss: 1, slippage_ticks: 0, commission_per_lot: 0, volume_step: 0.01, volume_min: 0.01, volume_max: 100 };
   const R = (bal) => versions.capUsd(versions.rulesFor(2), 20, bal);
   // a 10-point gold stop: 0.02 lot = $20 on $1,000; still 0.02 (not 0.03) on $1,400

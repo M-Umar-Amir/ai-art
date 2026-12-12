@@ -11,7 +11,8 @@
 //   usd2  Dollar V2: the dollar lean at each closed 4-hour candle, 2% risk, Wilder + half at the 1st Fibonacci level
 //   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec)
 //   usd4  Dollar V4 (user 12 Dec: "max 20 dollar loss on 1000"): V1's own dollar rule on 1-hour candles, trailing stop + break-even,
-//         each trade sized so its stop loses at most $20 (whatever the balance), NO extra trades (no daily target)
+//         each trade sized so its stop loses at most $20 (whatever the balance); since 13 Dec (user: "v4 + 20 trades a day") also the
+//         daily target of 20 trades like the others (extras at 0.25% risk)
 //   tp2   Tradepedia V2: the new profile (Gold, Silver, BTC, Oil, US30, US100, US500, EURUSD, GBPUSD, USDJPY; all timeframes;
 //         strength 7-10)
 //   tp3   Tradepedia V3: the 5 best market + strategy + timeframe combinations of the last 5 trading days, picked again each day
@@ -47,7 +48,7 @@ const TESTS = {
   apv3: { pick: 0.58, pickN: 938, unseen: 1.54, se: 1.02, unseenN: 281, week: -194, weekN: 11, v1: { pick: 0.86, unseen: 2.16, week: -186 } },
   sc2: { nospread: true, pick: 0.31, pickN: 7247, unseen: 0.54, se: 0.41, unseenN: 2455, recent: 0.84, perDay: 15.4, week: -935, weekN: 120, withSpread: { pick: -0.24, unseen: 0.02 } },
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
-  usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1216, trades: 26, won: 58, low: 967, week: 0, weekN: 0, extras: 995 },
+  usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1311, trades: 512, won: 51, days20: '23 of 27', own: 1228, ownTrades: 26, ownWon: 58, week: 0, weekN: 0 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
@@ -68,8 +69,8 @@ const V = {
     about: "The dollar's lean (its 24-hour move and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. 2% risk, stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
   usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; 2% risk, Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
     about: "The same as V2 on 1-hour candles: 2% risk, Wilder's exit with half at the 1st Fibonacci level." },
-  usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each trade loses at most $20; no extra trades", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: true, tf: 60, exit: 'trailbe',
-    about: "Dollar V1's own rule: the dollar's 24-hour move (0.1% or more) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). No extra trades and no daily target." },
+  usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
+    about: "Dollar V1's own rule: the dollar's 24-hour move (0.1% or more) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
   tp2: { kind: 'tp', brief: "Tradepedia's new profile: 10 markets, strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
     about: 'The new profile: Gold, Silver, BTC, Oil, US30, US100, US500, EURUSD, GBPUSD, USDJPY; every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },
   tp3: { kind: 'tp', brief: "Only Tradepedia's 5 best market + strategy + timeframe combinations of the last 5 trading days", name: 'Tradepedia · V3 (top 5)', short: 'Tradepedia V3', start: 1000, risk: 2,
