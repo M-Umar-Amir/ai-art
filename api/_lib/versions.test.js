@@ -1,0 +1,170 @@
+// node --test api/_lib/versions.test.js — the new versions of epical.art/trade/experiment (12 Dec 2026): in-memory Redis,
+// stand-in prices and Tradepedia record; the real sizing, risk checks and exits.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const mem = new Map();
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const zget = (k) => mem.get(k) || [];
+const redis = {
+  get: async (k) => clone(mem.get(k)) ?? null,
+  mget: async (...ks) => ks.flat().map((k) => clone(mem.get(k)) ?? null),
+  set: async (k, v, o = {}) => { if (o.nx && mem.has(k)) return null; mem.set(k, clone(v)); return 'OK'; },
+  del: async (...ks) => { let n = 0; for (const k of ks.flat()) n += mem.delete(k) ? 1 : 0; return n; },
+  incrbyfloat: async (k, by) => { const v = Number(mem.get(k) || 0) + Number(by); mem.set(k, v); return v; },
+  hset: async (k, obj) => { const h = mem.get(k) || {}; Object.assign(h, clone(obj)); mem.set(k, h); return 1; },
+  hgetall: async (k) => { const h = mem.get(k); return h && Object.keys(h).length ? clone(h) : null; },
+  hdel: async (k, f) => { const h = mem.get(k) || {}; const had = f in h; delete h[f]; return had ? 1 : 0; },
+  lpush: async (k, ...vs) => { const l = mem.get(k) || []; for (const v of vs) l.unshift(clone(v)); mem.set(k, l); return l.length; },
+  lrange: async (k, a, b) => clone((mem.get(k) || []).slice(a, b < 0 ? undefined : b + 1)),
+  ltrim: async (k, a, b) => { mem.set(k, (mem.get(k) || []).slice(a, b + 1)); return 'OK'; },
+  zadd: async (k, ...ms) => { const z = zget(k).filter((x) => !ms.some((m) => m.member === x.member)); z.push(...ms); mem.set(k, z); return ms.length; },
+  zrange: async (k, min, max, o = {}) => {
+    const z = [...zget(k)].sort((a, b) => a.score - b.score);
+    if (!o.byScore) return z.map((x) => x.member);
+    const hi = max === '+inf' ? Infinity : Number(max);
+    return z.filter((x) => x.score >= Number(min) && x.score <= hi).map((x) => x.member);
+  },
+  zmscore: async (k, ms) => ms.map((m) => { const x = zget(k).find((y) => y.member === m); return x ? x.score : null; }),
+  zremrangebyscore: async (k, a, b) => { const z = zget(k); mem.set(k, z.filter((x) => x.score < a || x.score > b)); return 0; },
+};
+const store = require('./store');
+require.cache[require.resolve('./store')].exports = { ...store, db: () => redis };
+const versions = require('./versions');
+const { K } = store;
+const HOUR = 3600000;
+const U = (d, h, m = 0) => Date.UTC(2026, 11, d, h, m);
+const T = (d, h, m = 0) => `2026.12.${String(d).padStart(2, '0')} ${String(h + 2).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;   // Tradepedia server time (+2)
+const offline = async () => { throw new Error('offline'); };
+const run = (o = {}) => versions.run({ dollarLoad: async () => null, fetchChart: offline, ...o });
+
+test('lot split: half of 0.04 is 0.02; half of 0.01 cannot be split; a tiny remainder closes everything', () => {
+  assert.equal(versions.lotSplit('GOLD', 0.04, 0.5, 0.04), 0.02);
+  assert.equal(versions.lotSplit('GOLD', 0.01, 0.5, 0.01), 0);
+  assert.equal(versions.lotSplit('GOLD', 0.03, 0.5, 0.02), 0.01);
+  assert.equal(versions.lotSplit('GOLD', 0.03, 1 / 3, 0.01), 0.01);
+});
+
+test('Fibonacci levels: wave-2 setup projects wave 1 (1.0 / 1.618 / 2.618) from the pullback low; plans pick the right ones', () => {
+  // a buy entering wave 3: pivots L 100 -> H 110 -> pullback to 104 (close)
+  const c = [];
+  const push = (v) => c.push([c.length * HOUR, v, v + 0.2, v - 0.2, v]);
+  for (let i = 0; i < 10; i++) push(100 + i * 0.05);
+  for (let i = 1; i <= 10; i++) push(100.5 + i * 0.95);
+  for (let i = 1; i <= 6; i++) push(110 - i);
+  const J = { side: 'BUY', atr: 0.5, close: 104, wave: 2 };
+  const F = versions.fibElliott(c, J, 104);
+  assert.ok(F.length >= 2);
+  assert.ok(F[0] > 104 && F[1] > F[0]);
+  const pl = versions.planOf('fibC', F);
+  assert.deepEqual(pl.takes, [[F[1], 0.5]]);
+  assert.equal(pl.be, 'first');
+  assert.deepEqual(versions.planOf('vol', F), { runner: 'vol', be: null, takes: [] });
+});
+
+test('Chart reader 5 V2: half taken at the Fibonacci level, the rest stops at break-even', async () => {
+  mem.clear();
+  const open = U(10, 10);
+  const p = { id: 'c5v2-GOLD-H1-x', symbol: 'GOLD', market: 'Gold', direction: 'BUY', volume: 0.04, vol0: 0.04, entry: 3800, sl: 3790, tp: null,
+    risk_amount: 40, risk0: 40, opened_at: new Date(open).toISOString(), tf: 'H1', spread: 0,
+    x: { mk: 'GOLD', yahoo: 'GC=F', tf: 60, off: 0, exit: 'fibC', runner: 'vol', be: 'first', sl0: 3790, atr: 5,
+      takes: [{ px: 3830, share: 0.5 }], deadline: open + 48 * HOUR, fib: [3815, 3830] } };
+  mem.set('xv:c5v2:pos', { [p.id]: p });
+  // 40 quiet hours before, then: 10:00 rises a little, 11:00 reaches 3835 (the take), 12:00 dips to 3799 (break-even at 3800)
+  const bars = [];
+  for (let h = 40; h >= 1; h--) bars.push({ t: open - h * HOUR, o: 3800, h: 3801, l: 3799, c: 3800 });
+  bars.push({ t: open, o: 3800, h: 3810, l: 3798, c: 3805 });
+  bars.push({ t: open + HOUR, o: 3805, h: 3835, l: 3804, c: 3832 });
+  bars.push({ t: open + 2 * HOUR, o: 3832, h: 3833, l: 3799, c: 3801 });
+  bars.push({ t: open + 3 * HOUR, o: 3801, h: 3802, l: 3790.5, c: 3795 });
+  const fetchChart = async (sym, iv) => { if (sym !== 'GC=F' || iv !== '60m') throw new Error('offline'); return { price: 3795, candles: bars }; };
+  const out = await run({ now: new Date(open + 5 * HOUR), fetchChart });
+  assert.equal(out.closed, 2);
+  const closed = mem.get('xv:c5v2:closed');
+  const take = closed.find((c) => /Fibonacci level 1/.test(c.reason)), rest = closed.find((c) => c.reason === 'break-even');
+  assert.equal(take.volume, 0.02);
+  assert.equal(take.pnl, 60);                          // 30 points x 100 oz x 0.02 lots
+  assert.equal(rest.volume, 0.02);
+  assert.equal(rest.pnl, 0);
+  assert.equal(mem.get('xv:c5v2:balance'), 5060);
+  assert.equal(mem.get('xv:c5v2:pos') && Object.keys(mem.get('xv:c5v2:pos')).length, 0);
+  // the next run books nothing twice
+  const again = await run({ now: new Date(open + 6 * HOUR), fetchChart });
+  assert.equal(again.closed, 0);
+  assert.equal(mem.get('xv:c5v2:balance'), 5060);
+});
+
+function card(id, { symbol = 'GOLD', broker = 'GOLD', tf = 'H1', score = 8, strat = 'Breakout', en = 3800, s2 = 3790, t1 = 3830, act = T(11, 10) } = {}) {
+  const raw = { uid: `U${id}`, symbol, timeframe: tf, fullStrategy: strat, en, s2, t1, t2: t1 + 10, t3: t1 + 20, score, trendQuality: 6, activationDate: act, currentStatus: 'Activated' };
+  const it = { id: `tp-${id}`, source: 'tradepedia', created_at: new Date(U(11, 10, 1)).toISOString(), status: 'skipped', broker_symbol: broker,
+    signal: { symbol, direction: en > s2 ? 'BUY' : 'SELL', entry: en, sl: s2, tp: t1, target: 't1', provider_id: raw.uid }, tp_raw: raw };
+  mem.set(K.item(it.id), clone(it));
+  const z = zget(K.index); z.push({ score: Date.parse(it.created_at), member: it.id }); mem.set(K.index, z);
+  return it;
+}
+
+test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, the 1:2 rule, then Tradepedia closes it', async () => {
+  mem.clear();
+  mem.set('xv:meta', { started_at: new Date(U(11, 9)).toISOString(), bots_started: {} });
+  mem.set('xv:tp3:pick', { day: '2026-12-11', list: [{ symbol: 'GOLD', strategy: 'Breakout', tf: 'M15', n: 4, r: 3.2 }] });
+  card('a', { tf: 'H1', score: 8 });                          // V2 yes; V3 no (H1 not in its top 5); V4 yes (H1)
+  card('b', { tf: 'M15', score: 5 });                         // V2: strength 5 passed; V3 yes; V4 yes
+  card('c', { tf: 'H4', score: 9, t1: 3810 });                // target only 1x the stop: V2 passes on the 1:2 rule; V4: H4 not its business
+  card('d', { symbol: 'ETHUSD', broker: 'ETHUSD', tf: 'M15', score: 9, en: 3000, s2: 2950, t1: 3150 });   // not in the profile; V4 yes
+  const record = new Map();
+  const fetchDetail = async (uid) => { if (!record.has(uid)) throw new Error('none'); return clone(record.get(uid)); };
+  await run({ now: new Date(U(11, 10, 20)), fetchDetail });
+  const ids = (b) => Object.keys(mem.get(`xv:${b}:pos`) || {}).sort();
+  assert.deepEqual(ids('tp2'), ['tp2-tp-a']);
+  assert.deepEqual(ids('tp3'), ['tp3-tp-b']);
+  assert.deepEqual(ids('tp4'), ['tp4-tp-a', 'tp4-tp-b', 'tp4-tp-d']);
+  const why = (b, id) => (mem.get(`xv:${b}:log`) || []).find((e) => e.id === id);
+  assert.match(why('tp2', 'tp-b').why, /strength 5/);
+  assert.match(why('tp2', 'tp-c').why, /1\.0x the stop/);
+  const p = mem.get('xv:tp2:pos')['tp2-tp-a'];
+  assert.equal(p.entry, 3800.35);                              // a buy fills one spread higher
+  assert.ok(p.risk_amount > 0 && p.risk_amount <= 1000 * 0.024);   // 2% of $1,000, lot steps within the rulebook's band
+  // Tradepedia records target 1 at 11:40 -> closes at 3830
+  record.set('Ua', { raw: { ...mem.get(K.item('tp-a')).tp_raw, currentStatus: 'Target 1', reachedT1Date: T(11, 11, 40) },
+    candles: [[U(11, 11, 40) / 1000, 3820, 3832, 3819, 3831]], tfSec: 3600, at: U(11, 12) });
+  await run({ now: new Date(U(11, 12)), fetchDetail });
+  assert.equal(Object.keys(mem.get('xv:tp2:pos') || {}).length, 0);
+  const c = mem.get('xv:tp2:closed')[0];
+  assert.equal(c.exit, 3830);
+  assert.ok(c.pnl > 0);
+  assert.equal(mem.get('xv:tp2:balance'), 1000 + c.pnl);
+  // V4 held the same signal: closed by the same record
+  assert.equal(mem.get('xv:tp4:closed')[0].id, 'tp4-tp-a');
+  // the cards are judged once
+  await run({ now: new Date(U(11, 12, 15)), fetchDetail });
+  assert.deepEqual(ids('tp4'), ['tp4-tp-b', 'tp4-tp-d']);
+});
+
+test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
+  mem.clear();
+  assert.deepEqual(versions.cleanSettings({ risk: 9, exit: 'nope', markets: ['GOLD', 'XXX'], tfs: ['H4', 'M1'] }), { risk: 3, exit: 'vol', markets: ['GOLD'], tfs: ['H4'] });
+  assert.ok((await versions.setSettings({ markets: [] })).error);
+  const r = await versions.setSettings({ risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
+  assert.deepEqual(r.settings, { risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
+  const st = await versions.state();
+  assert.equal(st.bots.c5v3.risk, 1.5);
+  assert.equal(st.bots.c5v3.exit, 'fibB');
+  assert.equal(st.bots.tp2.balance, 1000);
+  assert.equal(st.bots.sc2.balance, 5000);
+  assert.equal(st.order.length, 10);
+});
+
+test('Dollar V2 size limit (12 Dec): the 0.01 lot may risk up to 11%, normal sizes unchanged', () => {
+  const versions = require('./versions');
+  const risk = require('./risk');
+  assert.equal(versions.V.usd2.maxRisk, 11);
+  const spec = { name: 'GOLD', tick_size: 0.01, tick_value_loss: 1, slippage_ticks: 0, commission_per_lot: 0, volume_step: 0.01, volume_min: 0.01, volume_max: 100 };
+  const rules = versions.rulesFor(2, 11);
+  // a 100-point gold stop: 0.01 lot = $100 = 10% of $1,000 -> allowed now
+  const wide = risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3900, spec, rules });
+  assert.equal(wide.ok, true); assert.equal(wide.volume, 0.01);
+  // a 10-point stop: 2% = $20 = 0.02 lot, the same as before
+  const narrow = risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3990, spec, rules });
+  assert.equal(narrow.volume, 0.02);
+  assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3900, spec, rules: versions.rulesFor(2) }).ok, false);
+});

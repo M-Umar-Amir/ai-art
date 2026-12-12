@@ -93,6 +93,9 @@ a{color:var(--blue-text)}
 /* Signals: Tradepedia's own page, edge to edge under the bar (its height is set from the window) */
 body.on-signals .layout{max-width:none;padding:0}
 #sigFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:#111417}
+#expFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
+#botsFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
+.brief{font-size:13px;color:var(--text-2);margin:0 0 10px;max-width:60ch}.brief b{color:var(--text);font-weight:650}
 
 /* ---------- surfaces ---------- */
 .card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:24px}
@@ -573,9 +576,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       </div>
       <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
         <button role="tab" type="button" aria-selected="true" aria-controls="p-trades" tabindex="0" data-tab="trades" id="t-trades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span class="tl">Trades</span><span class="badge" id="pendingBadge" hidden></span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="bots" id="t-bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span class="tl"><span class="long">Main bots</span><span class="short">Bots</span></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-performance" tabindex="-1" data-tab="performance" id="t-performance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><rect x="5" y="11" width="3" height="6" rx="1"/><rect x="10.5" y="5" width="3" height="12" rx="1"/><rect x="16" y="8" width="3" height="9" rx="1"/></svg><span class="tl"><span class="long">Performance</span><span class="short">Results</span></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-rulebook" tabindex="-1" data-tab="rulebook" id="t-rulebook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2.5z"/><path d="M8 7h8M8 11h6"/></svg><span class="tl"><span class="long">Rulebook &amp; model</span><span class="short">Rulebook</span></span></button>
-        <a class="tab-link" href="/trade/experiment" id="t-experiment" title="The experiment: five test bots on their own paper accounts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span><span class="go" aria-hidden="true">↗</span></a>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-experiment" tabindex="-1" data-tab="experiment" id="t-experiment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
       </nav>
@@ -590,6 +594,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div class="hero-main">
         <div class="hero-top">
           <div>
+            <p class="brief"><b>Tradepedia · V1</b> - (Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop, 2% risk)</p>
             <div class="label">Paper balance</div>
             <div class="big" id="balance">–</div>
             <div class="big-sub" id="sinceStart"></div>
@@ -750,6 +755,14 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       </div>
     </section>
 
+    <section class="tabpanel" id="p-bots" role="tabpanel" aria-labelledby="t-bots" hidden>
+      <iframe id="botsFrame" class="tabframe" title="The main bots: Chart reader 5, Chart reader A+, Scalper and Dollar (version 1)"></iframe>
+    </section>
+
+    <section class="tabpanel" id="p-experiment" role="tabpanel" aria-labelledby="t-experiment" hidden>
+      <iframe id="expFrame" title="The experiment: the new versions of every bot and the Trading assistant"></iframe>
+    </section>
+
     <section class="tabpanel" id="p-signals" role="tabpanel" aria-labelledby="t-signals" hidden>
       <iframe id="sigFrame" title="Tradepedia signals"></iframe>
     </section>
@@ -876,7 +889,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   setInterval(() => key && !document.hidden && loadInsights(), 10 * 60000);
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
-  const TABS = ['trades', 'performance', 'rulebook', 'settings', 'signals'];
+  const TABS = ['trades', 'bots', 'performance', 'rulebook', 'experiment', 'settings', 'signals'];
   const tabName = (t) => ({ desk: 'trades', history: 'trades', insights: 'rulebook' }[t] || (TABS.includes(t) ? t : 'trades'));
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('tabs').addEventListener('keydown', (e) => {
@@ -895,14 +908,18 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (t === 'rulebook' && !INS) loadInsights();
     if (t === 'performance') { perfSig = ''; renderPerformance(); }
     if (t === 'signals') { const fr = $('sigFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/signals?embed=1'; sizeFrame(); }
+    // the main bots (12 Dec): the experiment page's main view, in a frame (same key in localStorage)
+    // the experiment (12 Dec, user: "embed the experiment page into main page"): the new versions, in a frame
+    if (t === 'experiment') { const fr = $('expFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/experiment?embed=1'; sizeFrame(); }
+    if (t === 'bots') { const fr = $('botsFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/experiment?view=main&embed=1'; sizeFrame(); }
     history.replaceState(null, '', t === 'trades' ? location.pathname : `${location.pathname}?tab=${t}`);
     if (changed && !quiet) window.scrollTo(0, 0);
   }
   // The Signals page fills the window under the bar (and above the tab bar on phones).
   function sizeFrame() {
-    if (tab !== 'signals') return;
+    if (!['signals', 'bots', 'experiment'].includes(tab)) return;
     const nav = $('tabs'), fixed = getComputedStyle(nav).position === 'fixed';
-    $('sigFrame').style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
+    $({ bots: 'botsFrame', experiment: 'expFrame' }[tab] || 'sigFrame').style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
   }
   window.addEventListener('resize', sizeFrame);
   // Desk links inside the Signals page switch tabs here instead of loading the desk inside the frame.

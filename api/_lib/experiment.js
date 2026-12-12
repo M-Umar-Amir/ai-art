@@ -204,11 +204,11 @@ async function details(uids, { budgetMs = 60000, fetchDetail = tradepedia.detail
 }
 
 // ---- new cards -------------------------------------------------------------------------------
-async function newCards(startedMs, nowMs) {
-  const from = Math.max(startedMs, nowMs - LOOKBACK_MS);
+async function newCards(startedMs, nowMs, { done = X.done, lookbackMs = LOOKBACK_MS } = {}) {   // the versions (12 Dec) keep their own list
+  const from = Math.max(startedMs, nowMs - lookbackMs);
   const ids = (await db().zrange(K.index, from, '+inf', { byScore: true })) || [];
   if (!ids.length) return { cards: [], skip: [] };
-  const seen = (await db().zmscore(X.done, ids)) || [];
+  const seen = (await db().zmscore(done, ids)) || [];
   const fresh = ids.filter((id, i) => seen[i] == null);
   if (!fresh.length) return { cards: [], skip: [] };
   const items = ((await db().mget(...fresh.map((id) => K.item(id)))) || []).map(parse);
@@ -770,4 +770,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { BOTS, REMOVED, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, run, state, explain };
+module.exports = { BOTS, REMOVED, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };

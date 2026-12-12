@@ -7,10 +7,12 @@
 //                       op=asst-act { id, act: trade | cancel | close | recheck | auto }, op=asst-rule { add | remove },
 //                       op=asst-chat { message }
 //                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
+//                       The new versions (api/_lib/versions.js, 12 Dec): GET op=xv-state; POST op=xv-settings (Chart reader 5 V3's rules)
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
 const assistant = require('./_lib/assistant');
+const versions = require('./_lib/versions');
 
 function sameSecret(given, expected) {
   if (!given || !expected) return false;
@@ -31,6 +33,13 @@ module.exports = async (req, res) => {
       const out = await experiment.explain({ bot: String(req.query.bot || ''), id: String(req.query.id || '') });
       return res.status(out.status || (out.error ? 502 : 200)).json(out);
     }
+    if (req.method === 'GET' && op === 'xv-state') return res.status(200).json(await versions.state());
+    if (req.method === 'POST' && op === 'xv-settings') {
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const out = await versions.setSettings(b);
+      metric('trade.xv.settings', 1, { outcome: out.error ? 'refused' : 'ok' });
+      return res.status(out.error ? 400 : 200).json(out);
+    }
     if (req.method === 'GET' && op === 'asst') return res.status(200).json(await assistant.state());
     if (req.method === 'GET' && op === 'asst-chart') {
       const out = await assistant.chartData({ market: String(req.query.market || ''), tf: String(req.query.tf || '') });
@@ -44,10 +53,13 @@ module.exports = async (req, res) => {
       return res.status(out.error ? 400 : 200).json(out);
     }
     if (req.method === 'POST' && op === 'run') {
-      const run = await experiment.run();
+      const fc = versions.memoChart(require('./_lib/market').fetchChart);
+      const run = await experiment.run({ fetchChart: fc, scalpChart: fc });
+      let xv = null;
+      try { xv = await versions.run({ fetchChart: fc }); } catch (e) { console.error('[trade-exp] versions', e.message); xv = { error: e.message }; }
       try { await assistant.check(); } catch (e) { console.error('[trade-exp] assistant', e.message); }
       metric('trade.exp.run', 1, { trigger: 'page', outcome: run.skipped ? 'busy' : 'ok' });
-      return res.status(200).json({ run, state: await experiment.state() });
+      return res.status(200).json({ run, xv, state: await experiment.state() });
     }
     return res.status(404).json({ error: 'unknown operation' });
   } catch (err) {

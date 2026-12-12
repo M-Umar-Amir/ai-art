@@ -171,6 +171,48 @@ async function closeTrade(res, b) {
   res.status(200).json({ ok: true, closed: rec });
 }
 
+// Reset the paper account (client email: "Reset Tradepedia to $1000 on 12-12-2026"; user: "Close all, archive", "tradepedia
+// reset ok"). Closes every open trade at its last price (and on MT5, through the usual close), keeps the old history under
+// paper:archive:<day>, then starts a clean $1,000. The learning data (ml:*) is not touched. Once a day at most.
+async function paperReset(res, b) {
+  if (b.confirm !== 'RESET-1000') return res.status(400).json({ error: 'confirm with RESET-1000' });
+  const day = new Date().toISOString().slice(0, 10), arch = `paper:archive:${day}`;
+  if (await db().get(arch)) return res.status(409).json({ error: `already reset today (${arch})` });
+  let locked = false;
+  for (let i = 0; i < 10 && !locked; i++) { locked = !!(await db().set(K.manageLock, 1, { nx: true, ex: 60 })); if (!locked) await new Promise((r) => setTimeout(r, 1500)); }
+  if (!locked) return res.status(429).json({ error: 'a check is running; try again in a minute' });
+  try {
+    const open = await paper.positions();
+    // every trade needs a price first: nothing changes unless all of them can close
+    const quotes = {};
+    for (const p of open) {
+      let q = null;
+      try { q = await market.quote(p.symbol, p.uid ? { uid: p.uid } : {}); } catch (e) { /* next */ }
+      if (!(q && q.bid > 0 && q.ask > 0)) { try { q = await market.quote(p.symbol); } catch (e) { q = null; } }
+      if (!(q && q.bid > 0 && q.ask > 0)) return res.status(503).json({ error: `no price for ${p.symbol}; nothing was changed` });
+      quotes[p.id] = q;
+    }
+    const before = await paper.snapshot();
+    const closed = [];
+    for (const p of open) {
+      const q = quotes[p.id];
+      const rec = await paper.close(p, p.direction === 'BUY' ? q.bid : q.ask, 'closed at the reset to $1,000');
+      if (rec) closed.push(rec);
+    }
+    await engine.mirrorCloses(closed);
+    const [meta, balance, history] = await Promise.all([db().get(K.meta), db().get(K.balance), db().lrange(K.closed, 0, 499)]);
+    await db().set(arch, { archived_at: new Date().toISOString(), balance_before_closes: before.balance, equity_before: before.equity,
+      balance_after_closes: Number(balance), meta, closed: history || [] });
+    await db().del(K.closed);
+    await db().set(K.balance, paper.START_BALANCE);
+    await db().set(K.meta, { start_balance: paper.START_BALANCE, currency: 'USD', created_at: new Date().toISOString(), reset_from: arch,
+      previous: { start_balance: (meta && meta.start_balance) || paper.START_BALANCE, created_at: meta && meta.created_at, final_balance: Number(balance) } });
+    metric('trade.paper_reset', 1, { closed: String(closed.length) });
+    res.status(200).json({ ok: true, archive: arch, closed: closed.map((c) => ({ id: c.id, symbol: c.symbol, direction: c.direction, exit: c.exit, pnl: c.pnl })),
+      balance_before: before.balance, equity_before: before.equity, balance_after_closes: Number(balance), history_archived: (history || []).length, balance_now: paper.START_BALANCE });
+  } finally { await db().del(K.manageLock); }
+}
+
 async function scanNow(res) {
   const lock = await db().set('trade:manualscan', 1, { nx: true, ex: 120 });
   if (!lock) return res.status(429).json({ error: 'a check ran less than 2 minutes ago' });
@@ -502,6 +544,7 @@ module.exports = async (req, res) => {
         if (op === 'harvest') return await harvestNow(res, b);
         if (op === 'relabel') return await relabelNow(res, b);
         if (op === 'profile') return await profileNow(res);
+        if (op === 'paper-reset') return await paperReset(res, b);
       }
     } else if (req.method === 'POST') {
       if (op === 'ea-sync') return await eaSync(req, res, b);
