@@ -19,6 +19,7 @@ const settings = require('./_lib/settings');
 const rules = require('./_lib/rules');
 const lessons = require('./_lib/lessons');
 const views = require('./_lib/views');
+const ask = require('./_lib/ask');
 const { INSTRUMENTS } = require('./_lib/instruments');
 const { RULES } = require('./_lib/risk');
 
@@ -524,12 +525,49 @@ async function report(res, b) {
   res.status(200).json({ ok: true, item });
 }
 
+// ---- "Not sure? Ask me" (13 Dec; api/_lib/ask.js) ----
+// The answer comes from the notification (service worker) or /trade/ask with the question's own token, so no desk key is
+// needed for it; everything else here needs the desk key.
+async function askAnswer(res, b) {
+  const yes = b.answer === 'yes';
+  if (!['yes', 'no'].includes(b.answer)) return res.status(400).json({ error: 'answer yes or no' });
+  const opener = async (q) => {
+    if (q.engine !== 'desk') return ask.openPrepared(q);
+    const item = await getItem(q.itemId);
+    if (!item) return { error: 'the signal is gone' };
+    if (expireIfLate(item, Date.now())) { await putItem(item); return { error: 'too late: the 15 minutes are over' }; }
+    if (item.status !== 'pending') return { error: `already ${item.status}` };
+    const out = await engine.approve(item);
+    if (out.conflict) return { error: out.conflict };
+    return out.item.status === 'executed' ? { ok: true, note: `opened on the desk at ${(out.item.result && out.item.result.price) || out.item.signal.entry}` } : { error: `the desk did not open it (${out.item.status}${out.item.reason ? ': ' + out.item.reason : ''})` };
+  };
+  const out = await ask.answer(String(b.id || ''), String(b.t || ''), yes, Date.now(), { opener });
+  if (out.error) return res.status(out.status || 400).json(out);
+  // "no" on a desk question: the card is skipped at once (not left waiting)
+  if (!yes && out.q && out.q.bot === 'desk' && !out.already) {
+    const q = await ask.get(out.q.id), item = q && (await getItem(q.itemId));
+    if (item && item.status === 'pending') { Object.assign(item, { status: 'skipped', skip_by: 'you', skip_reason: 'you said no on your phone', status_at: new Date().toISOString() }); await putItem(item); }
+  }
+  metric('trade.ask.answer', 1, { outcome: out.q ? out.q.status : 'none' });
+  res.status(200).json(out);
+}
+async function askShow(res, q) {
+  const x = await ask.get(String(q.id || ''));
+  if (!x || !ask.sameToken(x.token, String(q.t || ''))) return res.status(404).json({ error: 'This question was not found (it may be over a day old).' });
+  if (x.status === 'open' && Date.now() > Date.parse(x.expires_at)) x.status = 'expired';
+  res.status(200).json({ q: ask.pub(x) });
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex');
+  const op = String(req.query.op || '');
+  // the question's own token stands in for the desk key (a tap on the phone's notification)
+  if (op === 'ask-answer' && req.method === 'POST') { try { return await askAnswer(res, body(req)); } catch (e) { return res.status(500).json({ error: e.message }); } }
+  if (op === 'ask-show' && req.method === 'GET') { try { return await askShow(res, req.query); } catch (e) { return res.status(500).json({ error: e.message }); } }
+  if (op === 'push-key' && req.method === 'GET') { const v = ask.vapid(); return res.status(200).json({ key: v ? v.pub : null }); }
   const who = role(req);
   if (!who) return res.status(401).json({ error: 'not authorised' });
-  const op = String(req.query.op || '');
   const b = req.method === 'POST' ? body(req) : {};
   const started = Date.now();
   try {
@@ -543,7 +581,11 @@ module.exports = async (req, res) => {
         if (op === 'tpprice') return await tpPrice(res, req.query);
         if (op === 'tpsymbols') return await tpSymbols(res);
         if (op === 'reopen') return await reopenPlan(res, req.query);
+        if (op === 'ask-list') return res.status(200).json({ ...(await ask.today()), phones: (await ask.phones()).map((p) => ({ id: p.id, label: p.label, at: p.at })), ready: !!ask.vapid() });
       } else if (req.method === 'POST') {
+        if (op === 'push-sub') return res.status(200).json(await ask.subscribe(b.sub, b.label));
+        if (op === 'push-unsub') return res.status(200).json(await ask.unsubscribe(b.endpoint));
+        if (op === 'push-test') return res.status(200).json(await ask.sendAll({ title: 'Trade Desk alerts are on', body: 'This phone will get a question when a bot is not sure about a trade.', tag: 'test', data: { url: '/trade' } }));
         if (op === 'decide') return await decide(res, b);
         if (op === 'signal') return await newSignal(res, b);
         if (op === 'close') return await closeTrade(res, b);

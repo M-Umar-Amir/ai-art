@@ -15,6 +15,7 @@ const rulebook = require('./rulebook');
 const settings = require('./settings');
 const deskRules = require('./rules');
 const deskViews = require('./views');
+const ask = require('./ask');
 const { resolve: resolveSymbol } = require('./instruments');
 
 const DAY = 86400;
@@ -176,7 +177,7 @@ async function rulebookScore(item, symbol) {
 }
 
 // New signal (Tradepedia, typed on the page, or the stand-in scan): size it, score it, decide.
-async function assess(item) {
+async function assess(item, opts = {}) {
   const st = await settings.get();
   if (item.source === 'tradepedia' && item.tp_raw && st.target !== 't1' && item.tp_raw[st.target] != null) {
     item.signal.tp = item.tp_raw[st.target];
@@ -220,6 +221,23 @@ async function assess(item) {
   item.rr1 = rr1;
   item.min_rr = st.minRR;
   if (d.action !== 'SUSPEND' && rr1 != null && !deskRules.passes(rr1, st.minRR)) {
+    // Close call (user 13 Dec: "if they are not confident ... mobile notification with question and two buttons"): target 1
+    // pays 80-100% of the minimum. The desk asks the phone instead of skipping; yes = approve, no / 15 min = skipped.
+    if (item.source === 'tradepedia' && ['EXECUTE', 'NEEDS_APPROVAL'].includes(d.action) && rr1 >= 0.8 * st.minRR && !opts.noAsk) {
+      try {
+        const sym = symbol || (item.signal && item.signal.symbol);
+        if (await ask.allowed('desk', sym, item.signal.direction, now.getTime())) {
+          const q = await ask.create({ engine: 'desk', bot: 'desk', botName: 'Tradepedia desk', market: sym, side: item.signal.direction,
+            entry: item.signal.entry, stop: item.signal.sl, itemId: item.id,
+            why: `Tradepedia signal; target 1 pays ${deskRules.rrText(rr1)} (the rule wants ${deskRules.rrText(st.minRR)})` }, now.getTime(), opts.askSend ? { send: opts.askSend } : {});
+          Object.assign(item, { rr1, min_rr: st.minRR, status: 'pending', ask_id: q.id, asked: true, expires_at: q.expires_at, status_at: now.toISOString(),
+            ask_note: `Close call: target 1 pays ${deskRules.rrText(rr1)}, below the ${deskRules.rrText(st.minRR)} rule. Asked on your phone.` });
+          await db().set(K.fp(fp), item.id, { ex: 3 * DAY });
+          await addItem(item);
+          return item;
+        }
+      } catch (e) { console.error('[engine] ask', e.message); }
+    }
     item.status = 'skipped';
     item.skip_by = 'rr';
     item.skip_reason = `risk-to-reward ${deskRules.rrText(rr1)} at target 1 is below ${deskRules.rrText(st.minRR)}`;

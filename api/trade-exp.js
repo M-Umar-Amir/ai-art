@@ -40,6 +40,16 @@ module.exports = async (req, res) => {
       metric('trade.xv.settings', 1, { outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 400 : 200).json(out);
     }
+    // Chart reader 5 V3 by hand (13 Dec): close one / all trades, consider buying / selling per market
+    if (req.method === 'POST' && (op === 'xv-close' || op === 'xv-view')) {
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const fc = versions.memoChart(require('./_lib/market').fetchChart);
+      const out = op === 'xv-close'
+        ? await versions.closeManual(String(b.bot || 'c5v3'), { id: b.id ? String(b.id) : null, all: b.all === true }, { fetchChart: fc })
+        : await versions.setView(b, { fetchChart: fc });
+      metric('trade.xv.manual', 1, { op, outcome: out.error ? 'refused' : 'ok' });
+      return res.status(out.error ? 409 : 200).json(out);
+    }
     if (req.method === 'GET' && op === 'asst') return res.status(200).json(await assistant.state());
     if (req.method === 'GET' && op === 'asst-chart') {
       const out = await assistant.chartData({ market: String(req.query.market || ''), tf: String(req.query.tf || '') });

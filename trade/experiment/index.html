@@ -114,6 +114,36 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .rules li{background:var(--fill-2);border-radius:12px;padding:12px 16px;font-size:14px}
 .rules b{display:block;font-size:15px}
 
+
+/* Chart reader 5 V3, the user's own bot, big on top (13 Dec: "make it big on top like tradepedia v1"; consider buy/sell; close trades) */
+.v3{margin-bottom:24px}
+.v3 .v3-sec{display:grid;gap:8px}
+.v3 h3.mini{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.v3-views{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.v3-view{display:grid;grid-template-columns:minmax(72px,1fr) auto;align-items:center;gap:8px 16px;min-height:44px}
+.v3-view .mk{font-weight:600}.v3-view .mk small{display:block;font-weight:400;font-size:13px;color:var(--text-2)}
+.segc{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--fill);border-radius:10px;padding:2px;gap:2px}
+.segc button{min-height:40px;min-width:76px;border:0;border-radius:8px;background:transparent;font-size:14px;font-weight:600;color:var(--text);padding:0 12px}
+.segc button[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.segc button[data-side="BUY"][aria-pressed="true"]{color:var(--green)}.segc button[data-side="SELL"][aria-pressed="true"]{color:var(--red)}
+.v3-opts{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px;color:var(--text-2)}
+.v3-opts select{min-height:36px;border-radius:8px;border:1px solid var(--sep);background:var(--surface);padding:0 8px}
+.v3-opts label{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.v3-trades{list-style:none;margin:0;padding:0;display:grid}
+.v3-trade{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--sep);min-height:56px}
+.v3-trade:first-child{border-top:0}
+.v3-trade .t1{font-weight:600}.v3-trade .t2{font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.v3-trade .pl{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.btn.sm{min-height:36px;padding:0 14px;font-size:14px}
+.btn.danger{background:var(--red-soft);color:var(--red)}
+.v3-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.v3 details.rules-box{border-top:1px solid var(--sep);padding-top:8px}
+.v3 details.rules-box summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--blue-text)}
+@media (max-width:979px){.v3 .hero-main,.v3 .hero-side{display:contents}
+  .v3 .o1{order:1}.v3 .o2{order:2}.v3 .o3{order:3}.v3 .o4{order:4}.v3 .o5{order:5}.v3 .o6{order:6}.v3 .o7{order:7}}
+@media (max-width:600px){.segc button{min-width:60px;padding:0 8px}}
+@media (max-width:359px){.v3-view{grid-template-columns:1fr}.segc{width:100%}.segc button{min-width:0}}
+
 /* bots: the chart reader is the main bot (two big cards), the dollar bot a small card below them */
 .page-note{margin:0 0 -8px;font-size:14px;color:var(--text-2)}
 #bots{display:grid;gap:24px}
@@ -1889,10 +1919,125 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked' };
     return `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${B.log.map((e) => `<tr><td>${when(e.at)}</td><td>${mk(e)}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${ACT[e.act] || esc(e.act)}</td><td>${esc(e.why || '')}</td></tr>`).join('')}</tbody></table></div>`;
   }
+
+  // ---- Chart reader 5 V3 on top (13 Dec) ----
+  let v3Hours = 24, v3CloseOther = true;
+  const V3_WORD = { BUY: 'Consider buying', SELL: 'Consider selling' };
+  function v3Card() {
+    const B = XV.bots.c5v3, st = XV.settings, views = st.views || {};
+    const closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
+    const today = XV.snap && XV.snap.quota ? XV.snap.quota.c5v3 || 0 : null;
+    const viewRow = (m) => {
+      const v = views[m.key], cur = v ? v.side : '';
+      const until = v ? (v.until ? `until ${when(v.until)}` : 'until you clear it') : 'takes both ways';
+      return `<li class="v3-view"><span class="mk">${esc(m.name)}<small>${v ? `${V3_WORD[v.side]} · ${until}` : until}</small></span>
+        <span class="segc" role="group" aria-label="${esc(m.name)}: which way">${[['BUY', 'Buy'], ['', 'Either'], ['SELL', 'Sell']].map(([sd, w]) =>
+          `<button type="button" data-v3view="${m.key}" data-side="${sd}" aria-pressed="${cur === sd}">${w}</button>`).join('')}</span></li>`;
+    };
+    const tradeRow = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}${p.asked ? ' <span class="pill">you said yes</span>' : ''}</div>
+        <div class="t2">${p.volume} lots at ${apx(p.entry)} · stop ${apx(p.sl)} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
+        <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div>
+        <button type="button" class="btn sm" data-v3close="${esc(p.id)}" aria-label="Close ${esc(side(p.direction))} ${esc(p.market || p.symbol)}">Close</button></li>`;
+    return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-v3">
+      <div class="hero-main">
+        <div class="bot-head o1"><div>
+          <p class="eyebrow">Your bot · Experiment</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-v3">Chart reader 5 · V3</h2></div>
+          <p class="sub">Chart reader 5's Elliott wave entries, run on your rules: ${st.risk}% risk, ${esc((XV.exits || {})[st.exit] || st.exit)}, ${st.tfs.map((t) => (t === 'H1' ? '1-hour' : '4-hour')).join(' and ')} charts.</p>
+        </div></div>
+        <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
+          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
+        <dl class="stats o3">
+          <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
+          <div><dt>Won</dt><dd>${closed.length ? Math.round(won / closed.length * 100) + '%' : '–'}</dd></div>
+          <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
+          <div><dt>Today</dt><dd>${today == null ? '–' : `${today}/20`}</dd></div>
+        </dl>
+        <section class="v3-sec o5" aria-labelledby="v3vt">
+          <h3 class="mini" id="v3vt">Which way do you see each market?</h3>
+          <p class="sub" style="margin:0">Pick Buy or Sell and the bot takes no trades the other way on that market. Either = its own call.</p>
+          <ul class="v3-views">${XV.markets5.filter((m) => st.markets.includes(m.key) || views[m.key]).map(viewRow).join('') || '<li class="sub">No markets picked in your rules.</li>'}</ul>
+          <div class="v3-opts"><label>For <select id="v3Hours">${[[4, '4 hours'], [24, '1 day'], [168, '1 week'], [0, 'until I clear it']].map(([h, w]) => `<option value="${h}"${h === v3Hours ? ' selected' : ''}>${w}</option>`).join('')}</select></label>
+            <label><input type="checkbox" id="v3CloseOther"${v3CloseOther ? ' checked' : ''}> Also close its trades the other way</label></div>
+        </section>
+      </div>
+      <div class="hero-side">
+        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="hero-chart" id="v3Chart" role="img" aria-label="Chart reader 5 V3: balance since it started"></div></div>
+        <section class="v3-sec o4" aria-labelledby="v3ot">
+          <div class="v3-head"><h3 class="mini" id="v3ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3>
+            ${B.open.length > 1 ? '<button type="button" class="btn sm danger" id="v3CloseAll">Close all</button>' : ''}</div>
+          ${B.open.length ? `<ul class="v3-trades">${B.open.map(tradeRow).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It checks the charts every 15–30 minutes.</p>'}
+        </section>
+        <details class="rules-box o7"><summary>Your rules: risk, exit, markets, charts</summary>${xvForm()}</details>
+      </div>
+    </article>`;
+  }
+  function drawV3() {
+    const box = $('v3Chart'); if (!box || !XV) return;
+    const B = XV.bots.c5v3, start = B.start, t0 = Date.parse(B.started_at || (XV.meta && XV.meta.started_at) || new Date().toISOString());
+    const cl = B.closed.slice().sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at));
+    const pts = [[t0, start]]; let bal = start;
+    for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), bal]); }
+    const now = Date.now(), t1 = Math.max(now, t0 + 3600000), W = Math.max(280, box.clientWidth), H = box.clientHeight || 240, pad = { l: 64, r: 12, t: 12, b: 28 };
+    let lo = Math.min(...pts.map((p) => p[1]), B.equity), hi = Math.max(...pts.map((p) => p[1]), B.equity);
+    const span = Math.max(start * 0.02, hi - lo); lo -= span * 0.2; hi += span * 0.2;
+    const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r), y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
+    const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => (hi - lo) / s <= 5) || 5000;
+    let g = '';
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
+    let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
+    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0]).toFixed(1)}V${y(pts[i][1]).toFixed(1)}`;
+    d += `H${x(now).toFixed(1)}`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}
+      <path d="${d}V${y(lo)}H${x(t0)}Z" fill="color-mix(in srgb, var(--c-ta) 12%, transparent)"/>
+      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <text x="${pad.l + 6}" y="${y(start) - 6}" font-size="12" fill="var(--text-2)">Start ${usd(start).replace('.00', '')}</text>
+      <path d="${d}" fill="none" stroke="var(--c-ta)" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="${x(now)}" cy="${y(B.equity)}" r="4" fill="var(--c-ta)"/>
+      <text x="${pad.l}" y="${H - 6}" font-size="12" fill="var(--text-2)">${when(new Date(t0).toISOString())}</text><text x="${W - pad.r}" y="${H - 6}" text-anchor="end" font-size="12" fill="var(--text-2)">Now</text></svg>`;
+  }
+  async function v3Do(op, body, done) {
+    try { const j = await apiPost(op, body); XV = await api('xv-state'); renderXV(); toast(done(j)); }
+    catch (err) { if (err.message !== 'locked') toast(err.message); }
+  }
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'v3Hours') v3Hours = Number(e.target.value);
+    if (e.target.id === 'v3CloseOther') v3CloseOther = e.target.checked;
+  });
+  document.addEventListener('click', (e) => {
+    const v = e.target.closest('[data-v3view]');
+    if (v && XV) {
+      const mk = v.dataset.v3view, sd = v.dataset.side || null, name = (XV.markets5.find((m) => m.key === mk) || {}).name || mk;
+      const other = sd && XV.bots.c5v3.open.filter((p) => p.x && p.x.mk === mk && p.direction !== sd).length;
+      if (other && v3CloseOther && !confirm(`${V3_WORD[sd]} ${name}: also close its ${other} ${other > 1 ? 'trades' : 'trade'} the other way now?`)) return;
+      v.closest('.segc').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      v3Do('xv-view', { market: mk, side: sd, hours: v3Hours, closeOther: v3CloseOther }, (j) => {
+        const n = j.closed && j.closed.closed ? j.closed.closed.length : 0;
+        return sd ? `${name}: ${V3_WORD[sd].toLowerCase()}${n ? `, closed ${n} the other way` : ''}` : `${name}: back to both ways`;
+      });
+      return;
+    }
+    const c = e.target.closest('[data-v3close]');
+    if (c && XV) {
+      const p = XV.bots.c5v3.open.find((x) => x.id === c.dataset.v3close);
+      if (!p || !confirm(`Close this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol} now at today's price?${p.floating != null ? ` (open profit ${usd(p.floating, true)})` : ''}`)) return;
+      c.disabled = true; c.textContent = 'Closing…';
+      v3Do('xv-close', { bot: 'c5v3', id: p.id }, (j) => (j.closed && j.closed[0] ? `Closed: ${usd(j.closed[0].pnl, true)}` : (j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done')));
+      return;
+    }
+    if (e.target.id === 'v3CloseAll' && XV) {
+      const n = XV.bots.c5v3.open.length, fl = XV.bots.c5v3.floating;
+      if (!confirm(`Close all ${n} open trades of Chart reader 5 V3 now at today's prices? (open profit ${usd(fl, true)})`)) return;
+      e.target.disabled = true; e.target.textContent = 'Closing…';
+      v3Do('xv-close', { bot: 'c5v3', all: true }, (j) => `Closed ${j.closed.length}: ${usd(j.closed.reduce((a, x) => a + x.pnl, 0), true)}${j.failed && j.failed.length ? ` · ${j.failed.length} could not be priced` : ''}`);
+    }
+  });
+
   function renderXV() {
     if (!XV) return;
-    $('versions').innerHTML = `<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>
-      ${XV_GROUPS.map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
+    $('versions').innerHTML = `${v3Card()}<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>
+      ${XV_GROUPS.map(([g, bs]) => [g, bs.filter((b) => b !== 'c5v3')]).filter(([, bs]) => bs.length).map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
       <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
         <div class="trades-head"><h2 id="xvListTitle">Trades and decisions</h2>
           <div class="seg" role="group" aria-label="Which version">${XV.order.map((b) => `<button type="button" data-xvbot="${b}" aria-pressed="${b === xvBot}">${esc(XV.bots[b].short)}</button>`).join('')}</div></div>
@@ -1903,6 +2048,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
+    drawV3();
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-xvbot]');
@@ -1963,7 +2109,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     timer = setInterval(() => { if (live()) refresh(); }, 60000);
   }
   let rT = null;
-  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { drawHero('ta'); drawHero('ta41'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { drawHero('ta'); drawHero('ta41'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } if (XV && VIEW !== 'main') drawV3(); }, 150); });
   document.addEventListener('visibilitychange', () => { if (key && live()) refresh(); });
   if (key) start(); else lock('');
 })();

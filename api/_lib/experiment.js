@@ -35,6 +35,8 @@ const dollar = require('./dollar');
 const own = require('./ownsignals');
 const scalper = require('./scalper');
 const quota = require('./quota');
+const ask = require('./ask');
+const NAMES_EXP = { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' };
 const chartread = require('./chartread');
 const { explainTrade } = require('./explaintrade');
 
@@ -429,7 +431,7 @@ async function run(opts = {}) {
     // silver, the Nasdaq 100, WTI crude and Bitcoin, the dollar's 24-hour move as of the candle's close (dollar.leanAt). When
     // the link is clear and the dollar moved (its rule), a trade at 1% risk; otherwise the way the dollar points is a
     // candidate for the extra trades (score = the move it points to, in %). Stop 1.5 average candles; version 2's exit.
-    const usdTrade = (mk, m, cand, px, side, atr, { extra = false, why, rules = RULES_X } = {}) => {
+    const usdTrade = (mk, m, cand, px, side, atr, { extra = false, why, rules = RULES_X, dry = false } = {}) => {
       const acct = accts.usd, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, s = side === 'BUY' ? 1 : -1;
       const stop = px.price - s * USD_STOP_ATR * atr, id = `usd-${mk}-H1-${cand.t}${extra ? '-x' : ''}`;
       const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: m.spread, sellSpreadInRisk: false, rules }, now);
@@ -438,6 +440,7 @@ async function run(opts = {}) {
         target: 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: 'H1', spread: m.spread, edge: null,
         own: { mk, yahoo: m.yahoo, tf: 60, candle: isoOf(cand.t), trail: { ...own.TRAIL, atr: Number(atr.toPrecision(8)), sl0: round(stop, dg), be: true } },
         why, ...(extra ? { extra: true } : {}) };
+      if (dry) return { p };
       acct.positions.push(p);
       marks[p.id] = px.price;
       writes.opens.push({ b: 'usd', p });
@@ -453,7 +456,7 @@ async function run(opts = {}) {
       if (!L || cand.none) { stats.usd.no_score++; writes.logs.usd.push({ ...entry, act: 'no-score', why: !L ? 'the dollar prices could not be read' : cand.none }); return; }
       const atr = chartread.atr(cand.window);
       const lean = L.points ? (L.points > 0 ? 'BUY' : 'SELL') : null;
-      const candidate = () => { if (lean && atr > 0) ownCands.usd.push({ b: 'usd', mk, m, t: cand.t, px, cand, side: lean, atr, score: Math.abs(L.points),
+      const candidate = () => { if (lean && atr > 0) ownCands.usd.push({ b: 'usd', mk, m, t: cand.t, px, cand, side: lean, atr, score: Math.abs(L.points), closeUsd: ask.closeUsd(L),
         why: `extra trade (near miss): the dollar's move points ${lean === 'BUY' ? 'up' : 'down'} for ${m.name} (${L.points > 0 ? '+' : ''}${L.points}%), but ${L.why || 'the rule did not take it'}`, entry }); };
       let why = L.side ? null : L.why;
       if (!why && !(atr > 0)) why = 'the candles have no range';
@@ -466,7 +469,7 @@ async function run(opts = {}) {
       writes.logs.usd.push({ ...entry, act: 'took', risk_usd: r.p.risk_amount, why: r.p.why, stop: r.p.sl });
     };
     // an extra trade for a chart reader (quota.js): the candle's near miss, 0.25% risk, the bot's own exit
-    const ownExtra = async (c) => {
+    const ownExtra = async (c, { rules = RULES_EXTRA, dry = false } = {}) => {
       const { b, mk, m, tfName, tf, px } = c, acct = accts[b], off = px.off || 0;
       if (acct.positions.some((p) => p.id === c.id)) return { why: 'already open' };
       let sym = m.symbol;
@@ -475,13 +478,14 @@ async function run(opts = {}) {
       const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg);
       const sd = Math.abs(px.price - c.stop);
       if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
-      const size = sizeCore(acct, marks, { sym, label: m.name, direction: c.side, en: px.price, sl: c.stop, tp: null, spread, sellSpreadInRisk: false, rules: RULES_EXTRA }, now);
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: c.side, en: px.price, sl: c.stop, tp: null, spread, sellSpreadInRisk: false, rules }, now);
       if (!size.ok) return { why: size.why };
       const p = { id: c.id, symbol: sym, market: m.name, direction: c.side, volume: size.volume, entry: round(size.fill, dg),
         sl: round(c.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
         tf: tfName, spread, edge: null, extra: true, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(c.t), ...(off ? { off } : {}),
           ...(b === 'ta' ? { vol: { ...own.VOL, sl0: round(c.stop, dg), at: null } }
             : { trail: { ...own.TRAIL, atr: Number(c.atr.toPrecision(8)), sl0: round(c.stop, dg), be: true } }) }, why: c.why };
+      if (dry) return { p };
       acct.positions.push(p);
       marks[p.id] = px.price;
       writes.opens.push({ b, p });
@@ -526,6 +530,27 @@ async function run(opts = {}) {
         Q[b].extra++; want--; extraTaken[b] = (extraTaken[b] || 0) + 1;
         writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl });
       }
+    }
+
+    // 4a2. close calls (user 13 Dec: "if they are not confident then give me a mobile notification"): the best near miss that
+    // just missed the rule is asked on the phone; yes = the bot's normal 1% risk (ask.js). Not the scalper.
+    const asked = {};
+    if (!opts.noAsk) for (const b of ['ta', 'ta41', 'usd']) {
+      const kind = b === 'usd' ? 'usd' : 'chart';
+      const idOf = (c) => (b === 'usd' ? `usd-${c.mk}-H1-${c.cand.t}` : String(c.id).replace(/-x$/, ''));
+      const c = quota.rank(ownCands[b]).find((x) => ask.closeCall(x, kind) && !accts[b].positions.some((p) => p.id === `${idOf(x)}-x` || p.id === `${idOf(x)}-a`));
+      if (!c) continue;
+      try {
+        if (!(await ask.allowed(b, c.m.name, c.side, nowMs))) continue;
+        const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { why: c.why, dry: true }) : await ownExtra({ ...c, id: `${idOf(c)}-a` }, { rules: RULES_X, dry: true });
+        if (!r.p) continue;
+        const { extra, ...p0 } = r.p; void extra;
+        const p = { ...p0, id: `${idOf(c)}-a`, asked: true, why: (c.why || '').replace(/^extra trade \(near miss[^)]*\): /, '') };
+        const q = await ask.create({ engine: 'exp', setup: `${c.m.name}|${c.side}|${b === 'usd' ? c.cand.t : c.t}|${b === 'usd' ? 'H1' : c.tfName}`, bot: b, botName: NAMES_EXP[b], market: c.m.name, side: c.side, entry: p.entry, stop: p.sl, why: p.why, p,
+          keys: { pos: X.pos(b), log: X.log(b), lock: X.lock } }, nowMs, opts.askSend ? { send: opts.askSend } : {});
+        writes.logs[b].push({ ...(c.entry || {}), id: p.id, side: c.side, act: 'asked', why: `close call, asked you on your phone (${q.sent && q.sent.sent ? 'sent' : 'no phone has alerts on'}): ${p.why}` });
+        asked[b] = q.id;
+      } catch (err) { console.error('[trade-exp] ask', b, err.message); }
     }
 
     // 4b. the scalper (10 Dec): its 5-minute candles since the last run, replayed in time order (scalpStep below)

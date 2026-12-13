@@ -7,6 +7,8 @@
 <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/trade/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/favicon-192.png">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Trade Desk</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230B0B0C%27/%3E%3Cpath d=%27M11 7h5l-5 18H6z%27 fill=%27%230A84FF%27/%3E%3Cpath d=%27M19 7h5l-5 18h-5z%27 fill=%27%235AC8FA%27/%3E%3C/svg%3E">
@@ -156,6 +158,8 @@ h2.group:first-child{margin-top:8px}
 /* ---------- buttons ---------- */
 .btn{min-height:44px;border-radius:980px;border:0;background:var(--fill);font-weight:600;padding:0 20px;font-size:16px;white-space:nowrap}
 .btn.primary{background:var(--blue);color:var(--on-blue)}
+.push-hint{margin:0;padding:12px 16px;font-size:14px;color:var(--text-2);background:var(--fill-2);border-radius:var(--r-sm)}
+.ask-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:14px}.ask-list b{font-weight:600}
 .btn.go{background:var(--green);color:var(--on-green)}
 @media (prefers-color-scheme: dark){.btn.go{background:#1A7F37}}
 .btn.armed{background:var(--text);color:var(--bg)}
@@ -699,6 +703,15 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     <section class="tabpanel" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
       <div class="set-cols">
         <div class="set-col">
+          <h2 class="group">Phone alerts</h2>
+          <div class="set-group" id="pushGroup">
+            <div class="set-row"><div><div class="t">Ask me when a bot is not sure</div><div class="d">When a setup just misses a bot's rule, it asks this phone: "take it?" with Yes and No. Yes opens it at the bot's normal risk; no answer in 15 minutes means skip. At most 3 questions a bot and 12 in all a day.</div></div>
+              <button type="button" class="btn primary" id="pushOn">Turn on</button></div>
+            <p class="push-hint" id="pushHint" hidden></p>
+            <div class="set-row"><div><div class="t">Phones with alerts on</div><div class="d" id="pushPhones">–</div></div>
+              <button type="button" class="btn" id="pushTest">Send a test</button></div>
+            <div class="set-row ask-today"><div><div class="t">Today's questions</div><div class="d" id="askToday">–</div></div></div>
+          </div>
           <h2 class="group">Autopilot</h2>
           <div class="set-group">
             <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Takes every Activated signal that passes the rulebook.</div></div>
@@ -921,6 +934,42 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
   setInterval(() => key && !document.hidden && !idle() && loadInsights(), 60 * 60000);   // hourly (server cache is an hour too)
 
+
+  // ---- phone alerts (13 Dec, "Not sure? Ask me": api/_lib/ask.js, /trade/sw.js, /trade/ask) ----
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const b64u = (s) => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+  const pushHint = (msg) => { const h = $('pushHint'); h.hidden = !msg; h.textContent = msg || ''; };
+  async function loadAsk() {
+    try {
+      const j = await call('ask-list');
+      $('pushPhones').textContent = j.phones.length ? j.phones.map((p) => p.label || 'a phone').join(', ') : 'None yet.';
+      if (!j.ready) pushHint('Alerts are not switched on at the server yet (its keys are missing).');
+      const WORD = { open: 'waiting for you', taken: 'you said yes, opened', no: 'you said no', expired: 'no answer, skipped', refused: 'you said yes, not opened' };
+      $('askToday').innerHTML = j.questions.length ? `${j.total} of ${j.limit} today<ul class="ask-list">${j.questions.map((q) => `<li><b>${esc(q.botName)}</b>: ${q.side === 'BUY' ? 'buy' : 'sell'} ${esc(q.market)} · ${esc(WORD[q.status] || q.status)}${q.result && q.status === 'refused' ? ` (${esc(q.result)})` : ''}</li>`).join('')}</ul>` : 'None yet today.';
+      const sub = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/trade/').then((r) => r && r.pushManager.getSubscription()).catch(() => null) : null;
+      $('pushOn').textContent = sub ? 'On for this phone' : 'Turn on';
+      $('pushOn').disabled = !!sub;
+    } catch (e) { if (e.message !== 'locked') $('askToday').textContent = `Could not load: ${e.message}`; }
+  }
+  $('pushOn').addEventListener('click', async () => {
+    if (isIOS && !standalone) { pushHint('On iPhone: tap Share, then "Add to Home Screen". Open Trade Desk from the Home Screen and press Turn on there.'); return; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { pushHint('This browser cannot get alerts. On Android use Chrome; on iPhone add the desk to the Home Screen first.'); return; }
+    try {
+      const { key: vk } = await call('push-key');
+      if (!vk) { pushHint('Alerts are not switched on at the server yet (its keys are missing).'); return; }
+      if ((await Notification.requestPermission()) !== 'granted') { pushHint('Notifications are blocked for this site. Allow them in the browser settings, then try again.'); return; }
+      const reg = await navigator.serviceWorker.register('/trade/sw.js', { scope: '/trade/' });
+      await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(vk) });
+      const label = `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString()}`;
+      await call('push-sub', { sub: sub.toJSON(), label });
+      pushHint(''); toast('Alerts are on for this phone'); loadAsk();
+    } catch (e) { if (e.message !== 'locked') pushHint(`Could not turn on: ${e.message}`); }
+  });
+  $('pushTest').addEventListener('click', async () => {
+    try { const j = await call('push-test', {}); toast(j.sent ? `Sent to ${j.sent} phone${j.sent > 1 ? 's' : ''}` : (j.why || 'No phone has alerts on yet')); } catch (e) { if (e.message !== 'locked') toast(e.message, 'err'); }
+  });
+
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
   const TABS = ['trades', 'bots', 'performance', 'rulebook', 'experiment', 'settings', 'signals'];
   const tabName = (t) => ({ desk: 'trades', history: 'trades', insights: 'rulebook' }[t] || (TABS.includes(t) ? t : 'trades'));
@@ -940,6 +989,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     document.body.classList.toggle('on-signals', t === 'signals');
     if (t === 'rulebook' && !INS) loadInsights();
     if (t === 'performance') { perfSig = ''; renderPerformance(); }
+    if (t === 'settings') loadAsk();
     if (t === 'signals') { const fr = $('sigFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/signals?embed=1'; sizeFrame(); }
     // the main bots (12 Dec): the experiment page's main view, in a frame (same key in localStorage)
     // the experiment (12 Dec, user: "embed the experiment page into main page"): the new versions, in a frame
@@ -1096,6 +1146,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         ${sig.target && sig.target !== 't1' ? `<span class="tag">target ${esc(sig.target.slice(1))}</span>` : ''}
         <span class="timer" data-exp="${esc(i.expires_at || '')}"></span></div>
       <p class="sig-note">${{tradepedia: 'Tradepedia · ', strategy: 'Trend rule · '}[i.source] || 'Entered by you · '}${esc(sig.note || 'manual signal')}${act ? ` · activated ${esc(hm(act))}; opens at Tradepedia's entry price` : ''}</p>
+      ${i.ask_note ? `<p class="sig-note"><b>Not sure, so it asked you.</b> ${esc(i.ask_note.replace(/^Close call: /, ''))} Answer here or on your phone.</p>` : ''}
       ${S.settings.autoBy === 'model' ? mlHTML(i.ml) : ''}${ruleLine(i.rr1, i.min_rr)}
       <dl class="facts">
         <div><dt>Entry</dt><dd>${sig.entry == null ? 'Market' : esc(fmtP(sig.entry))}</dd></div>

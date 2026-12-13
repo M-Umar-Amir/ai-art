@@ -148,10 +148,10 @@ test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, t
 
 test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   mem.clear();
-  assert.deepEqual(versions.cleanSettings({ risk: 9, exit: 'nope', markets: ['GOLD', 'XXX'], tfs: ['H4', 'M1'] }), { risk: 3, exit: 'vol', markets: ['GOLD'], tfs: ['H4'] });
+  assert.deepEqual(versions.cleanSettings({ risk: 9, exit: 'nope', markets: ['GOLD', 'XXX'], tfs: ['H4', 'M1'] }), { views: {}, risk: 3, exit: 'vol', markets: ['GOLD'], tfs: ['H4'] });
   assert.ok((await versions.setSettings({ markets: [] })).error);
   const r = await versions.setSettings({ risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
-  assert.deepEqual(r.settings, { risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
+  assert.deepEqual(r.settings, { views: {}, risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
   const st = await versions.state();
   assert.equal(st.bots.c5v3.risk, 1.5);
   assert.equal(st.bots.c5v3.exit, 'fibB');

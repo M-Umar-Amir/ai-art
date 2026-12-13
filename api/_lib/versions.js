@@ -32,6 +32,7 @@ const learn = require('./learn');
 const tradepedia = require('./tradepedia');
 const universe = require('./universe41');
 const quota = require('./quota');
+const ask = require('./ask');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'OILCash', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -107,10 +108,25 @@ const capUsd = (r, usd, balance) => { if (!usd) return r; const pc = (usd / Math
 
 // ---- the user's rules for Chart reader 5 V3 ----
 const MANUAL_DEFAULT = { risk: 1, exit: 'vol', markets: C5, tfs: ['H1', 'H4'] };
+// views (user 13 Dec: "add a consider buy/sell option in it"): per market { side, until (ISO or null), set_at, price }. While
+// one is on, Chart reader 5 V3 takes no trade the other way on that market (its own, extra or asked); like the desk's kill switch.
+const VIEW_HOURS = [4, 24, 168, 0];
+function cleanViews(v, nowMs = Date.now()) {
+  const out = {};
+  for (const [mk, x] of Object.entries(v && typeof v === 'object' ? v : {})) {
+    if (!C5.includes(mk) || !x || !['BUY', 'SELL'].includes(x.side)) continue;
+    if (x.until && Date.parse(x.until) <= nowMs) continue;
+    out[mk] = { side: x.side, until: x.until || null, set_at: x.set_at || null, price: Number.isFinite(Number(x.price)) ? Number(x.price) : null };
+  }
+  return out;
+}
+const againstView = (st, mk, side, nowMs) => { const v = cleanViews(st && st.views, nowMs)[mk]; return !!(v && side && v.side !== side); };
+const viewWord = (v) => (v.side === 'BUY' ? 'you said consider buying' : 'you said consider selling');
 function cleanSettings(s) {
   const o = { ...MANUAL_DEFAULT, ...(s || {}) };
   const risk = Number(o.risk);
   return {
+    views: cleanViews(o.views),
     risk: Number.isFinite(risk) ? Math.min(3, Math.max(0.25, Math.round(risk * 4) / 4)) : 1,
     exit: EXIT_NAMES[o.exit] ? o.exit : 'vol',
     markets: (Array.isArray(o.markets) ? o.markets : C5).filter((m) => C5.includes(m)),
@@ -118,7 +134,8 @@ function cleanSettings(s) {
   };
 }
 async function setSettings(body) {
-  const s = cleanSettings(body);
+  const old = await db().get(X.settings);
+  const s = cleanSettings({ ...body, views: (old && old.views) || {} });
   if (!s.markets.length) return { error: 'pick at least one market' };
   if (!s.tfs.length) return { error: 'pick at least one chart (1-hour or 4-hour)' };
   await db().set(X.settings, { ...s, at: new Date().toISOString() });
@@ -411,6 +428,7 @@ async function run(opts = {}) {
             const n = own.near(jd, cand.window, d.hourly, cand.t, d.off || 0, d.price); if (n) cands[b].push({ kind: 'chart', ...n, b, mk, m, tfName, tf, t: cand.t, d, w: cand.window, e }); };
           let why = jd.take ? null : jd.why;
           if (!why && V[b].markets === 'aplus') why = own.skip41(m.group);
+          if (!why && b === 'c5v3' && againstView(manual, mk, jd.side, nowMs)) { pass(b, e, `${viewWord(cleanViews(manual.views, nowMs)[mk])} on ${m.name}`); continue; }
           if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
           if (!why) why = own.recheck(jd, d.price);
           if (why) { pass(b, e, why); nearC(); continue; }
@@ -451,6 +469,7 @@ async function run(opts = {}) {
         const atr = chartread.atr(cand.window);
         const lean = L.points ? (L.points > 0 ? 'BUY' : 'SELL') : null;
         const nearU = (why) => { if (lean && atr > 0) cands[b].push({ kind: 'usd', b, mk, m, tf, tfName, t: cand.t, d, w: cand.window, e, side: lean, atr, score: Math.abs(L.points),
+          closeUsd: ask.closeUsd(L),
           why: `extra trade (near miss): the dollar's move points ${lean === 'BUY' ? 'up' : 'down'} for ${m.name} (${L.points > 0 ? '+' : ''}${L.points}%), but ${why}` }); };
         if (!L.side) { pass(b, e, L.why); nearU(L.why || 'the rule did not take it'); continue; }
         if (accts[b].positions.some((p) => p.x.mk === mk && !p.extra)) { pass(b, e, `a trade on ${m.name} is still open`); nearU(`a trade on ${m.name} is still open`); continue; }
@@ -552,6 +571,7 @@ async function run(opts = {}) {
       let want = V[b].noExtras ? 0 : quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
       for (const c of quota.rank(cands[b])) {
         if (want <= 0) break;
+        if (b === 'c5v3' && againstView(manual, c.mk, c.side, nowMs)) continue;
         const r = await extraTrade(c);
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
@@ -560,12 +580,12 @@ async function run(opts = {}) {
         Q[b].extra++; want--; extraTaken[b] = (extraTaken[b] || 0) + 1;
       }
     }
-    async function extraTrade(c) {
+    async function extraTrade(c, rx = RX) {
       const b = c.b, acct = accts[b], id = `${c.e.id}-x`;
       if (acct.positions.some((p) => p.id === id || p.id === `${b}-${id}`)) return { why: 'already open' };
       const s = c.side === 'BUY' ? 1 : -1;
       if (c.kind === 'tp') {
-        const size = experiment.sizeCore(acct, marks, { sym: c.sym, label: c.it.signal.symbol, direction: c.side, en: c.en, sl: c.sl, tp: c.t1, rules: RX }, now);
+        const size = experiment.sizeCore(acct, marks, { sym: c.sym, label: c.it.signal.symbol, direction: c.side, en: c.en, sl: c.sl, tp: c.t1, rules: rx }, now);
         if (!size.ok) return { why: size.why };
         const dg = (INSTRUMENTS[c.sym] || {}).digits ?? 5;
         return { p: { id: `${b}-${id}`, symbol: c.sym, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: c.sl, tp: c.t1, target: 't1',
@@ -587,13 +607,47 @@ async function run(opts = {}) {
         if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
         ex = c.kind === 'usd' ? V[b].exit : exitFor(b); F = fibSwing(c.w, s, c.atr, en); deadline = nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * tf * 60000;
       }
-      const size = experiment.sizeCore(acct, marks, { sym, label: c.m.name, direction: c.side, en, sl: stop, tp: null, spread, sellSpreadInRisk: false, rules: RX }, now);
+      const size = experiment.sizeCore(acct, marks, { sym, label: c.m.name, direction: c.side, en, sl: stop, tp: null, spread, sellSpreadInRisk: false, rules: rx }, now);
       if (!size.ok) return { why: size.why };
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, pl = planOf(ex, F);
       return { p: { id, symbol: sym, market: c.m.name, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(c.kind === 'sc2' ? en : size.fill, dg), sl: round(stop, dg), tp: null,
         target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(openedAt), tf: tfName, spread, extra: true,
         x: { mk: c.mk, yahoo: c.m.yahoo, tf, off, candle: isoOf(candle), exit: ex, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
           takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline, fib: F.map((v) => round(v, dg)) }, why: c.why } };
+    }
+
+    // 5c. close calls (user 13 Dec: "if they are not confident then give me a mobile notification"): the best near miss that
+    // just missed the rule is asked on the phone instead of skipped; yes = the bot's normal risk (ask.js). Not the scalper.
+    const asked = {}, asks = new Map();
+    if (!opts.noAsk) for (const b of BOTS) {
+      if (!['chart', 'usd'].includes(V[b].kind)) continue;
+      const c = quota.rank(cands[b]).find((x) => ask.closeCall(x, V[b].kind) && !accts[b].positions.some((p) => p.id === `${x.e.id}-x` || p.id === `${x.e.id}-a`)
+        && !(b === 'c5v3' && againstView(manual, x.mk, x.side, nowMs)));
+      if (!c) continue;
+      try {
+        if (!(await ask.allowed(b, c.m.name, c.side, nowMs))) continue;
+        const r = await extraTrade(c, rulesOf(b));
+        if (!r.p) continue;
+        const { extra, ...p0 } = r.p; void extra;
+        const p = { ...p0, id: `${c.e.id}-a`, asked: true, why: (c.why || '').replace(/^extra trade \(near miss[^)]*\): /, '') };
+        // versions with the same entries (A+ V2 / V3, CR5 V2 / V3) ask ONE question about the same setup
+        const g = `${c.m.name}|${c.side}|${c.t}|${c.tfName || ''}`;
+        if (!asks.has(g)) asks.set(g, { c, items: [] });
+        asks.get(g).items.push({ b, p });
+      } catch (err) { console.error('[versions] ask', b, err.message); }
+    }
+    for (const { c, items } of asks.values()) {
+      try {
+        const first = items[0].p, names = items.length > 1 ? items.map((x) => V[x.b].short) : [V[items[0].b].name];
+        const q = await ask.create({ engine: 'xv', setup: `${c.m.name}|${c.side}|${c.t}|${c.tfName || ''}`, bot: items[0].b, bots: items.map((x) => x.b), botName: names.join(' + '), market: c.m.name, side: c.side,
+          entry: first.entry, stop: first.sl, why: first.why,
+          ...(items.length > 1 ? { ps: items.map((x) => ({ name: V[x.b].name, p: x.p, keys: { pos: X.pos(x.b), log: X.log(x.b), lock: X.lock } })) }
+            : { p: first, keys: { pos: X.pos(items[0].b), log: X.log(items[0].b), lock: X.lock } }) }, nowMs, opts.askSend ? { send: opts.askSend } : {});
+        for (const { b, p } of items) {
+          writes.logs[b].push({ ...c.e, id: p.id, side: c.side, act: 'asked', why: `close call, asked you on your phone (${q.sent && q.sent.sent ? 'sent' : 'no phone has alerts on'}): ${p.why}` });
+          asked[b] = q.id;
+        }
+      } catch (err) { console.error('[versions] ask', err.message); }
     }
 
     // 6. save
@@ -618,12 +672,80 @@ async function run(opts = {}) {
     await db().zremrangebyscore(X.done, 0, nowMs - 3 * DAY);
     if (Object.keys(seenW).length) await db().hset(X.seen, seenW);
     await db().hset(X.quota, Q);
-    const summary = { at: isoOf(nowMs), opened: writes.opens.length, closed, signals: cards.length, sc_checked: scChecked, extra: extraTaken, quota: Object.fromEntries(BOTS.map((b) => [b, Q[b].own + Q[b].extra])), prices: Object.values(px).filter(Boolean).length };
+    const summary = { at: isoOf(nowMs), opened: writes.opens.length, closed, signals: cards.length, sc_checked: scChecked, extra: extraTaken, asked, quota: Object.fromEntries(BOTS.map((b) => [b, Q[b].own + Q[b].extra])), prices: Object.values(px).filter(Boolean).length };
     await db().set(X.snap, { ...summary, marks });
     return summary;
   } finally {
     await db().del(X.lock);
   }
+}
+
+// ---- by hand, from the page (user 13 Dec: "option to close a specific/all trades", "consider buy/sell") ----
+// The run holds xv:lock for a minute or two; a page action waits for it (up to ~15 s), then takes it itself.
+async function withLock(fn, { tries = 6, waitMs = 2500 } = {}) {
+  for (let i = 0; i < tries; i++) {
+    if (await db().set(X.lock, 1, { nx: true, ex: 60 })) {
+      try { return await fn(); } finally { await db().del(X.lock); }
+    }
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return { error: 'The bot is checking the markets right now. Try again in a minute.' };
+}
+async function livePrice(p, fetchChart) {
+  const y = p.x && p.x.yahoo;
+  if (!y) throw new Error('this trade closes with its Tradepedia signal');
+  const r = await fetchChart(y, '5m', '1d');
+  if (!(r && r.price > 0)) throw new Error('no price right now');
+  return r.price;
+}
+// Close one trade (id), every trade (all), or every trade the other way on a market (market + notSide). Returns what closed.
+async function closeManual(b, { id = null, all = false, market = null, notSide = null } = {}, { fetchChart = require('./market').fetchChart, nowMs = Date.now() } = {}) {
+  if (!V[b]) return { error: 'unknown bot' };
+  return withLock(async () => {
+    const h = (await db().hgetall(X.pos(b))) || {};
+    const list = Object.values(h).map(parse).filter((p) => (all ? true : id ? p.id === id : market ? p.x && p.x.mk === market && p.direction !== notSide : false));
+    if (!list.length) return id ? { error: 'That trade is no longer open.' } : { ok: true, closed: [] };
+    await registry.ready(list.map((p) => p.symbol));
+    const bal = await db().get(X.bal(b));
+    const acct = { balance: bal == null ? V[b].start : Number(bal) };
+    const closed = [], failed = [];
+    for (const p of list) {
+      let price;
+      try { price = await livePrice(p, fetchChart); } catch (e) { failed.push({ id: p.id, market: p.market, why: e.message }); continue; }
+      const r = book(p, p.volume, price, 'closed by you', nowMs, acct);
+      if (!r) { failed.push({ id: p.id, market: p.market, why: 'could not price it' }); continue; }
+      if (!(await db().hdel(X.pos(b), p.id))) { acct.balance = round(acct.balance - r.profit, 2); continue; }
+      await db().incrbyfloat(X.bal(b), r.profit);
+      await db().lpush(X.closed(b), { ...r.rec, part: false });
+      closed.push({ id: p.id, market: p.market, direction: p.direction, exit: r.rec.exit, pnl: r.profit });
+    }
+    if (closed.length) {
+      await db().ltrim(X.closed(b), 0, KEEP_CLOSED - 1);
+      await db().lpush(X.log(b), ...closed.map((c) => ({ id: c.id, at: isoOf(nowMs), market: c.market, side: c.direction, act: 'closed', why: `closed by you at ${c.exit}: ${c.pnl >= 0 ? '+' : '-'}$${Math.abs(c.pnl).toFixed(2)}` })));
+      await db().ltrim(X.log(b), 0, KEEP_LOG - 1);
+    }
+    return { ok: true, closed, failed, balance: acct.balance };
+  });
+}
+// Set or clear a view for Chart reader 5 V3: { market, side: 'BUY'|'SELL'|null, hours: 4|24|168|0, closeOther }
+async function setView(body, deps = {}) {
+  const mk = String(body.market || ''), side = body.side == null ? null : String(body.side).toUpperCase(), nowMs = deps.nowMs || Date.now();
+  if (!C5.includes(mk)) return { error: 'pick one of its markets' };
+  if (side && !['BUY', 'SELL'].includes(side)) return { error: 'buying or selling?' };
+  const hours = Number(body.hours ?? 24);
+  if (side && !VIEW_HOURS.includes(hours)) return { error: 'pick 4 hours, 1 day, 1 week or until you clear it' };
+  const old = (await db().get(X.settings)) || {};
+  const views = cleanViews(old.views, nowMs);
+  if (!side) delete views[mk];
+  else {
+    let price = null;
+    try { price = (await (deps.fetchChart || require('./market').fetchChart)(own.ALL[mk].yahoo, '5m', '1d')).price; } catch (e) { /* the record goes without */ }
+    views[mk] = { side, until: hours ? isoOf(nowMs + hours * HOUR) : null, set_at: isoOf(nowMs), price };
+  }
+  await db().set(X.settings, { ...cleanSettings({ ...old, views }), views, at: old.at || null, view_at: isoOf(nowMs) });
+  let closed = null;
+  if (side && body.closeOther) closed = await closeManual('c5v3', { market: mk, notSide: side }, deps);
+  return { ok: true, views, closed };
 }
 
 // ---- for the page ----
@@ -654,4 +776,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
