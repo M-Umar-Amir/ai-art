@@ -132,6 +132,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .v3-trades{list-style:none;margin:0;padding:0;display:grid}
 .v3-trade{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--sep);min-height:56px}
 .v3-trade:first-child{border-top:0}
+.v3-trade:has(.tp-pick){grid-template-columns:minmax(0,1fr) auto}.v3-trade:has(.tp-pick) .v3-acts{grid-column:1/-1}
 .v3-trade .t1{font-weight:600}.v3-trade .t2{font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .v3-trade .pl{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
 @media (max-width:560px){.v3-trade{grid-template-columns:minmax(0,1fr) auto}.v3-trade .v3-acts{grid-column:1/-1;justify-content:flex-start}}
@@ -2008,8 +2009,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       : `<dd class="${tone((p.pnl || 0) + banked)}">${usd((p.pnl || 0) + banked, true)}<span>${esc(endWord(p.reason))}${parts.length ? ` · incl. ${usd(banked, true)} booked earlier` : ''}</span></dd>`;
     return `<dl class="why-facts">
       <div><dt><i style="--c:${KC.entry}"></i>${buy ? 'Bought at' : 'Sold at'}</dt><dd>${apx(p.entry)}<span>${when(p.opened_at)}</span></dd></div>
-      <div><dt><i style="--c:${KC.stop}"></i>Stop ${p._open ? 'now' : 'at the end'}</dt><dd>${apx(p.sl)}<span>${x.slMan ? `set by you (was ${apx(x.slMan.from)})` : sl0 != null && Number(sl0) !== Number(p.sl) ? `started at ${apx(sl0)}` : `${usd(-(p.risk0 || p.risk_amount), true)} if hit`}</span></dd></div>
-      <div><dt><i class="dash" style="--c:${KC.tp}"></i>Profit taking</dt><dd style="font-size:15px">${takes ? esc(takes) : p.tp != null ? `Target ${apx(p.tp)}` : 'No fixed target'}<span>${esc(p.target === 'trailing' ? 'trailing stop' : p.target || '')}</span></dd></div>
+      <div><dt><i style="--c:${KC.stop}"></i>Stop ${p._open ? 'now' : 'at the end'}</dt><dd>${p.sl == null ? 'None' : apx(p.sl)}<span>${x.slMan && x.slMan.none ? `removed by you (was ${apx(x.slMan.from)})` : x.slMan ? `set by you (was ${apx(x.slMan.from)})` : sl0 != null && Number(sl0) !== Number(p.sl) ? `started at ${apx(sl0)}` : `${usd(-(p.risk0 || p.risk_amount), true)} if hit`}</span></dd></div>
+      <div><dt><i class="dash" style="--c:${KC.tp}"></i>Profit taking</dt><dd style="font-size:15px">${x.takesOff ? 'Removed by you' : takes ? esc(takes) : p.tp != null ? `Target ${apx(p.tp)}` : 'No fixed target'}<span>${esc(p.target === 'trailing' ? 'trailing stop' : p.target || '')}</span></dd></div>
       <div><dt>Result</dt>${res}</div></dl>`;
   }
   function tdSteps(src, b, p, parts) {
@@ -2028,7 +2029,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const runner = x.runner === 'trail' || o.trail ? ` Once the price has moved its way by the stop distance, the stop ${(o.trail && o.trail.be) || x.be === '1R' ? 'goes to break-even and then ' : ''}follows 1.5 average candles behind the best price.`
       : x.runner === 'vol' || o.vol ? ` ${x.takes && x.takes.length ? 'The rest rides' : 'It rides'} Wilder's volatility exit: a candle that closes 3 average candles back from the best close ends it.` : '';
     const deadline = x.deadline ? ` If nothing ends it by ${when(new Date(x.deadline).toISOString())}, it closes at the market price.` : '';
-    st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots${parts.length ? ` (${x.takes ? 'first' : 'at the start'} ${p.vol0 || ''})` : ''}. <b>Stop at ${apx(sl0)}</b>: if the price gets there it gets out, losing about ${usd(risk)}.${p.tp != null ? ` <b>Target ${apx(p.tp)}</b>.` : ''}${takes}${runner}${deadline}${x.slMan ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} the stop is yours (${apx(x.slMan.px)})</b>: the bot no longer moves it.` : ''}`]);
+    st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots${parts.length ? ` (${x.takes ? 'first' : 'at the start'} ${p.vol0 || ''})` : ''}. <b>Stop at ${apx(sl0)}</b>: if the price gets there it gets out, losing about ${usd(risk)}.${p.tp != null ? ` <b>Target ${apx(p.tp)}</b>.` : ''}${takes}${runner}${deadline}${x.slMan && x.slMan.none ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} it has no stop: you removed it</b>; only Wilder's exit, the time limit or you can end it.` : x.slMan ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} the stop is yours (${apx(x.slMan.px)})</b>: the bot no longer moves it.` : ''}${x.takesOff ? ` <b>You removed its profit taking</b> on ${when(new Date(x.takesOff.at).toISOString())}.` : ''}`]);
     const ev = parts.map((c) => `${when(c.closed_at)}: ${c.volume} lots closed at ${apx(c.exit)} (${esc(endWord(c.reason))}), <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span>`);
     if (p._open) ev.push(`Still open with ${p.volume} lots.${p.floating != null ? ` At the last check: <span class="${tone(p.floating)}">${usd(p.floating, true)}</span>.` : ''}`);
     else ev.push(`${when(p.closed_at)}: ${p.volume} lots closed at ${apx(p.exit)} (${esc(endWord(p.reason))}), <span class="${tone(p.pnl)}">${usd(p.pnl, true)}</span>.`);
@@ -2039,12 +2040,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const x = p.x || {}, lots = p.volume, half = Math.floor((lots / 2 + 1e-9) * 100) / 100;
     const be = p.direction === 'BUY' ? p.entry : p.entry - (p.spread || 0);
     return `<section class="td-man" aria-labelledby="tdManH"><h3 class="mini" id="tdManH">Change it by hand</h3>
-      <form class="td-row" id="tdStopForm"><label>Stop-loss <input name="price" inputmode="decimal" autocomplete="off" value="${esc(p.sl)}" aria-describedby="tdManNote"></label>
-        <button class="btn primary" type="submit">Move stop</button><button class="btn" type="button" id="tdBE" data-px="${esc(be)}">Stop to break-even (${apx(be)})</button></form>
+      <form class="td-row" id="tdStopForm"><label>Stop-loss <input name="price" inputmode="decimal" autocomplete="off" value="${esc(p.sl ?? '')}" placeholder="none" aria-describedby="tdManNote"></label>
+        <button class="btn primary" type="submit">${p.sl == null ? 'Set stop' : 'Move stop'}</button><button class="btn" type="button" id="tdBE" data-px="${esc(be)}">Stop to break-even (${apx(be)})</button>
+        ${p.sl == null ? '' : '<button class="btn danger" type="button" id="tdNoStop">Remove stop-loss</button>'}</form>
       <div class="td-row" role="group" aria-label="Take profit now"><span class="td-lbl">Take profit now</span><button class="btn" type="button" id="tdHalf"${half >= 0.01 ? '' : ' disabled'}>Half${half >= 0.01 ? ` (${half} lots)` : ' (lot too small)'}</button>
         <button class="btn" type="button" id="tdFull">Full (${lots} lots)</button>
+        ${(x.takes || []).some((t) => !t.done) || p.tp != null ? '<button class="btn danger" type="button" id="tdNoTakes">Remove profit taking</button>' : ''}
         <button class="btn danger" type="button" id="tdCloseNow">Close the trade</button></div>
-      <p class="sub" id="tdManNote" style="margin:0">${x.slMan ? 'You set this stop: the bot no longer moves it.' : 'After you move the stop, the bot stops trailing it; its profit-taking levels and Wilder\'s exit still work.'} Prices are Yahoo's (close to XM's).</p>
+      <p class="sub" id="tdManNote" style="margin:0">${x.slMan && x.slMan.none ? 'You removed the stop: type a price and Set stop to have one again.' : x.slMan ? 'You set this stop: the bot no longer moves it.' : 'After you move the stop, the bot stops trailing it; its profit-taking levels and Wilder\'s exit still work.'} Prices are Yahoo's (close to XM's).</p>
     </section>`;
   }
   async function openTD(src, b, id) {
@@ -2132,6 +2135,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       if (!confirm(`Take profit: close ${full ? 'the whole trade' : 'half of this trade'} now at today's price?${full ? '' : ' The rest keeps running.'}${loss}`)) return;
       e.target.disabled = true; tdAct({ act: full ? 'full' : 'half' }, (j) => `${j.all ? `Profit taken on all ${j.volume} lots` : `Half (${j.volume} lots) taken`} at ${apx(j.exit)}: ${usd(j.pnl, true)}`); return;
     }
+    if (e.target.id === 'tdNoStop') {
+      if (!confirm('Remove the stop-loss? The trade then has no stop: only Wilder\'s exit, the time limit or you can end it, so a loss can grow past what it risked. You can set a stop again any time.')) return;
+      e.target.disabled = true; tdAct({ act: 'nostop' }, () => 'Stop-loss removed: no stop now'); return;
+    }
+    if (e.target.id === 'tdNoTakes') {
+      if (!confirm('Remove profit taking? Its take-profit levels go; Wilder\'s exit still ends it when the price turns, or you can take profit by hand.')) return;
+      e.target.disabled = true; tdAct({ act: 'notakes' }, () => 'Profit taking removed'); return;
+    }
     if (e.target.id === 'tdCloseNow') {
       if (!confirm('Close this trade now at today\'s price?')) return;
       e.target.disabled = true; tdAct({ op: 'xv-close' }, (j) => (j.closed && j.closed[0] ? `Closed: ${usd(j.closed[0].pnl, true)}` : j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done')); return;
@@ -2199,14 +2210,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
-      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td>${p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvBot === 'c5v3' ? v3Btns(p) : xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
+      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${p.sl == null ? 'none' : apx(p.sl)}</td><td>${p.x && p.x.takesOff ? 'removed by you' : p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvBot === 'c5v3' ? v3Btns(p) : xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (xvTab === 'closed') {
       if (!B.closed.length) return '<p class="funnel">No closed trades yet.</p>';
       return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Closed</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Lots</th><th>Why</th><th class="n">Profit</th><th class="n">Balance</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.closed.slice(0, 150).map((c) => `<tr><td>${when(c.closed_at)}</td><td>${mk(c)}</td><td>${side(c.direction)}</td><td class="n">${apx(c.entry)}</td><td class="n">${apx(c.exit)}</td><td class="n">${c.volume}${c.part ? ' (part)' : ''}</td><td>${esc(c.reason)}</td><td class="n ${tone(c.pnl)}">${usd(c.pnl, true)}</td><td class="n">${usd(c.balance_after)}</td><td>${xvWhy(c)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (!B.log.length) return '<p class="funnel">No decisions yet: it judges each candle (or signal) after it closes.</p>';
-    const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked', asked: 'Asked you', closed: 'Closed by you', 'half-taken': 'Half taken by you', 'profit-taken': 'Profit taken by you', 'stop-moved': 'Stop moved by you' };
+    const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked', asked: 'Asked you', closed: 'Closed by you', 'half-taken': 'Half taken by you', 'profit-taken': 'Profit taken by you', 'stop-moved': 'Stop moved by you', 'stop-removed': 'Stop removed by you', 'takes-removed': 'Profit taking removed by you', reset: 'Account reset by you' };
     return `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th><th><span class="sr">Actions</span></th></tr></thead><tbody>${B.log.map((e) => `<tr><td>${when(e.at)}</td><td>${mk(e)}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${ACT[e.act] || esc(e.act)}</td><td>${esc(e.why || '')}</td><td>${xvBot === 'c5v3' && v3CanAct(e, B) ? v3ActBtn(e) : ['took', 'took-extra'].includes(e.act) && [...B.open, ...B.closed].some((p) => p.id === e.id) ? xvWhy(e) : ''}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -2247,7 +2258,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       </div>`;
     };
     const tradeRow = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}${p.asked ? ' <span class="pill">you said yes</span>' : ''}</div>
-        <div class="t2">${p.volume} lots at ${apx(p.entry)} · stop ${apx(p.sl)} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
+        <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
         <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div>
         ${v3Btns(p)}</li>`;
     // setups it skipped in the last day (user 13 Dec: "activate"): open one now at today's price, with the market's risk and exit
@@ -2376,18 +2387,33 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const hb = e.target.closest('[data-v3half]');
     if (hb && XV) {   // Take profit (user 13 Dec: "half/full"): the button becomes Half / Full / ✕
       const id = hb.dataset.v3half;
-      hb.outerHTML = `<span class="tp-pick" role="group" aria-label="Take profit: how much"><button type="button" class="btn sm go" data-v3tp="half" data-id="${esc(id)}">Half</button><button type="button" class="btn sm go" data-v3tp="full" data-id="${esc(id)}">Full</button><button type="button" class="btn sm" data-v3tpx="${esc(id)}" aria-label="Cancel">✕</button></span>`;
+      hb.outerHTML = `<span class="tp-pick" role="group" aria-label="Take profit"><button type="button" class="btn sm go" data-v3tp="half" data-id="${esc(id)}">Half</button><button type="button" class="btn sm go" data-v3tp="full" data-id="${esc(id)}">Full</button><button type="button" class="btn sm danger" data-v3rm="notakes" data-id="${esc(id)}">Remove profit taking</button><button type="button" class="btn sm" data-v3tpx="${esc(id)}" data-kind="tp" aria-label="Cancel">✕</button></span>`;
       const f = document.querySelector(`[data-v3tp="half"][data-id="${CSS.escape(id)}"]`); if (f) f.focus();
       return;
     }
     const tx = e.target.closest('[data-v3tpx]');
-    if (tx) { tx.parentElement.outerHTML = `<button type="button" class="btn sm" data-v3half="${esc(tx.dataset.v3tpx)}">Take profit</button>`; return; }
+    if (tx) { tx.parentElement.outerHTML = tx.dataset.kind === 'sl' ? `<button type="button" class="btn sm" data-v3stop="${esc(tx.dataset.v3tpx)}">Stop-loss</button>` : `<button type="button" class="btn sm" data-v3half="${esc(tx.dataset.v3tpx)}">Take profit</button>`; return; }
+    const rm = e.target.closest('[data-v3rm]');
+    if (rm && XV) {   // remove the stop-loss or the profit taking (user 13 Dec)
+      const p = XV.bots.c5v3.open.find((x) => x.id === rm.dataset.id), no = rm.dataset.v3rm === 'nostop';
+      if (!p || !confirm(no ? `Remove the stop-loss on this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol}? It then has no stop: only Wilder's exit, the time limit or you can end it, so a loss can grow past what it risked.`
+        : `Remove profit taking on this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol}? Its take-profit levels go; Wilder's exit still ends it when the price turns.`)) return;
+      rm.disabled = true;
+      v3Do('xv-manual', { bot: 'c5v3', act: rm.dataset.v3rm, id: p.id }, () => (no ? 'Stop-loss removed: no stop now' : 'Profit taking removed'));
+      return;
+    }
+    const mv = e.target.closest('[data-v3mv]');
+    if (mv && XV) {   // the trade's window, with the stop box ready
+      openTrade(`xv:c5v3:${mv.dataset.v3mv}`);
+      setTimeout(() => { const i = document.querySelector('#tdStopForm input'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); i.select(); } }, 150);
+      return;
+    }
     const tp = e.target.closest('[data-v3tp]');
     if (tp && XV) { v3Take(tp.dataset.id, tp.dataset.v3tp === 'full', tp); return; }
     const sb = e.target.closest('[data-v3stop]');
-    if (sb && XV) {   // the trade's window, with the stop box ready
-      openTrade(`xv:c5v3:${sb.dataset.v3stop}`);
-      setTimeout(() => { const i = document.querySelector('#tdStopForm input'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); i.select(); } }, 150);
+    if (sb && XV) {   // Stop-loss: Move (the trade's window, stop box ready) / Remove / ✕
+      const id = sb.dataset.v3stop, p = XV.bots.c5v3.open.find((x) => x.id === id);
+      sb.outerHTML = `<span class="tp-pick" role="group" aria-label="Stop-loss"><button type="button" class="btn sm go" data-v3mv="${esc(id)}">${p && p.sl == null ? 'Set' : 'Move'}</button>${p && p.sl == null ? '' : `<button type="button" class="btn sm danger" data-v3rm="nostop" data-id="${esc(id)}">Remove stop-loss</button>`}<button type="button" class="btn sm" data-v3tpx="${esc(id)}" data-kind="sl" aria-label="Cancel">✕</button></span>`;
       return;
     }
     const a = e.target.closest('[data-v3act]');

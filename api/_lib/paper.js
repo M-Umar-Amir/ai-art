@@ -25,7 +25,8 @@ const closeSide = (p, q) => (p.direction === 'BUY' ? q.bid : q.ask);
 const feedOf = (p) => (p.uid ? { uid: p.uid } : {});
 
 // Money lost if the stop is hit, measured from the entry (0 once the stop is in profit).
-const riskToStop = (p) => { try { return Math.max(0, -pnl(p.symbol, p.direction, p.volume, p.entry, p.sl)); } catch (e) { return p.risk_amount || 0; } };
+// a trade with its stop removed by hand (13 Dec) counts what it risked at the start
+const riskToStop = (p) => { if (p.sl == null) return p.risk0 || p.risk_amount || 0; try { return Math.max(0, -pnl(p.symbol, p.direction, p.volume, p.entry, p.sl)); } catch (e) { return p.risk_amount || 0; } };
 
 async function closedTrades(n = 200) { return (await db().lrange(K.closed, 0, n - 1)) || []; }
 

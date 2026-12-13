@@ -9,7 +9,7 @@
 //                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
 //                       The new versions (api/_lib/versions.js, 12 Dec): GET op=xv-state; POST op=xv-settings (Chart reader 5 V3's rules)
 //                       13 Dec: GET op=candles&y=&tf=&from=&to= (or &sym=&uid=): a trade's chart; POST op=xv-manual
-//                       { act: stop | half | full | activate, id, price } (Chart reader 5 V3 by hand)
+//                       { act: stop | half | full | nostop | notakes | activate | reset, id, price, confirm } (Chart reader 5 V3 by hand)
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
@@ -68,6 +68,10 @@ module.exports = async (req, res) => {
       const out = b.act === 'stop' ? await versions.moveStop(bot, b.id, b.price, { fetchChart: fc })
         : b.act === 'half' || b.act === 'full' ? await versions.takeProfit(bot, b.id, { fetchChart: fc, share: b.act === 'full' ? 1 : 0.5 })
         : b.act === 'activate' ? await versions.activate(bot, String(b.id || ''), { fetchChart: fc })
+        : b.act === 'nostop' ? await versions.removeStop(bot, b.id)
+        : b.act === 'notakes' ? await versions.removeTakes(bot, b.id)
+        // reset V3's account (13 Dec): needs the typed word, like the desk's reset
+        : b.act === 'reset' ? (b.confirm === 'RESET' && bot === 'c5v3' ? await versions.resetBot(bot) : { error: 'type RESET to reset Chart reader 5 V3' })
         : { error: 'unknown action' };
       metric('trade.xv.manual', 1, { op: `manual-${b.act}`, outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 409 : 200).json(out);

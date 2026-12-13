@@ -102,7 +102,7 @@ test('activate: a skipped setup of the last day opens at today\'s price with the
   assert.equal(p.direction, 'BUY'); assert.equal(p.activated, true); assert.ok(p.sl < 3800 && p.sl > 3780, `stop ${p.sl}`);
   assert.ok(p.risk_amount > 30 && p.risk_amount <= 60, `risk ${p.risk_amount}`);   // 1% of $5,000 (lot steps)
   assert.ok(mem.get('xv:c5v3:pos')[p.id]);
-  assert.match((await versions.activate('c5v3', 'c5v3-GOLD-H1-' + U(11, 15), { fetchChart, nowMs: now })).error, /already opened/);
+  assert.match((await versions.activate('c5v3', 'c5v3-GOLD-H1-' + U(11, 15), { fetchChart, nowMs: now })).error, /already (opened|has an open trade)/);
   assert.match((await versions.activate('c5v3', 'c5v3-SILVER-H1-1', { fetchChart, nowMs: now })).error, /over a day old/);
   assert.match((await versions.activate('c5v3', 'c5v3-OIL-H1-2', { fetchChart, nowMs: now })).error, /not found/);
 });
@@ -141,4 +141,48 @@ test('take profit in full: every lot booked at today\'s price as profit taken by
   const c = mem.get('xv:c5v3:closed')[0];
   assert.equal(c.part, false); assert.equal(c.reason, 'profit taken by you');
   assert.equal(mem.get('xv:c5v3:log')[0].act, 'profit-taken');
+});
+
+test('remove stop-loss: the walk ignores every stop after it; remove profit taking drops the open take levels', async () => {
+  mem.clear();
+  mem.set('xv:c5v3:pos', { 'c5v3-GOLD-H1-x': gold({ x: { ...gold().x, takes: [{ px: 3830, share: 0.5 }], runner: 'vol', be: 'first' } }) });
+  const r = await versions.removeStop('c5v3', 'c5v3-GOLD-H1-x', { nowMs: OPEN + HOUR });
+  assert.equal(r.ok, true); assert.equal(r.from, 3790);
+  let p = mem.get('xv:c5v3:pos')['c5v3-GOLD-H1-x'];
+  assert.equal(p.sl, null); assert.equal(p.x.slMan.none, true);
+  const bars = [[OPEN, 3805, 3795, 3800, HOUR], [OPEN + HOUR, 3801, 3700, 3720, HOUR]];   // falls far past the old stop
+  const w = versions.walkX(p, bars, null, OPEN + 2 * HOUR);
+  assert.equal(w.exit, null); assert.equal(w.sl, null);
+  assert.equal(require('./paper').riskToStop(p), 40);   // counts the start risk
+  const t = await versions.removeTakes('c5v3', 'c5v3-GOLD-H1-x', { nowMs: OPEN + HOUR });
+  assert.equal(t.removed, 1);
+  p = mem.get('xv:c5v3:pos')['c5v3-GOLD-H1-x'];
+  assert.equal(p.x.takes.length, 0); assert.deepEqual(p.x.takesOff.levels, [3830]);
+  assert.equal(versions.walkX(p, [[OPEN + HOUR, 3840, 3801, 3835, HOUR]], null, OPEN + 2 * HOUR).events.length, 0);
+});
+
+test('reset V3: open trades removed unbooked, balance back to $5,000, closed list empty, copy archived', async () => {
+  mem.clear();
+  mem.set('xv:c5v3:pos', { a: gold({ id: 'a' }), b: gold({ id: 'b' }) });
+  mem.set('xv:c5v3:balance', 4870.5); mem.set('xv:c5v3:closed', [{ id: 'old', pnl: -129.5 }]);
+  const r = await versions.resetBot('c5v3', { nowMs: OPEN });
+  assert.equal(r.ok, true); assert.equal(r.removed, 2);
+  assert.equal(mem.get('xv:c5v3:balance'), 5000);
+  assert.ok(!mem.has('xv:c5v3:pos')); assert.ok(!mem.has('xv:c5v3:closed'));
+  assert.equal(mem.get(r.archive).closed.length, 1);
+  assert.equal(mem.get('xv:c5v3:log')[0].act, 'reset');
+});
+
+test('Signals: an activated setup shows once, as taken, on its own setup row (the 13 Dec duplicate)', async () => {
+  mem.clear();
+  const t = U(13, 14), sid = `c5v3-BTC-H1-${t}`;
+  mem.set('xv:c5v3:log', [
+    { id: `${sid}-m`, at: new Date(U(13, 15, 24)).toISOString(), market: 'Bitcoin', side: 'BUY', tf: 'H1', act: 'took', why: 'you activated a setup it skipped' },   // the old way (logged at "now")
+    { id: sid, at: new Date(t).toISOString(), market: 'Bitcoin', side: 'BUY', tf: 'H1', act: 'passed', why: 'no wave 2' },
+  ]);
+  mem.set('xv:c5v3:pos', { [`${sid}-m`]: gold({ id: `${sid}-m`, symbol: 'BTCUSD', market: 'Bitcoin' }) });
+  const out = await require('./signals').build(U(13, 16));
+  const rows = out.signals.flatMap((g) => g.bots.filter((x) => x.b === 'xv:c5v3').map((x) => ({ g: g.key, act: x.act, trade: x.trade && x.trade.id })));
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  assert.equal(rows[0].act, 'taken'); assert.equal(rows[0].trade, `${sid}-m`);
 });

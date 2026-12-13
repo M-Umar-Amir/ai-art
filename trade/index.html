@@ -979,16 +979,28 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const act = btn.dataset.v3do, id = btn.dataset.id;
     let body = { bot: 'c5v3', id }, op = 'xv-manual', msg;
     if (act === 'half') {   // Take profit (13 Dec: "half/full"): the button becomes Half / Full / ✕
-      btn.outerHTML = `<span class="ms-acts tp-pick" role="group" aria-label="Take profit: how much"><button type="button" class="ms-see go" data-v3do="tp-half" data-id="${esc(id)}">Half</button><button type="button" class="ms-see go" data-v3do="tp-full" data-id="${esc(id)}">Full</button><button type="button" class="ms-see" data-v3do="tp-x" data-id="${esc(id)}" aria-label="Cancel">✕</button></span>`;
+      btn.outerHTML = `<span class="ms-acts tp-pick" role="group" aria-label="Take profit"><button type="button" class="ms-see go" data-v3do="tp-half" data-id="${esc(id)}">Half</button><button type="button" class="ms-see go" data-v3do="tp-full" data-id="${esc(id)}">Full</button><button type="button" class="ms-see danger" data-v3do="notakes" data-id="${esc(id)}">Remove profit taking</button><button type="button" class="ms-see" data-v3do="tp-x" data-id="${esc(id)}" aria-label="Cancel">✕</button></span>`;
+      return;
+    }
+    if (act === 'stop') {   // Stop-loss: Move / Remove / ✕ (13 Dec)
+      const none = btn.dataset.sl === '' || btn.dataset.sl == null || btn.dataset.sl === 'null';
+      btn.outerHTML = `<span class="ms-acts tp-pick" role="group" aria-label="Stop-loss"><button type="button" class="ms-see go" data-v3do="sl-move" data-id="${esc(id)}" data-sl="${esc(none ? '' : btn.dataset.sl)}">${none ? 'Set' : 'Move'}</button>${none ? '' : `<button type="button" class="ms-see danger" data-v3do="nostop" data-id="${esc(id)}">Remove stop-loss</button>`}<button type="button" class="ms-see" data-v3do="sl-x" data-id="${esc(id)}" data-sl="${esc(none ? '' : btn.dataset.sl)}" aria-label="Cancel">✕</button></span>`;
       return;
     }
     if (act === 'tp-x') { btn.parentElement.outerHTML = `<button type="button" class="ms-see" data-v3do="half" data-id="${esc(id)}">Take profit</button>`; return; }
+    if (act === 'sl-x') { btn.parentElement.outerHTML = `<button type="button" class="ms-see" data-v3do="stop" data-id="${esc(id)}" data-sl="${esc(btn.dataset.sl)}">Stop-loss</button>`; return; }
     if (act === 'tp-half' || act === 'tp-full') {
       const full = act === 'tp-full';
       if (!confirm(`Chart reader 5 V3, take profit: close ${full ? 'the whole trade' : 'half of this trade'} now at today's price?${full ? '' : ' The rest keeps running.'}`)) return;
       body.act = full ? 'full' : 'half'; msg = (j) => `${j.all ? `Profit taken on all ${j.volume} lots` : `Half (${j.volume} lots) taken`}: ${signed(j.pnl)}`;
     }
-    else if (act === 'stop') {
+    else if (act === 'nostop') {
+      if (!confirm('Chart reader 5 V3: remove the stop-loss? The trade then has no stop: only Wilder\'s exit, the time limit or you can end it, so a loss can grow past what it risked.')) return;
+      body.act = 'nostop'; msg = () => 'Stop-loss removed: no stop now';
+    } else if (act === 'notakes') {
+      if (!confirm('Chart reader 5 V3: remove profit taking? Its take-profit levels go; Wilder\'s exit still ends it when the price turns.')) return;
+      body.act = 'notakes'; msg = () => 'Profit taking removed';
+    } else if (act === 'sl-move') {
       const v = parseFloat(String(prompt('Chart reader 5 V3: new stop-loss price (the bot stops trailing it after this)', btn.dataset.sl || '') || '').replace(/,/g, ''));
       if (!(v > 0)) return; body.act = 'stop'; body.price = v; msg = (j) => `Stop moved to ${fmtP(j.sl)}`;
     } else if (act === 'close') { if (!confirm('Chart reader 5 V3: close this trade now at today\'s price?')) return; op = 'xv-close'; msg = (j) => (j.closed && j.closed[0] ? `Closed: ${signed(j.closed[0].pnl)}` : j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done'); }
@@ -1914,7 +1926,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         const see = t && t.id ? `<button type="button" class="ms-see" data-opentrade="${esc(`${x.b}:${t.id}`)}">See why</button>`
           : `<button type="button" class="ms-see" data-setupwhy="${esc(g.key)}" data-bot="${esc(x.b)}">See why</button>`;
         const v3 = x.b !== 'xv:c5v3' ? '' : t && t.id && t.status === 'open'
-          ? `<span class="ms-acts"><button type="button" class="ms-see" data-v3do="half" data-id="${esc(t.id)}">Take profit</button><button type="button" class="ms-see" data-v3do="stop" data-id="${esc(t.id)}" data-sl="${esc(t.sl)}">Stop-loss</button><button type="button" class="ms-see danger" data-v3do="close" data-id="${esc(t.id)}">Close</button></span>`
+          ? `<span class="ms-acts"><button type="button" class="ms-see" data-v3do="half" data-id="${esc(t.id)}">Take profit</button><button type="button" class="ms-see" data-v3do="stop" data-id="${esc(t.id)}" data-sl="${esc(t.sl ?? '')}">Stop-loss</button><button type="button" class="ms-see danger" data-v3do="close" data-id="${esc(t.id)}">Close</button></span>`
           : !t && ['passed', 'blocked'].includes(x.rawAct) && x.logId && Date.now() - Date.parse(g.at) < 86400000
             ? `<span class="ms-acts"><button type="button" class="ms-see go" data-v3do="activate" data-id="${esc(x.logId)}">Activate</button></span>` : '';
         return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}${see}${v3}</span></div>`;

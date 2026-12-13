@@ -198,14 +198,14 @@ function walkX(p, bars, chart, nowMs) {
   let stop = x.sl0, best = p.entry, bestC = p.entry, vstop = null, last = null, firstTake = false;
   // a stop you set by hand (Chart reader 5 V3, 13 Dec: x.slMan { px, at }): from the first bar after the change your stop
   // replaces the bot's, and the bot stops moving it (no trail, no break-even); profit taking and Wilder's exit still work
-  const man = x.slMan && Number.isFinite(x.slMan.px) ? x.slMan : null;
+  const man = x.slMan && (x.slMan.none || Number.isFinite(x.slMan.px)) ? x.slMan : null;   // none: you removed the stop
   let manOn = false;
   const events = [];
   for (const [t, h, l, c, len] of bars) {
     if (t < Date.parse(p.opened_at)) continue;
     if (t + len > x.deadline) break;
-    if (man && !manOn && t >= man.at) { stop = man.px; manOn = true; }
-    if (side > 0 ? l <= stop : h >= stop) {
+    if (man && !manOn && t >= man.at) { stop = man.none ? null : man.px; manOn = true; }
+    if (stop != null && (side > 0 ? l <= stop : h >= stop)) {
       const why = manOn ? 'your-stop' : stop === x.sl0 ? 'stop-loss' : Math.abs(stop - beAt) < 1e-12 ? 'break-even' : 'trailing-stop';
       return { events, exit: { price: stop, reason: why, at: Math.min(t + len, nowMs) }, sl: stop, vstop };
     }
@@ -233,7 +233,7 @@ function walkX(p, bars, chart, nowMs) {
     }
   }
   if (x.deadline <= nowMs) return { events, exit: { price: last != null ? last : p.entry, reason: 'time-limit', at: x.deadline }, sl: stop, vstop };
-  return { events, exit: null, sl: man && !manOn ? man.px : stop, vstop };
+  return { events, exit: null, sl: man && !manOn ? (man.none ? null : man.px) : stop, vstop };
 }
 // The chart of the trade for Wilder's exit: candles of its timeframe built from the bars, ATR(7), indexed by closing time
 // (only when the bar that ends the candle exists).
@@ -797,6 +797,53 @@ async function moveStop(b, id, price, { fetchChart = require('./market').fetchCh
   });
 }
 
+// Remove the stop-loss (user 13 Dec): the trade runs with no stop; only Wilder's exit, the time limit or you can end it.
+// Move stop sets one again. Its open risk counts what it risked at the start.
+async function removeStop(b, id, { nowMs = Date.now() } = {}) {
+  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+  return withLock(async () => {
+    const p = await readPos(b, String(id || ''));
+    if (!p) return { error: 'That trade is no longer open.' };
+    if (p.sl == null) return { ok: true, id: p.id, already: true };
+    const before = p.sl;
+    p.sl = null; p.x = { ...p.x, slMan: { none: true, px: null, at: nowMs, from: before } };
+    await db().hset(X.pos(b), { [p.id]: p });
+    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: 'stop-removed', why: `stop-loss removed by you (was ${before}): no stop now` });
+    return { ok: true, id: p.id, from: before };
+  });
+}
+// Remove profit taking (user 13 Dec): its Fibonacci take levels and any fixed target go; Wilder's exit still ends it on a turn.
+async function removeTakes(b, id, { nowMs = Date.now() } = {}) {
+  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+  return withLock(async () => {
+    const p = await readPos(b, String(id || ''));
+    if (!p) return { error: 'That trade is no longer open.' };
+    const left = (p.x && p.x.takes ? p.x.takes.filter((t) => !t.done) : []);
+    if (!left.length && p.tp == null) return { ok: true, id: p.id, already: true };
+    p.x = { ...p.x, takes: (p.x.takes || []).filter((t) => t.done), takesOff: { at: nowMs, levels: left.map((t) => t.px), tp: p.tp } };
+    p.tp = null; p.target = "no profit taking (removed by you); Wilder's exit";
+    await db().hset(X.pos(b), { [p.id]: p });
+    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: 'takes-removed', why: `profit taking removed by you (${left.map((t) => t.px).join(', ') || 'target'})` });
+    return { ok: true, id: p.id, removed: left.length };
+  });
+}
+// Reset a version's paper account (user 13 Dec: "reset wallet to original and close this trade/trades"): open trades removed
+// without booking them, balance back to the start, closed list emptied. A copy goes to xv:<bot>:archive:<time> (30 days).
+async function resetBot(b, { nowMs = Date.now() } = {}) {
+  if (!V[b]) return { error: 'unknown bot' };
+  return withLock(async () => {
+    const [pos, closed, bal, log] = await Promise.all([db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, KEEP_CLOSED - 1), db().get(X.bal(b)), db().lrange(X.log(b), 0, KEEP_LOG - 1)]);
+    const arch = `xv:${b}:archive:${isoOf(nowMs)}`;
+    await db().set(arch, { at: isoOf(nowMs), balance: bal, positions: pos || {}, closed: closed || [], log: log || [] }, { ex: 30 * DAY / 1000 });
+    for (const k of [X.pos(b), X.closed(b)]) await db().del(k);
+    await db().set(X.bal(b), V[b].start);
+    const meta = (await db().get(X.meta)) || {};
+    await db().set(X.meta, { ...meta, bots_started: { ...(meta.bots_started || {}), [b]: isoOf(nowMs) } });
+    await logIt(b, { id: `${b}-reset-${nowMs}`, at: isoOf(nowMs), act: 'reset', why: `account reset by you to $${V[b].start} (${Object.keys(pos || {}).length} open trade(s) removed, not booked; copy kept 30 days)` });
+    return { ok: true, balance: V[b].start, removed: Object.keys(pos || {}).length, archive: arch };
+  });
+}
+
 // Take profit now (user 13 Dec: "take profit option half/full"): close half (share 0.5, the rest keeps running on its plan) or
 // all (share 1) of one open trade at today's price.
 async function takeHalf(b, id, opts = {}) { return takeProfit(b, id, { ...opts, share: 0.5 }); }
@@ -841,7 +888,7 @@ async function activate(b, logId, { fetchChart = require('./market').fetchChart,
     const id = `${e.id}-m`;
     const posH = (await db().hgetall(X.pos(b))) || {};
     const positions = Object.values(posH).map(parse);
-    if (positions.some((p) => p.id === id || p.id === e.id)) return { error: 'You already opened this one.' };
+    if (positions.some((p) => p.id === id || p.id === e.id || p.id === `${e.id}-a` || p.id === `${e.id}-x`)) return { error: 'This setup already has an open trade.' };
     const s = e.side === 'BUY' ? 1 : -1;
     let hourly, price;
     try {
@@ -874,7 +921,9 @@ async function activate(b, logId, { fetchChart = require('./market').fetchChart,
       ...(jd.info ? { ta: jd.info } : {}),
       why: `you activated a setup it skipped (${e.why || 'no reason noted'}); stop ${waveStop ? "at the wave count's stop" : '1.5 average candles away'}` };
     await db().hset(X.pos(b), { [p.id]: p });
-    await logIt(b, { id: p.id, at: isoOf(nowMs), sym: p.symbol, market: p.market, side: p.direction, tf: p.tf, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry, why: p.why });
+    // logged under the setup's own candle time (13 Dec: logged at "now" it showed as a second setup on Signals, so the one
+    // trade looked like two); opened_at keeps the real time
+    await logIt(b, { id: p.id, at: e.at, opened_at: p.opened_at, sym: p.symbol, market: p.market, side: p.direction, tf: p.tf, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry, why: p.why });
     return { ok: true, position: p };
   });
 }
@@ -907,4 +956,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

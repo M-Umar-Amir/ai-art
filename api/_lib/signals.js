@@ -39,7 +39,10 @@ async function build(nowMs = Date.now()) {
     const seen = new Set();
     for (const e of (log || []).map(parse)) {
       if (!own(e) || !ACT[e.act]) continue;
-      const act = ACT[e.act], key = `${e.market || e.sym}|${e.side}|${e.at}|${e.tf || ''}`;
+      // a setup you activated by hand (id ...-<candle ms>-m) belongs to that setup's row, even if it was logged at the
+      // time you pressed Activate (before the 13 Dec fix), so the one trade shows once
+      const mm = /-(\d{12,})-m$/.exec(String(e.id || '')), at = mm ? new Date(Number(mm[1])).toISOString() : e.at;
+      const act = ACT[e.act], key = `${e.market || e.sym}|${e.side}|${at}|${e.tf || ''}`;
       const me = `${bot.b}|${key}`;
       if (seen.has(me)) { // a later run on the same setup: keep the strongest decision (taken > asked > held > skipped)
         const g = groups.get(key), row = g && g.bots.find((x) => x.b === bot.b);
@@ -47,13 +50,14 @@ async function build(nowMs = Date.now()) {
         continue;
       }
       seen.add(me);
-      if (!groups.has(key)) groups.set(key, { key, at: e.at, market: e.market || e.sym, side: e.side, tf: e.tf || null, y: yahooOf(e), entry: null, stop: null, ta: null, bots: [] });
+      if (!groups.has(key)) groups.set(key, { key, at, market: e.market || e.sym, side: e.side, tf: e.tf || null, y: yahooOf(e), entry: null, stop: null, ta: null, bots: [] });
       const g = groups.get(key);
       if (g.entry == null && e.entry != null) g.entry = e.entry;
       if (g.stop == null && e.stop != null) g.stop = e.stop;
       if (!g.ta && e.ta) g.ta = { trend: e.ta.trend, d1: e.ta.d1, h4: e.ta.h4, wave: e.ta.wave, rsi: e.ta.rsi, fibz: e.ta.fibz };
       if (!g.usd && e.usd) g.usd = { usd24: e.usd.usd24, agrees: e.usd.agrees };
-      const p = open[e.id] || done[e.id] || Object.values(open).find((x) => baseId(x.id) === baseId(e.id)) || Object.values(done).find((x) => baseId(x.id) === baseId(e.id));
+      const byBase = act === 'taken' || act === 'asked';   // a skipped row never borrows a trade
+      const p = open[e.id] || done[e.id] || (byBase && (Object.values(open).find((x) => baseId(x.id) === baseId(e.id)) || Object.values(done).find((x) => baseId(x.id) === baseId(e.id))));
       const t = p ? {
         id: p.id, entry: p.entry, sl: p.sl, volume: p.volume, risk: r2(p.risk_amount), opened_at: p.opened_at,
         ...(done[p.id] ? { status: 'closed', pnl: r2(p.pnl), closed_at: p.closed_at, reason: p.reason || p.exit || null }
