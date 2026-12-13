@@ -8,7 +8,7 @@ import { pagesPDF, zipBlob, pngOf } from './exporter.js';
 import { LAYOUTS } from './posts.js';
 import { pieceCard } from './video.js';
 import { sceneStill, extOf } from './motion.js';
-import { assetBlob } from './store.js';
+import { assetBlob, getSettings } from './store.js';
 
 const LENGTHS = { 15: 'A 15-second spot', 30: 'A 30-second spot' };
 
@@ -44,7 +44,9 @@ export async function render(view, ctx) {
         <div class="grid" style="--min:220px" id="board">${sc.scenes.map((s, i) => html`<figure style="margin:0"><div class="thumb plain" data-fr="${i}" style="min-height:120px;padding:0;overflow:hidden"></div><figcaption class="small" style="margin-top:6px"><b>${i + 1}.</b> ${s.visual || ''}</figcaption></figure>`)}</div>
       </section>
       <div id="anim"></div>
-      <div class="notice"><span>${raw(ICON.play)}</span><span>${isHandoff('video')
+      <div class="notice"><span>${raw(ICON.play)}</span><span>${getSettings().video === 'payg'
+        ? html`<b>Film any shot with AI, pay as you go.</b> Press "Film with AI" on a scene in the animatic above: the shot is filmed from "What we see" and its start frame in 1 to 4 minutes (about 10 cents a second on Balanced). Record again to see it in place. The logo, words and end card stay ours.`
+        : isHandoff('video')
         ? html`<b>Film any shot with your video subscription.</b> Press "Film with AI" on a scene in the animatic above: the studio writes the shot prompt from "What we see" and gives you the start frame. Drop the clip back in and record again. The logo, words and end card stay ours.`
         : html`<b>Filmed shots:</b> choose "Filmed shots from your video subscription" under <a href="#/settings">Tools &amp; keys</a> to film any scene in Kling, Flow (Veo), Runway, Sora, Higgsfield or Hailuo.`}</span></div>
     </div>`);

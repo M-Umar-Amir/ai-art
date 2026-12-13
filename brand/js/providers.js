@@ -1,17 +1,23 @@
-// The tools behind each job, as plug-in slots. The default is "your subscription": the studio writes the prompt and a
+// The tools behind each job, as plug-in slots. Since 13 Dec 2026 the default is "pay as you go" (payg.js: Vercel AI Gateway,
+// billed per use to the Epical account). Before that it was "your subscription": the studio writes the prompt and a
 // person runs it in their own logged-in ChatGPT / Claude / Gemini / Midjourney / Kling / ElevenLabs (handoff.js).
 // Free tools and pay-per-use API keys (kept in this browser only, sent straight to that provider) remain as options.
 // To add a tool later: add an entry to TOOLS with its settings fields and write its adapter below.
 import { getSettings } from './store.js';
 import { api } from './util.js';
 import { handoffText, handoffImage, handoffVoice } from './handoff.js';
+import { paygText, paygImage, paygSpeech, PAYG_TIERS, PAYG_VOICES } from './payg.js';
+export { PAYG_TIERS, PAYG_VOICES };
 
-const SUB = 'Your plan';
+const SUB = 'Your plan', PAYG = 'Pay as you go';
+const payg = (kind, extra = {}) => ({ id: 'payg', name: 'Pay as you go (Epical AI account)', short: 'pay as you go', tag: PAYG, note: NOTE[kind], ...extra });
+const NOTE = {'text': 'Claude writes every brief, line of copy and script by itself (Sonnet 5.5 on Balanced, Opus 5.5 on Best). Billed per use to the Epical AI account, about 1 to 5 cents a step. No keys here.', 'image': 'New pictures are made by themselves (Nano Banana 2 on Balanced, about 7 cents; GPT Image 2 on Best, about 17 cents). Brand photos and free stock still come first; the logo and words are still added by us.', 'voice': 'ElevenLabs v4 voices with a commercial licence, made by themselves: about 1 cent per 125 letters, in many languages.', 'video': 'Press "Film with AI" on a scene and the shot is filmed by itself from its start frame (Veo 3.1 Fast on Balanced, about 10 cents a second; Veo 3.1 on Best, about 20 cents). A shot takes 1 to 4 minutes; it comes back muted, the voice-over and music are added here.'};
 
 export const TOOLS = {
   text: {
     label: 'Writing (briefs, copy, scripts, plans)',
     options: [
+      payg('text', { fields: [{ k: 'payTier', label: 'Quality', options: PAYG_TIERS }] }),
       { id: 'handoff', name: 'Your AI subscription (ChatGPT, Claude or Gemini)', short: 'your AI subscription', tag: SUB, note: 'The studio writes each prompt; you run it in your own logged-in ChatGPT, Claude or Gemini and paste the answer back. No API costs, no bots, nothing stored about your accounts.' },
       { id: 'pollinations', name: 'Free AI writer (Pollinations)', tag: 'Free', note: 'No key needed; about 1,000 requests a day. The text of the brief is sent to pollinations.ai, so use offline rules for confidential clients.' },
       { id: 'rules', name: 'Offline rules (no AI)', tag: 'Free', note: 'Nothing leaves this browser. The copy is plainer: built from the brief with fixed patterns.' },
@@ -24,6 +30,7 @@ export const TOOLS = {
   image: {
     label: 'Pictures (AI images for posts and shots)',
     options: [
+      payg('image', {}),
       { id: 'handoff', name: 'Your image subscription (ChatGPT, Gemini, Midjourney, Ideogram or Firefly)', short: 'your image subscription', tag: SUB, note: 'Brand photos and free stock come first. When a post needs a new picture, the studio writes the prompt in the right shape for your tool; you make it there and drop it back in. The logo and the words are still added by us.' },
       { id: 'compositor', name: 'Brand compositor (built in)', tag: 'Free', note: 'No AI: client photos, free stock photos and the brand\'s own graphics, composed here.' },
       { id: 'pollinations', name: 'Free AI images (Pollinations)', tag: 'Free, often busy', note: 'Works without a key when the free service has room; a Pollinations key (enter.pollinations.ai) makes it reliable. Prompts are sent to pollinations.ai.',
@@ -36,6 +43,7 @@ export const TOOLS = {
   voice: {
     label: 'Voice-over',
     options: [
+      payg('voice', { fields: [{ k: 'payVoice', label: 'Voice', options: PAYG_VOICES }] }),
       { id: 'handoff', name: 'Your voice subscription (ElevenLabs)', short: 'your ElevenLabs subscription', tag: SUB, note: 'Each voice line is copied for you; make it in ElevenLabs with the same voice every time and drop the audio file back in, one line per scene.' },
       { id: 'edge', name: 'Free neural voices (Microsoft Edge)', tag: 'Free', note: 'Made on our server from the script text. Fine for drafts and social; use a licensed voice for broadcast.' },
       { id: 'eleven', name: 'ElevenLabs (your key)', tag: 'Paid', note: 'Commercial licence voices (the roadmap choice for commercials). Not yet tested with a live key.',
@@ -45,6 +53,7 @@ export const TOOLS = {
   video: {
     label: 'Video',
     options: [
+      payg('video', {}),
       { id: 'handoff', name: 'Filmed shots from your video subscription (Kling, Flow/Veo, Runway, Sora, Higgsfield or Hailuo)', short: 'your video subscription', tag: SUB, note: 'Any scene can be filmed: the studio writes the shot prompt and gives you its start frame; you make the clip there and drop it back in. The studio then cuts the clips with the voice-over, music, words and end card.' },
       { id: 'canvas', name: 'Motion graphics only (built in)', tag: 'Free', note: 'Logo stings, motion posts, reels and animatic spots from the brand\'s photos, recorded in this browser in real time. No filmed shots.' },
     ],
@@ -84,6 +93,7 @@ export async function aiText({ system, prompt, json = false, purpose = 'main', m
   let out;
   if (s.text === 'rules') throw new NoAI();
   if (s.text === 'handoff') out = await handoffText({ system, prompt, json, task, check: json ? parseJSON : null });
+  else if (s.text === 'payg') out = await paygText({ system, prompt, json, purpose, maxTokens });
   else if (s.text === 'claude') out = await claudeText(s, sys, prompt, purpose, maxTokens);
   else if (s.text === 'openai') out = await openaiText(s.oaBase, s.oaKey, s.oaModel, sys, prompt, json);
   else out = await pollinationsText(sys, prompt, json);
@@ -174,6 +184,7 @@ export const aiImagesOn = () => getSettings().image !== 'compositor';
 export async function aiImage(prompt, w = 1024, h = 1024, task = '') {
   const s = getSettings();
   if (s.image === 'handoff') return handoffImage({ prompt, w, h, task });
+  if (s.image === 'payg') return paygImage(prompt, w, h);
   if (s.image === 'openai') {
     if (!s.imgKey || !s.imgModel) throw new Error('Add the image API key and model name in Tools & keys');
     const size = w > h * 1.2 ? '1536x1024' : h > w * 1.2 ? '1024x1536' : '1024x1024';
@@ -226,6 +237,7 @@ export async function speak(textIn, voice, task = '') {
   const text = String(textIn || '').trim().slice(0, 2500);
   if (!text) throw new Error('There is no voice-over text');
   if (s.voice === 'handoff') return handoffVoice({ text, task });
+  if (s.voice === 'payg') return paygSpeech(text);
   if (s.voice === 'eleven') {
     if (!s.elevenKey || !s.elevenVoice) throw new Error('Add the ElevenLabs key and voice ID in Tools & keys');
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(s.elevenVoice)}`, {

@@ -3,6 +3,7 @@ import { $, $$, html, raw, esc, ICON, toast, openDialog, confirmDialog, download
 import { listProjects, getProject, saveProject, deleteProject, getSettings, saveSettings, forgetKeys, projectAssets, putAsset, assetURL } from './store.js';
 import { STEPS, stepOf, STATUS, newProject } from './model.js';
 import { TOOLS, EDGE_VOICES } from './providers.js';
+import { spentBy, ledger, clearLedger, usd, noteSpent } from './payg.js';
 import { SUBS } from './handoff.js';
 const HO_PREF = { text: 'hoText', image: 'hoImage', video: 'hoVideo', voice: 'hoVoice' };
 import { dropBrandCache } from './kit.js';
@@ -319,9 +320,11 @@ function settingsPage() {
     : html`<label class="field"><span>${f.label}</span><input type="${f.secret ? 'password' : 'text'}" name="${f.k}" value="${s[f.k] || ''}" autocomplete="off" spellcheck="false"></label>`;
   main.innerHTML = String(html`
     <div class="page-h"><div><p class="eyebrow">Settings</p><h1>Tools &amp; keys</h1>
-      <p class="lead">Every job runs on your own subscriptions by default: the studio writes the prompt, you run it in your logged-in tool and bring the answer back. No API costs and no bots. Free tools and pay-per-use API keys stay available below; keys stay in this browser and go straight to that provider, never to our server.</p>
+      <p class="lead">Every job runs pay as you go by default: writing, pictures, voice and filmed shots are made by themselves on the Epical AI account and billed per use, with the cost of each one kept below. Your own subscriptions (hand-off), free tools and your own API keys stay available as choices.</p>
       <p class="muted small" id="setState" aria-live="polite" style="margin-top:8px">Changes are saved on this device as you make them.</p></div></div>
     <form id="settings" class="stack-lg">
+      <section class="card" id="spendCard"><h2 class="h2">Pay-as-you-go spending</h2><p class="muted small" style="margin-bottom:12px">What each brand job has used, from each job's price (kept on this device). Use it to quote the client. The account itself is capped in Vercel → AI Gateway → Budgets.</p>
+        <div id="spendList" class="small">Adding up…</div></section>
       <section class="card"><h2 class="h2">Reviewer</h2><p class="muted small" style="margin-bottom:12px">Recorded on every approval.</p>
         <label class="field" style="max-width:360px"><span>Your name</span><input type="text" name="reviewer" value="${s.reviewer}" autocomplete="name"></label></section>
       <section class="card"><h2 class="h2">Appearance</h2><p class="muted small" style="margin-bottom:14px">Dark is the studio look; light suits bright rooms. Kept on this device.</p>
@@ -364,7 +367,27 @@ function settingsPage() {
   });
   $('#forget').addEventListener('click', async () => { if (await confirmDialog('Forget all keys?', 'Every API key saved on this device will be removed.', 'Forget keys', true)) { forgetKeys(); settingsPage(); toast('Keys removed'); } });
   $('#persist').addEventListener('click', async () => { const ok = navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; toast(ok ? 'The browser will keep this data' : 'The browser did not agree; back up important jobs'); });
+  renderSpend();
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((x) => { $('#storage').textContent = `Using ${(x.usage / 1e6).toFixed(1)} MB of about ${(x.quota / 1e9).toFixed(1)} GB available to this site.`; });
+}
+
+// Pay-as-you-go spending per brand job (payg.js ledger), newest jobs first.
+async function renderSpend() {
+  const box = $('#spendList');
+  if (!box) return;
+  const ids = [...new Set(ledger().map((x) => x.p))];
+  if (!ids.length) { box.textContent = 'Nothing spent yet on this device.'; return; }
+  const names = Object.fromEntries((await listProjects()).map((p) => [p.id, (p.brief && p.brief.name) || p.name || 'Untitled']));
+  const all = spentBy();
+  const KINDS = ['writing', 'pictures', 'voice', 'video'];
+  box.innerHTML = String(html`<div style="overflow-x:auto"><table class="spend" style="width:100%;min-width:560px;border-collapse:collapse">
+    <thead><tr><th style="text-align:left">Brand job</th>${KINDS.map((k) => html`<th style="text-align:right">${k[0].toUpperCase() + k.slice(1)}</th>`)}<th style="text-align:right">Total</th><th></th></tr></thead>
+    <tbody>${ids.map((id) => { const s = spentBy(id); return html`<tr><td>${names[id] || (id === 'none' ? 'Outside a job' : 'Deleted job')}</td>${KINDS.map((k) => html`<td style="text-align:right">${s.by[k] ? usd(s.by[k]) : '–'}</td>`)}<td style="text-align:right"><b>${usd(s.total)}</b></td><td style="text-align:right"><button class="btn sm ghost" type="button" data-clear="${id}">Reset</button></td></tr>`; })}</tbody>
+    <tfoot><tr><td><b>All jobs</b></td>${KINDS.map((k) => html`<td style="text-align:right">${all.by[k] ? usd(all.by[k]) : '–'}</td>`)}<td style="text-align:right"><b>${usd(all.total)}</b></td><td></td></tr></tfoot></table></div>
+    <p class="muted small" style="margin-top:8px">About PKR ${Math.round(all.total * 280).toLocaleString()} in all at 280 rupees to the dollar. Prices come from the AI Gateway price list; the exact bill is in Vercel → AI Gateway → Logs.</p>`);
+  box.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', async () => {
+    if (await confirmDialog('Reset this record?', 'The spending record for this brand job is cleared on this device. The bill itself does not change.', 'Reset', true)) { clearLedger(b.dataset.clear); renderSpend(); }
+  }));
 }
 
 // ---------- backup / restore ----------
@@ -441,6 +464,7 @@ function lock(msg) {
   $('#gateKey').focus();
 }
 window.addEventListener('studio:locked', () => lock('That studio key no longer works. Enter it again.'));
+noteSpent();   // a short note when a pay-as-you-go job costs more than 5 cents
 $('#gateForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const key = $('#gateKey').value.trim(), btn = $('#gateBtn'), msg = $('#gateMsg');

@@ -83,7 +83,7 @@ export function assetImage(id) {
 const SKEY = 'epical.brandstudio.settings';
 export const DEFAULT_SETTINGS = {
   reviewer: '',
-  text: 'handoff', image: 'handoff', voice: 'edge', video: 'handoff',
+  text: 'payg', image: 'payg', voice: 'payg', video: 'payg', payTier: 'balanced', payVoice: 'bella',
   hoText: 'chatgpt', hoImage: 'chatgpt', hoVideo: 'kling', hoVoice: 'elevenlabs',
   claudeModel: 'claude-opus-5-5', anthropicKey: '',
   oaBase: 'https://api.openai.com/v1', oaKey: '', oaModel: '',
@@ -100,6 +100,12 @@ export function getSettings() {
     if (!saved.image || saved.image === 'compositor' || saved.image === 'pollinations') saved.image = 'handoff';
     if (!saved.video || saved.video === 'canvas') saved.video = 'handoff';
     saved.v = 2;
+    try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
+  }
+  // 13 Dec 2026: pay as you go for every job (user: "make it pay as you go for all"), once per device
+  if (saved.v !== 3) {
+    ['text', 'image', 'voice', 'video'].forEach((k) => { saved[k] = 'payg'; });
+    saved.v = 3;
     try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
   }
   return { ...DEFAULT_SETTINGS, ...saved };

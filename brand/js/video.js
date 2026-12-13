@@ -4,6 +4,7 @@ import { putAsset, assetBlob, assetURL, deleteAsset, getSettings } from './store
 import { brandContext, personality, dropBrandCache, cover } from './kit.js';
 import { aiText, EDGE_VOICES, toolName, noteFallback } from './providers.js';
 import { handoffVideo } from './handoff.js';
+import { paygVideo } from './payg.js';
 import { postIdeas, postPhoto, needsPhoto, LAYOUTS, THEMES } from './posts.js';
 import { FORMATS, renderPiece, voiceLines, sceneStill, extOf, pickMime } from './motion.js';
 import { choosePicture } from './images.js';
@@ -80,7 +81,7 @@ export async function startFrame(B, sc, format, i) {
 // ---------- one piece: settings, scenes, record, result ----------
 export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) {
   const s = getSettings();
-  const filmOn = s.video === 'handoff';
+  const filmOn = s.video === 'handoff' || s.video === 'payg';
   const el = document.createElement('section');
   el.className = 'card';
   const outURL = it.out ? await assetURL(it.out.asset) : '';
@@ -151,7 +152,13 @@ export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) 
       if (a === 'pic') { const sc = sceneOf(b); if (await choosePicture(ctx, B, sc.spec, sc.spec.headline)) { ctx.touch(); Object.assign(B, await brandContext(ctx.p)); rerender(); } }
       if (a === 'film') {
         const sc = sceneOf(b), i = it.scenes.indexOf(sc);
-        const clip = await handoffVideo({ task: `${it.title} · scene ${i + 1}`, prompt: shotPrompt(B, sc), format: it.format, dur: sc.dur, frame: () => startFrame(B, sc, it.format, i) });
+        const frame = () => startFrame(B, sc, it.format, i);
+        let clip;
+        if (getSettings().video === 'payg') {
+          const st = el.querySelector('[data-status]'); b.disabled = true;
+          try { clip = await paygVideo({ prompt: shotPrompt(B, sc), format: it.format, dur: sc.dur, frame, onStatus: (m) => { st.textContent = `Scene ${i + 1}: ${m}`; } }); }
+          finally { b.disabled = false; st.textContent = ''; }
+        } else clip = await handoffVideo({ task: `${it.title} · scene ${i + 1}`, prompt: shotPrompt(B, sc), format: it.format, dur: sc.dur, frame });
         sc.spec.clip = await putAsset(ctx.p.id, clip, { kind: 'ai-clip', name: `scene-${i + 1}.${/webm/.test(clip.type) ? 'webm' : 'mp4'}` });
         if (it.role === 'vertical') sc.spec.clipOwn = true;
         if (!needsPhoto(sc.spec.layout)) sc.spec.layout = 'photo';
