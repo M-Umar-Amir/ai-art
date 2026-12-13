@@ -48,23 +48,48 @@ async function fresh(nowMs) {
       if (!groups.has(key)) groups.set(key, { key, at: e.at, market: e.market || e.sym, side: e.side, tf: e.tf || null, stop: null, bots: [] });
       const g = groups.get(key);
       if (g.stop == null && e.stop != null) g.stop = e.stop;
+      if (g.entry == null && e.entry != null) g.entry = e.entry;
       const row = g.bots.find((x) => x.name === bot.name);
-      if (row) { if (RANK[act] > RANK[row.act]) Object.assign(row, { act, why: e.why || '' }); continue; }
-      g.bots.push({ name: bot.name, act, why: (e.why || '').replace(/^extra trade \(near miss[^)]*\): /, '') });
+      const why = (e.why || '').replace(/^extra trade \(near miss[^)]*\): /, '');
+      if (row) { if (RANK[act] > RANK[row.act]) Object.assign(row, { act, why, id: e.id, extra: !!e.extra }); continue; }
+      g.bots.push({ b: bot.b, name: bot.name, act, why, id: e.id, extra: !!e.extra });
     }
   });
   return [...groups.values()].map((g) => ({ ...g, best: Math.max(...g.bots.map((x) => RANK[x.act])) }))
     .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));   // oldest first, so the phone shows them in order
 }
 
-// One alert's text: "Gold · Sell · taken" / "Chart reader 5 took it; A+ V2 held back (open risk cap). 1h candle, stop 3,840".
+// One alert (13 Dec, user: "optimize heading and description, when clicked then opens specific trade"):
+//   title  "Gold · Sell · taken by Chart reader 5"   (several bots: "taken by Chart reader 5 + 2 more")
+//   body   "Sell at 3,812 · stop 3,840 · 1-hour chart. Why: lower highs, wave 2 pullback. Also: A+ V2 held back."
+//   url    the trade itself (/trade?trade=<bot>:<id>) when a bot took it, else the setup on the Signals tab
+const TF_WORD = { M5: '5-minute', M15: '15-minute', M30: '30-minute', H1: '1-hour', H4: '4-hour', D1: 'daily' };
+const cut = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length <= n ? t : `${t.slice(0, n).replace(/[\s,;:(]+\S*$/, '')}…`; };
+// the bots' reasons, shorter and without jargon ("the textbook setup without the full check (…)" etc.)
+const plainWhy = (w) => cut(String(w || '')
+  .replace(/^close call, asked you on your phone \([^)]*\): /, '')
+  .replace(/higher highs and lows/g, 'rising swings').replace(/lower highs and lows/g, 'falling swings')
+  .replace(/\bATR\b/g, 'average candle').replace(/\(near miss, score \d+\)/g, '')
+  .replace(/^./, (c) => c.toUpperCase()), 110);
 function message(g) {
   const word = g.side === 'BUY' ? 'Buy' : 'Sell';
-  const best = Object.keys(RANK).find((a) => RANK[a] === g.best);
-  const who = g.bots.map((x) => `${x.name} ${WORD[x.act]}`).join(', ');
-  const why = (g.bots.find((x) => RANK[x.act] === g.best) || {}).why || '';
-  const body = `${who}.${g.tf ? ` ${g.tf} candle.` : ''}${g.stop != null ? ` Stop ${fmt(g.stop)}.` : ''} ${why}`.replace(/\s+/g, ' ').trim();
-  return { title: `${g.market} · ${word} · ${WORD[best]}`, body: body.slice(0, 230) };
+  const top = g.bots.filter((x) => RANK[x.act] === g.best);
+  const lead = top[0] || g.bots[0];
+  const act = WORD[lead.act];
+  const by = lead.act === 'skipped' ? '' : ` by ${lead.name}${top.length > 1 ? ` + ${top.length - 1} more` : ''}`;
+  const title = lead.act === 'skipped' ? `${g.market} · ${word} setup · skipped` : `${g.market} · ${word} · ${act}${by}`;
+  const price = [g.entry != null ? `${word} at ${fmt(g.entry)}` : null, g.stop != null ? `${g.entry != null ? 'stop' : 'Stop'} ${fmt(g.stop)}` : null, g.tf ? `${TF_WORD[g.tf] || g.tf} chart` : null].filter(Boolean).join(' · ');
+  const why = plainWhy(lead.why);
+  const others = g.bots.filter((x) => x !== lead && !top.includes(x)).map((x) => `${x.name} ${WORD[x.act]}`);
+  const body = [price && `${price}.`, why && `Why: ${why}${/[.…]$/.test(why) ? '' : '.'}`, others.length ? `Also: ${cut(others.join(', '), 70)}.` : null,
+    lead.act === 'taken' ? 'Tap to open the trade.' : 'Tap to see the setup.'].filter(Boolean).join(' ');
+  return { title: cut(title, 70), body: cut(body, 230) };
+}
+// where a tap goes: the taken trade (its bot and id), else the setup on the Signals tab
+function linkOf(g) {
+  const t = g.bots.find((x) => x.act === 'taken' && x.id);
+  if (t) return `/trade?trade=${encodeURIComponent(`${t.b}:${t.id}`)}`;
+  return `/trade?tab=signals&setup=${encodeURIComponent(g.key)}`;
 }
 
 // Called after each run (api/trade-exp-poll.mjs, and the page's Run now). send is ask.sendAll (tests pass a fake).
@@ -87,8 +112,8 @@ async function run(nowMs = Date.now(), { send = ask.sendAll } = {}) {
   const feed = [];
   for (const g of now) {
     const m = message(g);
-    const r = await send({ ...m, tag: `sig-${g.key}`.slice(0, 120), data: { url: '/trade?tab=signals' } });
-    feed.push({ at: new Date(nowMs).toISOString(), setup_at: g.at, ...m, act: Object.keys(RANK).find((a) => RANK[a] === g.best), sent: r.sent || 0, why: r.sent ? null : r.why || null });
+    const r = await send({ ...m, tag: `sig-${g.key}`.slice(0, 120), data: { url: linkOf(g) } });
+    feed.push({ at: new Date(nowMs).toISOString(), setup_at: g.at, url: linkOf(g), ...m, act: Object.keys(RANK).find((a) => RANK[a] === g.best), sent: r.sent || 0, why: r.sent ? null : r.why || null });
   }
   if (rest > 0) {
     const m = { title: `${rest} more signal${rest > 1 ? 's' : ''}`, body: `The bots found ${pick.length} new setups in this check. Open Signals to see them all.` };
@@ -110,8 +135,8 @@ async function sendLatest(n = 5, nowMs = Date.now(), { send = ask.sendAll } = {}
   let res = {};
   for (const g of pick) {
     const m = message(g);
-    res = await send({ ...m, tag: `sig-${g.key}`.slice(0, 120), data: { url: '/trade?tab=signals' } });
-    feed.push({ at: new Date(nowMs).toISOString(), setup_at: g.at, ...m, act: Object.keys(RANK).find((a) => RANK[a] === g.best), test: true, sent: res.sent || 0, why: res.sent ? null : res.why || null });
+    res = await send({ ...m, tag: `sig-${g.key}`.slice(0, 120), data: { url: linkOf(g) } });
+    feed.push({ at: new Date(nowMs).toISOString(), setup_at: g.at, url: linkOf(g), ...m, act: Object.keys(RANK).find((a) => RANK[a] === g.best), test: true, sent: res.sent || 0, why: res.sent ? null : res.why || null });
   }
   await db().lpush(K.feed, ...feed.reverse());
   await db().ltrim(K.feed, 0, FEED_N - 1);
@@ -123,4 +148,4 @@ async function feed(n = 50) {
   return ((await db().lrange(K.feed, 0, Math.min(FEED_N, n) - 1)) || []).map(parse);
 }
 
-module.exports = { run, sendLatest, feed, config, setConfig, message, fresh, K, LEVELS, MAX_PER_RUN };
+module.exports = { run, sendLatest, feed, config, setConfig, message, linkOf, fresh, K, LEVELS, MAX_PER_RUN };

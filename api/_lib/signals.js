@@ -17,7 +17,7 @@ const ACT = { took: 'taken', 'took-extra': 'taken', asked: 'asked', blocked: 'he
 const RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
 const own = (e) => e && e.side && !/^tp-/.test(String(e.id || ''));
 const r2 = (x) => (typeof x === 'number' ? Math.round(x * 100) / 100 : null);
-const baseId = (id) => String(id || '').replace(/-(x|a)$/, '');
+const baseId = (id) => String(id || '').replace(/-(x|a|m)$/, '');
 
 async function build(nowMs = Date.now()) {
   const reads = await Promise.all(BOTS.flatMap(({ b, raw, X }) => {
@@ -49,7 +49,7 @@ async function build(nowMs = Date.now()) {
       if (!g.usd && e.usd) g.usd = { usd24: e.usd.usd24, agrees: e.usd.agrees };
       const p = open[e.id] || done[e.id] || Object.values(open).find((x) => baseId(x.id) === baseId(e.id)) || Object.values(done).find((x) => baseId(x.id) === baseId(e.id));
       const t = p ? {
-        entry: p.entry, sl: p.sl, volume: p.volume, risk: r2(p.risk_amount), opened_at: p.opened_at,
+        id: p.id, entry: p.entry, sl: p.sl, volume: p.volume, risk: r2(p.risk_amount), opened_at: p.opened_at,
         ...(done[p.id] ? { status: 'closed', pnl: r2(p.pnl), closed_at: p.closed_at, reason: p.reason || p.exit || null }
           : { status: 'open', mark: mk[p.id] ?? null, pnl: r2(mk[p.id] != null ? experiment.floatOrNull(p, mk[p.id]) : null) }),
       } : null;

@@ -122,6 +122,11 @@ body.on-signals .layout{max-width:none;padding:0}
 .ms-bot .ms-why{color:var(--text-2);min-width:0}
 .ms-bot .res{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .ms-bot .res small{display:block;font-family:var(--font);font-size:12px;color:var(--text-2)}
+.ms-see{display:block;margin:6px 0 0 auto;min-height:32px;padding:0 12px;border-radius:999px;border:0;background:var(--fill, rgba(120,120,128,.12));color:var(--text);font:600 13px var(--font);cursor:pointer}
+.ms-see:hover{background:color-mix(in srgb,var(--blue) 14%,transparent)}
+.ms-tv{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;color:var(--blue);text-decoration:none}
+.ms-tv:hover{text-decoration:underline}
+.ms-card.focus{outline:3px solid var(--blue);outline-offset:2px;transition:outline-color .6s}
 .st{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;margin-right:6px;vertical-align:1px}
 .st.taken{background:var(--green-soft);color:var(--green)} .st.asked{background:var(--fill-2);color:var(--text)}
 .st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
@@ -734,6 +739,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
             <p class="push-hint" id="pushHint" hidden></p>
             <div class="set-row"><div><div class="t">Phones with alerts on</div><div class="d" id="pushPhones">–</div></div>
               <button type="button" class="btn" id="pushTest">Send a test</button></div>
+            <div class="set-row ask-today"><div><div class="t">Test question</div><div class="d"><span>Send a test asks "Do the Yes / No buttons work?" with both buttons. Tap one: a second alert says which one reached the desk. Nothing is traded.</span><br><b id="pushTestRes">No test sent yet.</b></div></div></div>
             <div class="set-row ask-today"><div><div class="t">Today's questions</div><div class="d" id="askToday">–</div></div></div>
             <div class="set-row notif-lvl"><div><div class="t">Signal alerts</div><div class="d">Every new setup on the Signals tab is sent to your phone, one alert per setup, checked every 15 minutes. At most 10 alerts a check; more come as one "and N more" alert.</div></div>
               <div class="mini-seg sm" id="notifLevel" role="group" aria-label="Which signals"><button type="button" data-v="all">All</button><button type="button" data-v="held">Taken + held</button><button type="button" data-v="taken">Taken</button><button type="button" data-v="off">Off</button></div></div>
@@ -845,6 +851,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 <div class="vtip" id="gtip" hidden></div>
 
 <script src="/trade/plain.js"></script>
+<script src="/trade/tv.js"></script>
 <script>
 (() => {
   const API = '/api/trade';
@@ -928,7 +935,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
   $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
   function start() { $('login').hidden = true; $('app').hidden = false; barH(); refresh(); loadInsights();
-    setTab(new URLSearchParams(location.search).get('tab') || 'bots', { quiet: true }); }
+    const q = new URLSearchParams(location.search);
+    if (q.get('trade')) openTrade(q.get('trade')); else setTab(q.get('tab') || 'bots', { quiet: true }); }
+  // Open one trade's details (13 Dec: a tap on a signal alert, or See trade on Signals). b:id where b is a main bot (ta, ta41,
+  // usd, sc) or a version (xv:c5v2 ...). Main bots and Chart reader 5 V3 live on the Bots tab, the other versions on Experiment;
+  // the frame opens the trade (on load from ?open=, or by message when it is already there).
+  function openTrade(ref) {
+    const b = String(ref).split(':').slice(0, -1).join(':') || String(ref).split(':')[0];
+    const t = /^xv:/.test(b) && b !== 'xv:c5v3' ? 'experiment' : 'bots';
+    const fr = $(t === 'bots' ? 'botsFrame' : 'expFrame'), base = t === 'bots' ? '/trade/experiment?view=main&embed=1' : '/trade/experiment?embed=1';
+    if (!fr.getAttribute('src')) { if (t === 'bots') fr.addEventListener('load', () => setTimeout(sendV1, 300), { once: true }); fr.src = `${base}&open=${encodeURIComponent(ref)}`; }
+    else fr.contentWindow.postMessage({ openTrade: ref }, location.origin);
+    setTab(t);
+  }
 
   async function refresh() {
     clearTimeout(timer);
@@ -994,6 +1013,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     try {
       const j = await call('ask-list');
       $('pushPhones').textContent = j.phones.length ? j.phones.map((p) => p.label || 'a phone').join(', ') : 'None yet.';
+      showTest(j.test);
       if (!j.ready) pushHint('Alerts are not switched on at the server yet (its keys are missing).');
       const WORD = { open: 'waiting for you', taken: 'you said yes, opened', no: 'you said no', expired: 'no answer, skipped', refused: 'you said yes, not opened' };
       $('askToday').innerHTML = j.questions.length ? `${j.total} of ${j.limit} today<ul class="ask-list">${j.questions.map((q) => `<li><b>${esc(q.botName)}</b>: ${q.side === 'BUY' ? 'buy' : 'sell'} ${esc(q.market)} · ${esc(WORD[q.status] || q.status)}${q.result && q.status === 'refused' ? ` (${esc(q.result)})` : ''}</li>`).join('')}</ul>` : 'None yet today.';
@@ -1036,7 +1056,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       $('notifLevel').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === j.level)));
       const tm = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const dd = (iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
-      $('notifFeed').innerHTML = j.feed.length ? `<ul class="notif-list">${j.feed.map((f) => `<li><b>${esc(f.title)}</b>${f.test ? ' (test)' : ''}<small>${esc(f.body)}</small><small>${dd(f.at)} ${tm(f.at)} · ${f.sent ? `sent to ${f.sent} phone${f.sent > 1 ? 's' : ''}` : `not sent${f.why ? `: ${esc(f.why)}` : ''}`}</small></li>`).join('')}</ul>`
+      $('notifFeed').innerHTML = j.feed.length ? `<ul class="notif-list">${j.feed.map((f) => `<li><b>${esc(f.title)}</b>${f.test ? ' (test)' : ''}<small>${esc(f.body)}</small><small>${dd(f.at)} ${tm(f.at)} · ${f.sent ? `sent to ${f.sent} phone${f.sent > 1 ? 's' : ''}` : `not sent${f.why ? `: ${esc(f.why)}` : ''}`}${f.url ? ` · <a href="${esc(f.url)}" data-alerturl="${esc(f.url)}">${/trade=/.test(f.url) ? 'Open the trade' : 'See the setup'}</a>` : ''}</small></li>`).join('')}</ul>`
         : 'None yet. New signals are sent after the next 15-minute check (markets open Monday), or press Send latest 5.';
     } catch (e) { if (e.message !== 'locked') $('notifFeed').textContent = `Could not load: ${e.message}`; }
   }
@@ -1049,8 +1069,28 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     try { const j = await call('notif-latest', {}); toast(j.sent ? `Sent ${j.sent} signal${j.sent > 1 ? 's' : ''} to your phone` : (j.why || 'Not sent'), j.sent ? undefined : 'err'); loadNotif(); }
     catch (e) { if (e.message !== 'locked') toast(e.message, 'err'); }
   });
+  // the test question (13 Dec): Yes / No buttons; this line follows its answer until it comes (every 4 s for 15 minutes)
+  let testPoll = null;
+  const TEST_WORD = { open: 'Sent: waiting for you to tap Yes or No on the phone…', yes: 'Worked: you tapped Yes', no: 'Worked: you tapped No', expired: 'No answer within 15 minutes' };
+  function showTest(q) {
+    if (!q) return;
+    const tm = new Date(q.answered_at || q.asked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    $('pushTestRes').textContent = `${TEST_WORD[q.status] || q.status} (${tm})${q.result ? `. ${q.result}` : ''}`;
+    $('pushTestRes').className = q.status === 'yes' || q.status === 'no' ? 'pos' : '';
+  }
   $('pushTest').addEventListener('click', async () => {
-    try { const j = await call('push-test', {}); toast(j.sent ? `Sent to ${j.sent} phone${j.sent > 1 ? 's' : ''}` : (j.why || 'No phone has alerts on yet')); } catch (e) { if (e.message !== 'locked') toast(e.message, 'err'); }
+    try {
+      const j = await call('push-test', {});
+      toast(j.sent ? `Test question sent to ${j.sent} phone${j.sent > 1 ? 's' : ''}: tap Yes or No` : (j.why || 'No phone has alerts on yet'));
+      if (!j.sent) return;
+      showTest(j.q);
+      clearInterval(testPoll);
+      const until = Date.now() + 15 * 60000;
+      testPoll = setInterval(async () => {
+        if (Date.now() > until || tab !== 'settings') { clearInterval(testPoll); return; }
+        try { const r = await call('ask-list'); if (r.test && r.test.id === j.q.id) { showTest(r.test); if (r.test.status !== 'open') { clearInterval(testPoll); toast(`Test worked: you tapped ${r.test.status === 'yes' ? 'Yes' : 'No'}`); } } } catch (e) { clearInterval(testPoll); }
+      }, 4000);
+    } catch (e) { if (e.message !== 'locked') toast(e.message, 'err'); }
   });
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
@@ -1742,7 +1782,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const whenShort = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? hm(iso) : `${d.toLocaleDateString([], {day: 'numeric', month: 'short'})}, ${hm(iso)}`; };
 
   // ---- My signals (13 Dec): every setup the user's own bots found (api/_lib/signals.js) ----
-  let MS = null, msFilter = 'acted', msBusy = false;
+  let MS = null, msFilter = 'acted', msBusy = false, msFocus = new URLSearchParams(location.search).get('setup') || null;
+  if (msFocus) msFilter = 'all';
   const MS_WORD = { taken: 'Taken', asked: 'Asked you', held: 'Held back', skipped: 'Skipped' };
   const MS_RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
   async function loadMine(fresh) {
@@ -1751,6 +1792,11 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       const r = await fetch('/api/trade-exp?op=my-signals' + (fresh ? '&fresh=1' : ''), { headers: { Authorization: `Bearer ${key}` } });
       if (!r.ok) throw new Error(`could not load (${r.status})`);
       MS = await r.json(); renderMine();
+      if (msFocus) {   // opened from a signal alert: scroll to that setup once
+        const el = [...document.querySelectorAll('.ms-card')].find((x) => x.dataset.key === msFocus);
+        if (el) { el.scrollIntoView({ block: 'center' }); setTimeout(() => { msFocus = null; el.classList.remove('focus'); }, 6000); }
+        else { toast('That setup is no longer in the list (it may be over a day old).'); msFocus = null; }
+      }
     } catch (e) { if (!MS) $('msList').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
     msBusy = false;
   }
@@ -1798,13 +1844,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           ? `<span class="${tone(t.pnl)}">${t.pnl == null ? '–' : usd(t.pnl)}</span><small>open · in at ${esc(fmtP(t.entry))}</small>`
           : `<span class="${tone(t.pnl)}">${usd(t.pnl)}</span><small>${esc(t.reason ? String(t.reason).slice(0, 34) : 'closed')}</small>`) : '';
         const why = x.act === 'taken' ? (x.asked ? 'You said yes on your phone.' : x.extra ? `Extra trade (near miss): ${x.why}` : x.why) : x.why;
-        return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}</span></div>`;
+        const see = t && t.id ? `<button type="button" class="ms-see" data-opentrade="${esc(`${x.b}:${t.id}`)}">See trade</button>` : '';
+        return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}${see}</span></div>`;
       }).join('');
-      return `${head}<article class="ms-card"><div class="ms-top"><span class="side-tag ${esc(g.side)}">${esc(g.side)}</span><span class="sym">${esc(g.market)}</span>${g.tf ? `<span class="tag">${esc(g.tf)}</span>` : ''}<span class="when">${esc(hm(g.at))}</span></div>
-        ${ctx ? `<p class="ms-ctx">${esc(ctx)}</p>` : ''}<div class="ms-bots">${rows}</div></article>`;
+      const tv = window.TradeTV && TradeTV.link('', g.tf, g.market);
+      return `${head}<article class="ms-card${g.key === msFocus ? ' focus' : ''}" data-key="${esc(g.key)}"><div class="ms-top"><span class="side-tag ${esc(g.side)}">${esc(g.side)}</span><span class="sym">${esc(g.market)}</span>${g.tf ? `<span class="tag">${esc(g.tf)}</span>` : ''}<span class="when">${esc(hm(g.at))}</span></div>
+        ${ctx ? `<p class="ms-ctx">${esc(ctx)}</p>` : ''}<div class="ms-bots">${rows}</div>${tv ? `<a class="ms-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : ''}</article>`;
     }).join('');
   }
   document.addEventListener('click', (e) => {
+    const o = e.target.closest('[data-opentrade]'); if (o) { openTrade(o.dataset.opentrade); return; }
+    const al = e.target.closest('[data-alerturl]');
+    if (al) { e.preventDefault(); const q = new URL(al.dataset.alerturl, location.href).searchParams;
+      if (q.get('trade')) openTrade(q.get('trade')); else { msFocus = q.get('setup'); msFilter = 'all'; setTab('signals'); } return; }
     const f = e.target.closest('[data-msf]'); if (f) { msFilter = f.dataset.msf; renderMine(); return; }
     if (e.target.id === 'msRefresh') { e.target.disabled = true; loadMine(true).then(() => { e.target.disabled = false; }); }
   });
@@ -2336,6 +2388,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('shDesc').textContent = (data.info && data.info.description) || '';
     const foot = [];
     if (data.info && data.info.image) foot.push(`<a href="${esc(data.info.image)}" target="_blank" rel="noopener noreferrer">Tradepedia's chart ↗</a>`);
+    const tvl = window.TradeTV && TradeTV.link(data.symbol || $('sheetTitle').textContent, data.tf && data.tf !== 'live' ? data.tf : 'H1');
+    if (tvl) foot.push(`<a href="${esc(tvl.url)}" target="_blank" rel="noopener noreferrer">${esc(tvl.label)} ↗</a>`);
     if (item && item.status === 'pending') foot.push(`<span style="display:flex;gap:8px"><button class="btn small" type="button" data-act="deny" data-id="${esc(id)}">Deny</button><button class="btn small go" type="button" data-act="approve" data-id="${esc(id)}">Approve</button></span>`);
     if (pos) foot.push(`<button class="btn small" type="button" data-close="${esc(id)}">Close position</button>`);
     $('shFoot').innerHTML = foot.join('');

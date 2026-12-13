@@ -134,6 +134,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .v3-trade:first-child{border-top:0}
 .v3-trade .t1{font-weight:600}.v3-trade .t2{font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .v3-trade .pl{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+@media (max-width:560px){.v3-trade{grid-template-columns:minmax(0,1fr) auto}.v3-trade .v3-acts{grid-column:1/-1;justify-content:flex-start}}
 .btn.sm{min-height:36px;padding:0 14px;font-size:14px}
 .btn.danger{background:var(--red-soft);color:var(--red)}
 .v3-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -425,6 +426,17 @@ dialog.why-dlg::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-w
 .why-note{font-size:14px;color:var(--text-2);margin:0;background:var(--fill-2);border-radius:12px;padding:12px 16px}
 .why-nav{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--sep);padding-top:16px}
 .why-load{min-height:340px;display:grid;place-items:center;color:var(--text-2)}
+/* Trade details for every trade (13 Dec) */
+.td-chart{position:relative;height:360px;border-radius:12px;overflow:hidden}
+@media (max-width:640px){.td-chart{height:300px}}
+.td-cap{margin:8px 0 0;font-size:13px;color:var(--text-2)}
+.td-tv{justify-self:start;text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+.td-man{display:grid;gap:12px;background:var(--fill-2);border-radius:16px;padding:16px}
+.td-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.td-row label{display:grid;gap:4px;font-size:13px;color:var(--text-2);font-weight:600}
+.td-row input{min-height:44px;width:10em;padding:0 12px;border-radius:10px;border:1px solid var(--sep);background:var(--surface);color:var(--text);font:600 16px var(--font);font-variant-numeric:tabular-nums}
+.why-btn.sm{margin-top:0;min-height:32px;padding:0 12px;white-space:nowrap}
+.v3-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 
 /* how it works */
 details.how{font-size:15px}
@@ -683,7 +695,25 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     </div>
   </div>
 </dialog>
+<dialog class="why-dlg" id="td" aria-labelledby="tdTitle">
+  <div class="why-in">
+    <div class="why-head">
+      <div>
+        <p class="why-kicker" id="tdKicker"></p>
+        <h2 id="tdTitle">Trade details</h2>
+        <p class="sub" id="tdSub"></p>
+      </div>
+      <button class="why-x" type="button" id="tdClose" aria-label="Close">×</button>
+    </div>
+    <div id="tdBody"></div>
+    <div class="why-nav">
+      <button class="btn" type="button" id="tdNewer">← Newer trade</button>
+      <button class="btn" type="button" id="tdOlder">Older trade →</button>
+    </div>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status" hidden></div>
+<script src="/trade/tv.js"></script>
 
 <script>
 (() => {
@@ -1252,7 +1282,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const m = $('moreBtn'); if (m) m.addEventListener('click', () => { shown += 50; renderList(); });
   }
   // the "See why" button on a chart reader / model bot trade (its own trades, and the chart reader's last Tradepedia one)
-  const whyBtn = (p) => ((isTa(bot) || bot === 'model') && (p.own || (bot === 'ta' && p.ta)) ? `<button class="why-btn" type="button" data-why="${esc(p.id)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>` : '');
+  const whyBtn = (p) => ((isTa(bot) || bot === 'model') && (p.own || (bot === 'ta' && p.ta)) ? `<button class="why-btn" type="button" data-why="${esc(p.id)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>`
+    : `<button class="why-btn" type="button" data-td="${esc(`${bot}:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>`);   // 13 Dec: every trade
 
   // ---- "Why this trade?": the chart the bot read, the waves it counted, its levels, what happened ----
   const whyList = (b) => [...(S.bots[b].open || []), ...(S.bots[b].closed || [])]
@@ -1393,6 +1424,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <span><svg width="22" height="14"><circle cx="11" cy="7" r="5" fill="${x.reason === 'elliott-target' ? 'var(--x-target)' : /stop/.test(x.reason || '') ? 'var(--x-stop)' : 'var(--text)'}"/></svg>${x.closed_at ? (x.reason === 'elliott-target' ? 'Where it reached the target' : x.reason === 'stop-loss' ? 'Where it hit the stop' : x.reason === 'trailing-stop' ? 'Where the trailing stop closed it' : x.reason === 'volatility-stop' ? 'Where the volatility stop closed it' : 'Where it closed') : 'The price now'}</span>
       </div>`}
       <ol class="why-steps">${steps.map(([h, p]) => `<li><b>${h}</b>${/^<div/.test(p) ? p : `<p>${p}</p>`}</li>`).join('')}</ol>
+      ${(() => { const tv = window.TradeTV && TradeTV.link(x.symbol || t.symbol, x.tf || t.tf, x.market || t.market); return tv ? `<a class="btn td-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : ''; })()}
       ${!legacy && x.replay && !x.replay.same ? `<p class="why-note">${early(b, x) ? 'When it decided, Yahoo did not have the last few minutes of that candle yet (its futures prices come in about 10 minutes late; since ' + when(S.meta.ta_settle.from) + ' it waits 15 minutes for them).' : 'Yahoo has revised some of these prices since it decided.'} The chart above is drawn from today's prices, so it can differ a little from what it read; the words are what it read at the time.</p>` : ''}</div>`;
     if (!legacy) drawWhy(x);
   }
@@ -1903,6 +1935,212 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   $('chatMsg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('chatForm').requestSubmit(); } });
   let toastT = null;
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4000); }
+  // ---- Trade details for EVERY trade (13 Dec 2026, user: "for all trades add see why", "make sure chart is there with
+  // explanation", "add its relevant tradeview link chart with correct timeframe", V3: activate / close / take profit / stop) ----
+  // ref = "<bot>:<id>" for the main bots (ta, ta41, usd, sc) or "xv:<version>:<id>" for the versions. The chart readers' own
+  // trades keep their wave drawing ("Why this trade?"); every other trade opens this window: the candles around it with its
+  // levels, what the bot does, why it took it, its plan, what happened, and a TradingView link on the same timeframe.
+  const TD_ENDS = { 'your-stop': 'Hit the stop you set', 'closed by you': 'Closed by you', 'half taken by you': 'Half taken by you (profit booked)' };
+  const endWord = (r) => TD_ENDS[r] || ENDS[r] || (r ? cap(String(r)) : 'Closed');
+  const tdBase = (id) => String(id || '').replace(/-(x|a|m)$/, '');
+  const yahooOf = (p) => (p.x && p.x.yahoo) || (p.own && p.own.yahoo) || (p.sc && p.sc.yahoo) || null;
+  const tfOf = (p) => (/^[MHD]\d+$/.test(String(p.tf || '')) ? p.tf : window.TradeTV ? TradeTV.tfName((p.x && p.x.tf) || (p.own && p.own.tf) || 60) : 'H1');
+  const tfW = (tf) => (window.TradeTV && TradeTV.TF_WORD[tf]) || tf;
+  function tdParse(ref) {
+    const a = String(ref || '').split(':');
+    if (a[0] === 'xv') return { src: 'xv', b: a[1], id: a.slice(2).join(':') };
+    return { src: 'exp', b: a[0], id: a.slice(1).join(':') };
+  }
+  const tdBot = (src, b) => (src === 'xv' ? XV && XV.bots[b] : S && S.bots[b]);
+  const tdName = (src, b) => (src === 'xv' ? (XV.bots[b] || {}).name || b : `${NAMES[b] || b} · V1`);
+  // one row per trade: open ones, then each closed trade once (its final close; the parts it booked on the way are kept apart)
+  function tdList(src, b) {
+    const B = tdBot(src, b);
+    if (!B) return [];
+    const open = (B.open || []).map((p) => ({ ...p, _open: true }));
+    const fin = new Map();
+    for (const c of B.closed || []) {
+      if (open.some((o) => o.id === c.id)) continue;
+      const f = fin.get(c.id);
+      if (!f || (f.part && !c.part)) fin.set(c.id, c);
+    }
+    return [...open, ...fin.values()].sort((x, y) => Date.parse(y.opened_at) - Date.parse(x.opened_at));
+  }
+  const tdParts = (src, b, p) => ((tdBot(src, b) || {}).closed || []).filter((c) => c.id === p.id && c.part && c !== p)
+    .sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
+  function tdFind(src, b, id) {
+    const list = tdList(src, b);
+    let k = list.findIndex((p) => p.id === id);
+    if (k < 0) k = list.findIndex((p) => tdBase(p.id) === tdBase(id));
+    return { list, k, p: list[k] };
+  }
+  // open a trade from anywhere (alert link, Signals tab, buttons)
+  function openTrade(ref) {
+    const { src, b, id } = tdParse(ref);
+    if (src === 'exp' && (isTa(b) || b === 'model') && S && S.bots[b]) {
+      const l = whyList(b), p = l.find((x) => x.id === id) || l.find((x) => tdBase(x.id) === tdBase(id));
+      if (p) { openWhy(b, p.id); return; }
+    }
+    const f = tdFind(src, b, id);
+    if (!f.p) { toast('That trade is not in the list any more (lists keep the latest trades).'); return; }
+    openTD(src, b, f.p.id);
+  }
+  let pendingOpen = QS.get('open');
+  function tryOpen() {
+    if (!pendingOpen) return;
+    const { src } = tdParse(pendingOpen);
+    if ((src === 'xv' && !XV) || (src === 'exp' && !S)) return;
+    const r = pendingOpen; pendingOpen = null;
+    setTimeout(() => openTrade(r), 50);
+  }
+  window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.openTrade) { pendingOpen = e.data.openTrade; tryOpen(); } });
+
+  let tdAt = null, tdChart = null;
+  function tdFacts(p, parts) {
+    const buy = p.direction === 'BUY', x = p.x || {}, o = p.own || {};
+    const sl0 = x.sl0 ?? (o.trail && o.trail.sl0) ?? (o.vol && o.vol.sl0) ?? null;
+    const banked = parts.reduce((a, c) => a + (c.pnl || 0), 0);
+    const takes = x.takes && x.takes.length ? x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : null;
+    const res = p._open
+      ? `<dd class="${tone(p.floating)}">${p.floating == null ? 'Open' : usd(p.floating, true)}<span>Still open${p.floating == null ? '' : ', at the last check'}${parts.length ? ` · ${usd(banked, true)} already booked` : ''}</span></dd>`
+      : `<dd class="${tone((p.pnl || 0) + banked)}">${usd((p.pnl || 0) + banked, true)}<span>${esc(endWord(p.reason))}${parts.length ? ` · incl. ${usd(banked, true)} booked earlier` : ''}</span></dd>`;
+    return `<dl class="why-facts">
+      <div><dt><i style="--c:${KC.entry}"></i>${buy ? 'Bought at' : 'Sold at'}</dt><dd>${apx(p.entry)}<span>${when(p.opened_at)}</span></dd></div>
+      <div><dt><i style="--c:${KC.stop}"></i>Stop ${p._open ? 'now' : 'at the end'}</dt><dd>${apx(p.sl)}<span>${x.slMan ? `set by you (was ${apx(x.slMan.from)})` : sl0 != null && Number(sl0) !== Number(p.sl) ? `started at ${apx(sl0)}` : `${usd(-(p.risk0 || p.risk_amount), true)} if hit`}</span></dd></div>
+      <div><dt><i class="dash" style="--c:${KC.tp}"></i>Profit taking</dt><dd style="font-size:15px">${takes ? esc(takes) : p.tp != null ? `Target ${apx(p.tp)}` : 'No fixed target'}<span>${esc(p.target === 'trailing' ? 'trailing stop' : p.target || '')}</span></dd></div>
+      <div><dt>Result</dt>${res}</div></dl>`;
+  }
+  function tdSteps(src, b, p, parts) {
+    const B = tdBot(src, b) || {}, buy = p.direction === 'BUY', x = p.x || {}, st = [];
+    const about = src === 'xv' ? B.about : `${FOLLOWS[b] || ''}${BRIEF[b] ? ` (${BRIEF[b]})` : ''}`;
+    if (about) st.push(['What this bot does', esc(about)]);
+    let why = cap(plainWhy(String(p.why || '').replace(/^extra trade \(near miss[^)]*\): /, '')));
+    if (p.activated) why = `You opened it by hand from a setup the bot had skipped. ${cap(String(p.why || '').replace(/^you activated a setup it skipped /, 'It had skipped it '))}.`;
+    else if (p.asked) why = `It was a close call, so the bot asked you on your phone and you said yes. ${why}`;
+    else if (p.extra) why = `An extra trade at 0.25% risk (the bot aims for 20 trades a day): a near miss of its own rule. ${why}`;
+    const T = p.ta || {}, read = [T.trend && `trend: ${T.trend}`, T.candle && `last candle: ${T.candle}`, T.wave && `waves: ${T.wave}`, T.d1 && `daily chart: ${T.d1}`, T.h4 && `4-hour chart: ${T.h4}`, T.rsi, T.fibz].filter(Boolean);
+    if (p.uid) why += ` Tradepedia signal${p.strategy ? `: ${esc(p.strategy)}` : ''}${p.score != null ? `, strength ${p.score}/10` : ''}.`;
+    st.push([`Why it ${buy ? 'bought' : 'sold'}`, `${esc(why || 'No reason was noted.')}${read.length ? `<br><span class="muted">What it read on the chart: ${esc(read.join('; '))}.</span>` : ''}`]);
+    const o = p.own || {}, sl0 = x.sl0 ?? (o.trail && o.trail.sl0) ?? (o.vol && o.vol.sl0) ?? p.sl, risk = p.risk0 || p.risk_amount;
+    const takes = x.takes && x.takes.length ? ` It books ${x.takes.map((t) => `${Math.round(t.share * 100)}% of the trade at ${apx(t.px)}`).join(' and ')}${x.be === 'first' ? ', then moves the stop to break-even' : ''}.` : '';
+    const runner = x.runner === 'trail' || o.trail ? ` Once the price has moved its way by the stop distance, the stop ${(o.trail && o.trail.be) || x.be === '1R' ? 'goes to break-even and then ' : ''}follows 1.5 average candles behind the best price.`
+      : x.runner === 'vol' || o.vol ? ` ${x.takes && x.takes.length ? 'The rest rides' : 'It rides'} Wilder's volatility exit: a candle that closes 3 average candles back from the best close ends it.` : '';
+    const deadline = x.deadline ? ` If nothing ends it by ${when(new Date(x.deadline).toISOString())}, it closes at the market price.` : '';
+    st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots${parts.length ? ` (${x.takes ? 'first' : 'at the start'} ${p.vol0 || ''})` : ''}. <b>Stop at ${apx(sl0)}</b>: if the price gets there it gets out, losing about ${usd(risk)}.${p.tp != null ? ` <b>Target ${apx(p.tp)}</b>.` : ''}${takes}${runner}${deadline}${x.slMan ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} the stop is yours (${apx(x.slMan.px)})</b>: the bot no longer moves it.` : ''}`]);
+    const ev = parts.map((c) => `${when(c.closed_at)}: ${c.volume} lots closed at ${apx(c.exit)} (${esc(endWord(c.reason))}), <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span>`);
+    if (p._open) ev.push(`Still open with ${p.volume} lots.${p.floating != null ? ` At the last check: <span class="${tone(p.floating)}">${usd(p.floating, true)}</span>.` : ''}`);
+    else ev.push(`${when(p.closed_at)}: ${p.volume} lots closed at ${apx(p.exit)} (${esc(endWord(p.reason))}), <span class="${tone(p.pnl)}">${usd(p.pnl, true)}</span>.`);
+    st.push(['What happened', ev.join('<br>')]);
+    return st;
+  }
+  function tdManual(p) {
+    const x = p.x || {}, lots = p.volume, half = Math.floor((lots / 2 + 1e-9) * 100) / 100;
+    const be = p.direction === 'BUY' ? p.entry : p.entry - (p.spread || 0);
+    return `<section class="td-man" aria-labelledby="tdManH"><h3 class="mini" id="tdManH">Change it by hand</h3>
+      <form class="td-row" id="tdStopForm"><label>Stop-loss <input name="price" inputmode="decimal" autocomplete="off" value="${esc(p.sl)}" aria-describedby="tdManNote"></label>
+        <button class="btn primary" type="submit">Move stop</button><button class="btn" type="button" id="tdBE" data-px="${esc(be)}">Stop to break-even (${apx(be)})</button></form>
+      <div class="td-row"><button class="btn" type="button" id="tdHalf"${half >= 0.01 ? '' : ' disabled'}>Take profit now: close half${half >= 0.01 ? ` (${half} lots)` : ' (lot too small)'}</button>
+        <button class="btn danger" type="button" id="tdCloseNow">Close the trade</button></div>
+      <p class="sub" id="tdManNote" style="margin:0">${x.slMan ? 'You set this stop: the bot no longer moves it.' : 'After you move the stop, the bot stops trailing it; its profit-taking levels and Wilder\'s exit still work.'} Prices are Yahoo's (close to XM's).</p>
+    </section>`;
+  }
+  async function openTD(src, b, id) {
+    const { list, k, p } = tdFind(src, b, id);
+    if (!p) return;
+    tdAt = { src, b, id: p.id };
+    const dlg = $('td');
+    if (!dlg.open) dlg.showModal();
+    if ($('why').open) $('why').close();
+    const parts = tdParts(src, b, p), tf = tfOf(p);
+    $('tdKicker').textContent = `${tdName(src, b)} · trade ${k + 1} of ${list.length}`;
+    $('tdNewer').disabled = k <= 0; $('tdOlder').disabled = k >= list.length - 1;
+    $('tdTitle').innerHTML = `<span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}${p.activated ? ' <span class="pill">opened by you</span>' : ''}`;
+    $('tdSub').textContent = `${tfW(tf)} chart · opened ${when(p.opened_at)}${p._open ? ' · still open' : ` · closed ${when(p.closed_at)}`}`;
+    const tv = window.TradeTV && TradeTV.link(p.symbol, tf, p.market);
+    const man = src === 'xv' && b === 'c5v3' && p._open && !p.uid;
+    $('tdBody').innerHTML = `<div style="display:grid;gap:24px">${tdFacts(p, parts)}
+      <div><div class="td-chart" id="tdChart" role="img" aria-label="${esc(`${p.market || p.symbol}, ${tfW(tf)} candles around the trade, with its entry, stop and exit`)}"><div class="why-load">Loading the chart…</div></div>
+        <p class="td-cap" id="tdCap"></p></div>
+      ${man ? tdManual(p) : ''}
+      <ol class="why-steps">${tdSteps(src, b, p, parts).map(([h, t]) => `<li><b>${h}</b><p>${t}</p></li>`).join('')}</ol>
+      ${tv ? `<a class="btn td-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : '<p class="why-note">No TradingView chart is known for this market.</p>'}</div>`;
+    $('tdBody').scrollTop = 0;
+    tdDraw(p, parts, tf);
+  }
+  async function tdDraw(p, parts, tf) {
+    const box = $('tdChart'), myId = p.id;
+    if (tdChart) { try { tdChart.remove(); } catch (e) { /* gone */ } tdChart = null; }
+    const y = yahooOf(p), off = (p.x && p.x.off) || (p.own && p.own.off) || 0;
+    const q = p.uid ? `candles&uid=${encodeURIComponent(p.uid)}&sym=${encodeURIComponent(p.symbol)}`
+      : y ? `candles&y=${encodeURIComponent(y)}&tf=${encodeURIComponent(tf)}&from=${Date.parse(p.opened_at)}&to=${p.closed_at ? Date.parse(p.closed_at) : Date.now()}&off=${off}` : null;
+    if (!q) { box.innerHTML = '<p class="why-note">No price chart for this market.</p>'; return; }
+    let LW, d;
+    try { [LW, d] = await Promise.all([loadLW(), api(q)]); }
+    catch (e) { if (e.message !== 'locked' && tdAt && tdAt.id === myId) box.innerHTML = `<p class="why-note">No chart right now: ${esc(e.message)}</p>`; return; }
+    if (!tdAt || tdAt.id !== myId || !$('td').open) return;
+    if (!d.candles || !d.candles.length) { box.innerHTML = '<p class="why-note">No candles for this period.</p>'; return; }
+    box.innerHTML = '';
+    const ref = Math.abs(d.candles[d.candles.length - 1][4]) || 1, digits = Math.min(6, Math.max(2, 4 - Math.floor(Math.log10(ref)) + (ref < 10 ? 1 : 0)));
+    const c = newChart(LW, box, { tf: d.tf, digits, rows: d.candles.map((k) => [k[0] * 1000, k[1], k[2], k[3], k[4]]) }, false);
+    tdChart = c.chart;
+    const x = p.x || {}, o = p.own || {}, lines = [];
+    const add = (price, color, style, title) => { if (price == null || !Number.isFinite(Number(price))) return; c.series.createPriceLine({ price: Number(price), color, lineWidth: 2, lineStyle: style, axisLabelVisible: true, title }); lines.push(Number(price)); };
+    add(p.entry, KC.entry, 0, 'Entry');
+    const sl0 = x.sl0 ?? (o.trail && o.trail.sl0) ?? (o.vol && o.vol.sl0);
+    if (sl0 != null && Number(sl0) !== Number(p.sl)) add(sl0, KC.stop, 2, 'First stop');
+    add(p.sl, KC.stop, 0, x.slMan ? 'Your stop' : p._open ? 'Stop now' : 'Last stop');
+    (x.takes || []).forEach((t, i) => add(t.px, KC.tp, 2, `Take ${Math.round(t.share * 100)}%`));
+    if (p.tp != null) add(p.tp, KC.tp, 0, 'Target');
+    if (!p._open && p.exit != null) add(p.exit, KC.level, 1, 'Exit');
+    fitLevels(c.series, () => lines);
+    // markers at the candle each event fell in
+    const times = d.candles.map((k) => toSec(k[0] * 1000));
+    const at = (iso) => { const t = toSec(Date.parse(iso)); let best = times[0]; for (const s of times) if (s <= t) best = s; return best; };
+    const buy = p.direction === 'BUY';
+    const mk = [{ time: at(p.opened_at), position: buy ? 'belowBar' : 'aboveBar', color: KC.entry, shape: buy ? 'arrowUp' : 'arrowDown', text: buy ? 'Buy' : 'Sell' },
+      ...parts.map((c2) => ({ time: at(c2.closed_at), position: buy ? 'aboveBar' : 'belowBar', color: KC.tp, shape: 'circle', text: 'Part' })),
+      ...(p._open ? [] : [{ time: at(p.closed_at), position: buy ? 'aboveBar' : 'belowBar', color: (p.pnl || 0) >= 0 ? KC.tp : KC.stop, shape: 'circle', text: 'Out' }])]
+      .filter((m) => m.time != null).sort((a, b2) => a.time - b2.time);
+    c.series.setMarkers(mk);
+    $('tdCap').textContent = `${d.feed === 'tp' ? "XM's prices via Tradepedia" : "Yahoo's prices (they can differ a little from XM's)"} · ${tfW(d.tf)} candles${d.note ? ` · ${d.note}` : ''}. Blue: entry. Red: stop (dashed: where it started). Green: profit taking. Grey dots: the exit.`;
+  }
+  async function tdAct(body, okMsg) {
+    const { b, id } = tdAt || {};
+    try {
+      const j = await apiPost(body.op || 'xv-manual', { bot: b, id, ...body, op: undefined });
+      XV = await api('xv-state'); renderXV(); toast(okMsg(j));
+      const f = tdFind('xv', b, id);
+      if (f.p) openTD('xv', b, f.p.id); else $('td').close();
+    } catch (err) { if (err.message !== 'locked') toast(err.message); }
+  }
+  $('td').addEventListener('submit', (e) => {
+    if (e.target.id !== 'tdStopForm') return;
+    e.preventDefault();
+    const v = parseFloat(String(e.target.price.value).replace(/,/g, ''));
+    if (!(v > 0)) { toast('Type the new stop price'); return; }
+    e.target.querySelector('[type=submit]').disabled = true;
+    tdAct({ act: 'stop', price: v }, (j) => `Stop moved to ${apx(j.sl)}${j.risk != null ? (j.locked ? ` (locks in about ${usd(j.risk)})` : ` (about ${usd(j.risk)} at risk)`) : ''}`);
+  });
+  $('td').addEventListener('click', (e) => {
+    if (e.target.id === 'tdBE') { e.target.disabled = true; tdAct({ act: 'stop', price: Number(e.target.dataset.px) }, (j) => `Stop at break-even (${apx(j.sl)})`); return; }
+    if (e.target.id === 'tdHalf') {
+      if (!confirm('Close half of this trade now at today\'s price? The rest keeps running.')) return;
+      e.target.disabled = true; tdAct({ act: 'half' }, (j) => `${j.all ? 'Closed' : `Half (${j.volume} lots) closed`} at ${apx(j.exit)}: ${usd(j.pnl, true)}`); return;
+    }
+    if (e.target.id === 'tdCloseNow') {
+      if (!confirm('Close this trade now at today\'s price?')) return;
+      e.target.disabled = true; tdAct({ op: 'xv-close' }, (j) => (j.closed && j.closed[0] ? `Closed: ${usd(j.closed[0].pnl, true)}` : j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done')); return;
+    }
+    if (e.target === $('td')) $('td').close();   // a tap on the backdrop
+  });
+  const tdStep = (dir) => { if (!tdAt) return; const { list, k } = tdFind(tdAt.src, tdAt.b, tdAt.id); const n = list[k + dir]; if (n) openTD(tdAt.src, tdAt.b, n.id); };
+  $('tdNewer').addEventListener('click', () => tdStep(-1));
+  $('tdOlder').addEventListener('click', () => tdStep(1));
+  $('tdClose').addEventListener('click', () => $('td').close());
+  $('td').addEventListener('close', () => { tdAt = null; if (tdChart) { try { tdChart.remove(); } catch (e) { /* gone */ } tdChart = null; } });
+  // See why buttons anywhere on the page
+  document.addEventListener('click', (e) => { const t = e.target.closest('[data-td]'); if (t) openTrade(t.dataset.td); });
+
   // ---- the new versions (12 Dec, client email; api/_lib/versions.js, xv:* keys) ----
   let XV = null, xvBot = 'c5v2', xvTab = 'open';
   const XV_GROUPS = [['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'], ['Scalper', ['sc2'], 'var(--c-sc)'],
@@ -1951,18 +2189,19 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <button class="btn" type="button" data-xvbot="${b}">Its trades and decisions</button>
     </article>`;
   }
+  const xvWhy = (p) => `<button class="why-btn sm" type="button" data-td="${esc(`xv:${xvBot}:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>`;
   function xvRows() {
     const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
-      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td>${p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td></tr>`).join('')}</tbody></table></div>`;
+      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td>${p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (xvTab === 'closed') {
       if (!B.closed.length) return '<p class="funnel">No closed trades yet.</p>';
-      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Closed</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Lots</th><th>Why</th><th class="n">Profit</th><th class="n">Balance</th></tr></thead><tbody>${B.closed.slice(0, 150).map((c) => `<tr><td>${when(c.closed_at)}</td><td>${mk(c)}</td><td>${side(c.direction)}</td><td class="n">${apx(c.entry)}</td><td class="n">${apx(c.exit)}</td><td class="n">${c.volume}${c.part ? ' (part)' : ''}</td><td>${esc(c.reason)}</td><td class="n ${tone(c.pnl)}">${usd(c.pnl, true)}</td><td class="n">${usd(c.balance_after)}</td></tr>`).join('')}</tbody></table></div>`;
+      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Closed</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Lots</th><th>Why</th><th class="n">Profit</th><th class="n">Balance</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.closed.slice(0, 150).map((c) => `<tr><td>${when(c.closed_at)}</td><td>${mk(c)}</td><td>${side(c.direction)}</td><td class="n">${apx(c.entry)}</td><td class="n">${apx(c.exit)}</td><td class="n">${c.volume}${c.part ? ' (part)' : ''}</td><td>${esc(c.reason)}</td><td class="n ${tone(c.pnl)}">${usd(c.pnl, true)}</td><td class="n">${usd(c.balance_after)}</td><td>${xvWhy(c)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (!B.log.length) return '<p class="funnel">No decisions yet: it judges each candle (or signal) after it closes.</p>';
-    const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked' };
+    const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked', asked: 'Asked you', closed: 'Closed by you', 'half-taken': 'Half taken by you', 'stop-moved': 'Stop moved by you' };
     return `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${B.log.map((e) => `<tr><td>${when(e.at)}</td><td>${mk(e)}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${ACT[e.act] || esc(e.act)}</td><td>${esc(e.why || '')}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -1996,7 +2235,16 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const tradeRow = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}${p.asked ? ' <span class="pill">you said yes</span>' : ''}</div>
         <div class="t2">${p.volume} lots at ${apx(p.entry)} · stop ${apx(p.sl)} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
         <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div>
-        <button type="button" class="btn sm" data-v3close="${esc(p.id)}" aria-label="Close ${esc(side(p.direction))} ${esc(p.market || p.symbol)}">Close</button></li>`;
+        <span class="v3-acts"><button type="button" class="btn sm" data-td="${esc(`xv:c5v3:${p.id}`)}" aria-label="See why and manage: ${esc(side(p.direction))} ${esc(p.market || p.symbol)}">See why · Manage</button>
+        <button type="button" class="btn sm" data-v3close="${esc(p.id)}" aria-label="Close ${esc(side(p.direction))} ${esc(p.market || p.symbol)}">Close</button></span></li>`;
+    // setups it skipped in the last day (user 13 Dec: "activate"): open one now at today's price, with the market's risk and exit
+    const skipped = (B.log || []).filter((e) => ['passed', 'blocked'].includes(e.act) && e.side && Date.now() - Date.parse(e.at) < 86400000
+      && !B.open.some((p) => p.id === `${e.id}-m` || p.id === e.id));
+    const skipN = skipped.length;
+    skipped.splice(4);
+    const skipRow = (e) => `<li class="v3-trade"><div><div class="t1"><span class="${e.side === 'BUY' ? 'pos' : 'neg'}">${side(e.side)}</span> ${esc(e.market || e.sym)} <span class="pill">${e.act === 'blocked' ? 'held back' : 'skipped'}</span></div>
+        <div class="t2">${esc(e.tf || '')} · candle ${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div>
+        <span class="v3-acts"><button type="button" class="btn sm" data-v3act="${esc(e.id)}" aria-label="Activate: ${esc(side(e.side))} ${esc(e.market || e.sym)} now">Activate</button></span></li>`;
     return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-v3">
       <div class="hero-main">
         <div class="bot-head o1"><div>
@@ -2020,6 +2268,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div class="v3-head"><h3 class="mini" id="v3ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3>
             ${B.open.length > 1 ? '<button type="button" class="btn sm danger" id="v3CloseAll">Close all</button>' : ''}</div>
           ${B.open.length ? `<ul class="v3-trades">${B.open.map(tradeRow).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It checks the charts every 15–30 minutes.</p>'}
+        </section>
+        <section class="v3-sec o5" aria-labelledby="v3sk">
+          <div class="v3-head"><h3 class="mini" id="v3sk">Skipped setups${skipN ? ` (${skipN})` : ''}</h3></div>
+          <p class="sub" style="margin:0">Setups it passed on in the last day. Activate opens one now at today's price, with that market's risk and exit plan; the stop comes from today's chart.</p>
+          ${skipped.length ? `<ul class="v3-trades">${skipped.map(skipRow).join('')}</ul>${skipN > skipped.length ? `<p class="sub" style="margin:0">The newest 4 of ${skipN}.</p>` : ''}` : '<p class="sub" style="margin:0">None in the last day.</p>'}
         </section>
       </div>
       <section class="v3-full" aria-labelledby="v3mt">
@@ -2099,6 +2352,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       saveMk(mk, { tfs: next }, tfb);
       return;
     }
+    const a = e.target.closest('[data-v3act]');
+    if (a && XV) {
+      const ent = (XV.bots.c5v3.log || []).find((x) => x.id === a.dataset.v3act);
+      if (!ent || !confirm(`Open this ${side(ent.side).toLowerCase()} on ${ent.market || ent.sym} now at today's price? It uses that market's risk and exit plan; the stop comes from today's chart.`)) return;
+      a.disabled = true; a.textContent = 'Opening…';
+      v3Do('xv-manual', { bot: 'c5v3', act: 'activate', id: ent.id }, (j) => (j.position ? `Opened: ${side(j.position.direction).toLowerCase()} ${j.position.volume} lots at ${apx(j.position.entry)}, stop ${apx(j.position.sl)}` : 'Done'));
+      return;
+    }
     const c = e.target.closest('[data-v3close]');
     if (c && XV) {
       const p = XV.bots.c5v3.open.find((x) => x.id === c.dataset.v3close);
@@ -2117,7 +2378,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
   function renderXV() {
     if (!XV) return;
-    if (VIEW === 'main') { $('v3main').innerHTML = v3Card(); drawV3(); return; }   // the bots home (13 Dec): V3 on top of the main bots
+    if (VIEW === 'main') { $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); return; }   // the bots home (13 Dec): V3 on top of the main bots
     $('versions').innerHTML = `${v3Card()}<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>
       ${XV_GROUPS.map(([g, bs]) => [g, bs.filter((b) => b !== 'c5v3')]).filter(([, bs]) => bs.length).map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
       <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
@@ -2131,6 +2392,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
     drawV3();
+    tryOpen();
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-xvbot]');
@@ -2152,7 +2414,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   async function refresh() {
     if (VIEW === 'versions') { refreshAsst(); return refreshXV(); }
     refreshXV();
-    try { S = await api('state'); render(); }
+    try { S = await api('state'); render(); tryOpen(); }
     catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
   }
   $('checkBtn').addEventListener('click', async () => {

@@ -196,23 +196,28 @@ function walkX(p, bars, chart, nowMs) {
   const x = p.x, side = p.direction === 'BUY' ? 1 : -1, sd = Math.abs(p.entry - x.sl0), sp = p.spread || 0;
   const beAt = side > 0 ? p.entry : p.entry - sp;   // not rounded: a touch of the exact level counts (lab parity)
   let stop = x.sl0, best = p.entry, bestC = p.entry, vstop = null, last = null, firstTake = false;
+  // a stop you set by hand (Chart reader 5 V3, 13 Dec: x.slMan { px, at }): from the first bar after the change your stop
+  // replaces the bot's, and the bot stops moving it (no trail, no break-even); profit taking and Wilder's exit still work
+  const man = x.slMan && Number.isFinite(x.slMan.px) ? x.slMan : null;
+  let manOn = false;
   const events = [];
   for (const [t, h, l, c, len] of bars) {
     if (t < Date.parse(p.opened_at)) continue;
     if (t + len > x.deadline) break;
+    if (man && !manOn && t >= man.at) { stop = man.px; manOn = true; }
     if (side > 0 ? l <= stop : h >= stop) {
-      const why = stop === x.sl0 ? 'stop-loss' : Math.abs(stop - beAt) < 1e-12 ? 'break-even' : 'trailing-stop';
+      const why = manOn ? 'your-stop' : stop === x.sl0 ? 'stop-loss' : Math.abs(stop - beAt) < 1e-12 ? 'break-even' : 'trailing-stop';
       return { events, exit: { price: stop, reason: why, at: Math.min(t + len, nowMs) }, sl: stop, vstop };
     }
     (x.takes || []).forEach((tk, k) => {
       if (tk.hit != null) { if (!firstTake) firstTake = true; return; }
       if (side > 0 ? h >= tk.px : l <= tk.px) { tk.hit = t + len; events.push({ kind: 'take', k, price: tk.px, at: Math.min(t + len, nowMs) }); firstTake = true; }
     });
-    if (x.be === 'first' && firstTake) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
+    if (x.be === 'first' && firstTake && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
     last = c; best = side > 0 ? Math.max(best, h) : Math.min(best, l);
     const up1R = side * (best - p.entry) >= sd;
-    if (x.be === '1R' && up1R) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
-    if (x.runner === 'trail' && (t + len - (x.off || 0)) % HOUR === 0 && up1R) {
+    if (x.be === '1R' && up1R && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
+    if (x.runner === 'trail' && !manOn && (t + len - (x.off || 0)) % HOUR === 0 && up1R) {
       const ts = Number((best - side * 1.5 * x.atr).toPrecision(8));
       stop = side > 0 ? Math.max(stop, ts) : Math.min(stop, ts);
     }
@@ -228,7 +233,7 @@ function walkX(p, bars, chart, nowMs) {
     }
   }
   if (x.deadline <= nowMs) return { events, exit: { price: last != null ? last : p.entry, reason: 'time-limit', at: x.deadline }, sl: stop, vstop };
-  return { events, exit: null, sl: stop, vstop };
+  return { events, exit: null, sl: man && !manOn ? man.px : stop, vstop };
 }
 // The chart of the trade for Wilder's exit: candles of its timeframe built from the bars, ATR(7), indexed by closing time
 // (only when the bar that ends the candle exists).
@@ -412,7 +417,7 @@ async function run(opts = {}) {
     }
 
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
-    const open = (b, p, logEntry) => { if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl }); };
+    const open = (b, p, logEntry) => { if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
     const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
     // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
@@ -588,7 +593,7 @@ async function run(opts = {}) {
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
         accts[b].positions.push(r.p); marks[r.p.id] = r.p.entry; writes.opens.push({ b, p: r.p });
-        writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl });
+        writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl, entry: r.p.entry });
         Q[b].extra++; want--; extraTaken[b] = (extraTaken[b] || 0) + 1;
       }
     }
@@ -760,6 +765,117 @@ async function setView(body, deps = {}) {
   return { ok: true, views, closed };
 }
 
+// ---- Chart reader 5 V3 by hand, part 2 (user 13 Dec: "options for its trade to be manual like activate / close / take-profit /
+// stop-loss"; chose: Activate = open a setup it skipped, Take profit = close half now) ----
+const MANUAL_BOTS = ['c5v3'];
+const ACTIVATE_MS = DAY;   // a skipped setup can be opened by hand for one day after its candle closed
+async function readPos(b, id) { const v = await db().hget(X.pos(b), id); return v ? parse(v) : null; }
+async function logIt(b, e) { await db().lpush(X.log(b), e); await db().ltrim(X.log(b), 0, KEEP_LOG - 1); }
+
+// Move the stop of one open trade to a price you pick. It must sit on the losing side of today's price (a stop the price has
+// already passed would close the trade at once: use Close for that). From then on the bot no longer trails it.
+async function moveStop(b, id, price, { fetchChart = require('./market').fetchChart, nowMs = Date.now() } = {}) {
+  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+  const px = Number(price);
+  if (!(px > 0)) return { error: 'type the new stop price' };
+  return withLock(async () => {
+    const p = await readPos(b, String(id || ''));
+    if (!p) return { error: 'That trade is no longer open.' };
+    let now;
+    try { now = await livePrice(p, fetchChart); } catch (e) { return { error: e.message }; }
+    const s = p.direction === 'BUY' ? 1 : -1, dg = (INSTRUMENTS[p.symbol] || {}).digits ?? 5;
+    if (s * (now - px) <= 0) return { error: `a ${p.direction === 'BUY' ? 'buy' : 'sell'}'s stop must be ${p.direction === 'BUY' ? 'below' : 'above'} today's price (${round(now, dg)}). To get out now, use Close.` };
+    const before = p.sl, v = round(px, dg);
+    p.sl = v; p.x = { ...p.x, slMan: { px: v, at: nowMs, from: before } };
+    await db().hset(X.pos(b), { [p.id]: p });
+    let risk = null;
+    try { risk = round(Math.abs(pnl(p.symbol, p.direction, p.volume, p.entry, v + (s < 0 ? p.spread || 0 : 0))), 2); } catch (e) { /* shown without */ }
+    const locked = s * (v - p.entry) >= 0;
+    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: 'stop-moved', stop: v,
+      why: `stop moved by you from ${before} to ${v}${risk != null ? (locked ? ` (locks in about $${risk.toFixed(2)})` : ` (about $${risk.toFixed(2)} at risk)`) : ''}` });
+    return { ok: true, id: p.id, sl: v, from: before, risk, locked };
+  });
+}
+
+// Take profit now: close half of one open trade at today's price (the rest keeps running on its plan).
+async function takeHalf(b, id, { fetchChart = require('./market').fetchChart, nowMs = Date.now() } = {}) {
+  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+  return withLock(async () => {
+    const p = await readPos(b, String(id || ''));
+    if (!p) return { error: 'That trade is no longer open.' };
+    await registry.ready([p.symbol]);
+    const v = lotSplit(p.symbol, p.volume, 0.5, p.volume);
+    if (!v) return { error: `${p.volume} lots is the smallest size: it cannot be split. Use Close to take it all.` };
+    let price;
+    try { price = await livePrice(p, fetchChart); } catch (e) { return { error: e.message }; }
+    const bal = await db().get(X.bal(b)), acct = { balance: bal == null ? V[b].start : Number(bal) };
+    const all = v >= p.volume - 1e-9;
+    const r = book(p, v, price, all ? 'closed by you' : 'half taken by you', nowMs, acct);
+    if (!r) return { error: 'could not price it' };
+    if (all) { if (!(await db().hdel(X.pos(b), p.id))) return { error: 'That trade is no longer open.' }; }
+    else { p.volume = Number((p.volume - v).toFixed(6)); await db().hset(X.pos(b), { [p.id]: p }); }
+    await db().incrbyfloat(X.bal(b), r.profit);
+    await db().lpush(X.closed(b), { ...r.rec, part: !all });
+    await db().ltrim(X.closed(b), 0, KEEP_CLOSED - 1);
+    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: all ? 'closed' : 'half-taken',
+      why: `${all ? 'closed' : `half (${v} lots) taken`} by you at ${r.rec.exit}: ${r.profit >= 0 ? '+' : '-'}$${Math.abs(r.profit).toFixed(2)}` });
+    return { ok: true, id: p.id, volume: v, left: all ? 0 : p.volume, exit: r.rec.exit, pnl: r.profit, all };
+  });
+}
+
+// Activate: open a setup Chart reader 5 V3 skipped (passed or held back) in the last day, at today's price, at the market's
+// risk and exit plan. The stop comes from today's chart: the wave count's stop when the setup is still there, otherwise 1.5
+// average candles away (as the extra trades). Refused when the setup is older than a day or the market already has it open.
+async function activate(b, logId, { fetchChart = require('./market').fetchChart, nowMs = Date.now() } = {}) {
+  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+  return withLock(async () => {
+    const log = ((await db().lrange(X.log(b), 0, KEEP_LOG - 1)) || []).map(parse);
+    const e = log.find((x) => x.id === logId && ['passed', 'blocked'].includes(x.act) && x.side);
+    if (!e) return { error: 'That setup was not found (only skipped setups with a direction can be opened).' };
+    if (nowMs - Date.parse(e.at) > ACTIVATE_MS) return { error: 'That setup is over a day old: too late to open it.' };
+    const mk = String(e.id).split('-')[1], m = own.MARKETS[mk] || own.ALL[mk], tf = own.TFS[e.tf];
+    if (!m || !tf) return { error: 'unknown market or chart' };
+    const id = `${e.id}-m`;
+    const posH = (await db().hgetall(X.pos(b))) || {};
+    const positions = Object.values(posH).map(parse);
+    if (positions.some((p) => p.id === id || p.id === e.id)) return { error: 'You already opened this one.' };
+    const s = e.side === 'BUY' ? 1 : -1;
+    let hourly, price;
+    try {
+      const h = await fetchChart(m.yahoo, '60m', '3mo');
+      hourly = h.candles.filter((q) => q.t + HOUR <= nowMs && q.h >= q.l).map((q) => [q.t, q.o, q.h, q.l, q.c]);
+      price = (await fetchChart(m.yahoo, '5m', '1d')).price;
+    } catch (err) { return { error: `no prices right now (${err.message})` }; }
+    if (!(price > 0)) return { error: 'no price right now' };
+    const cand = own.latestCandle(hourly, tf, nowMs, 0);
+    if (!cand || cand.none) return { error: 'not enough candles to set a stop' };
+    const jd = own.judge(cand.window), atr = jd.atr || chartread.atr(cand.window);
+    if (!(atr > 0)) return { error: 'the candles have no range' };
+    const waveStop = jd.take && jd.side === e.side && jd.stop != null && s * (price - jd.stop) >= 0.3 * atr && s * (price - jd.stop) <= 5 * atr;
+    const stop = waveStop ? jd.stop : price - s * 1.5 * atr;
+    await registry.ready([m.symbol]);
+    let sym = m.symbol;
+    try { const r = await registry.ensure(m.symbol, { ref: price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
+    const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = m.spread != null ? m.spread : round(m.bp / 1e4 * price, dg);
+    const manual = cleanSettings(await db().get(X.settings)), per = manual.per[mk] || manual;
+    const bal = await db().get(X.bal(b)), snap = (await db().get(X.snap)) || {};
+    const acct = { balance: bal == null ? V[b].start : Number(bal), positions };
+    const size = experiment.sizeCore(acct, snap.marks || {}, { sym, label: m.name, direction: e.side, en: price, sl: stop, tp: null, spread, sellSpreadInRisk: false,
+      rules: rulesFor(per.risk, V[b].maxRisk) }, new Date(nowMs));
+    if (!size.ok) return { error: `not opened: ${size.why}` };
+    const F = jd.take && jd.side === e.side ? fibElliott(cand.window, jd, price) : fibSwing(cand.window, s, atr, price), pl = planOf(per.exit, F);
+    const p = { id, symbol: sym, market: m.name, direction: e.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
+      target: EXIT_NAMES[per.exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: e.tf, spread, activated: true,
+      x: { mk, yahoo: m.yahoo, tf, off: 0, candle: e.at, exit: per.exit, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
+        takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nowMs + own.HOLD * tf * 60000, fib: F.map((v) => round(v, dg)) },
+      ...(jd.info ? { ta: jd.info } : {}),
+      why: `you activated a setup it skipped (${e.why || 'no reason noted'}); stop ${waveStop ? "at the wave count's stop" : '1.5 average candles away'}` };
+    await db().hset(X.pos(b), { [p.id]: p });
+    await logIt(b, { id: p.id, at: isoOf(nowMs), sym: p.symbol, market: p.market, side: p.direction, tf: p.tf, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry, why: p.why });
+    return { ok: true, position: p };
+  });
+}
+
 // ---- for the page ----
 async function state({ closedN = 200, logN = 80 } = {}) {
   const [meta, snap, pick, settings, ...rest] = await Promise.all([db().get(X.meta), db().get(X.snap), db().get(X.pick), db().get(X.settings),
@@ -788,4 +904,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { moveStop, takeHalf, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

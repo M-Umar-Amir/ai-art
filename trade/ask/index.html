@@ -39,12 +39,17 @@ a{color:var(--blue)}
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (v) => (v == null ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) >= 100 ? 2 : 5 }));
   let q = null, tick = null;
-  const WORD = { taken: 'Done: the trade is open.', no: 'Skipped. The bot will not take it.', expired: 'Too late: the 15 minutes are over, so it was skipped.', refused: 'Not opened.' };
+  const WORD = { yes: 'Test worked: you tapped Yes.', taken: 'Done: the trade is open.', no: 'Skipped. The bot will not take it.', expired: 'Too late: the 15 minutes are over, so it was skipped.', refused: 'Not opened.' };
   function render() {
     clearInterval(tick);
     const side = q.side === 'BUY' ? 'Buy' : 'Sell';
     const open = q.status === 'open';
-    m.innerHTML = `<p class="eyebrow">${esc(q.botName)} is not sure</p>
+    if (q.test) {   // the test question (13 Dec): same buttons, nothing traded
+      m.innerHTML = `<p class="eyebrow">Test question</p><h1>Do the buttons work?</h1>
+        <div class="card"><p class="why">${esc(q.why)}</p></div>
+        ${open ? '<p class="timer" id="timer"></p>' : `<p class="done${q.status === 'expired' ? '' : ' ok'}">${esc(q.status === 'no' ? 'Test worked: you tapped No.' : WORD[q.status] || q.status)}${q.result ? `<br><span class="why">${esc(q.result)}</span>` : ''}</p>`}
+        <div class="btns">${open ? '<button class="yes" id="yes">Yes</button><button class="no" id="no">No</button>' : '<a href="/trade?tab=settings">Back to the Trade Desk</a>'}</div>`;
+    } else m.innerHTML = `<p class="eyebrow">${esc(q.botName)} is not sure</p>
       <h1><span class="side-${esc(q.side)}">${side}</span> ${esc(q.market)}?</h1>
       <div class="card">
         <div class="row"><span>Price when asked</span><b>${num(q.entry)}</b></div>

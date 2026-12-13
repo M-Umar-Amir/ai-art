@@ -18,7 +18,7 @@ const { db } = require('./store');
 
 const TTL_MS = 15 * 60000;
 const PER_BOT_DAY = 3, PER_DAY = 12;
-const K = { q: (id) => `ask:q:${id}`, day: (d) => `ask:day:${d}`, subs: 'push:subs' };
+const K = { q: (id) => `ask:q:${id}`, day: (d) => `ask:day:${d}`, subs: 'push:subs', lastTest: 'ask:test:last' };
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
@@ -85,6 +85,27 @@ async function create(q, nowMs, { send = sendAll } = {}) {
   return { ...rec, sent };
 }
 
+// A test question (user 13 Dec: "for notification test add a yes/no as well so we can check"): the same two buttons as a
+// real question, but nothing is traded and no daily limit is used. Your answer comes back as a second notification
+// ("Test worked: you tapped Yes") and shows on the page, so you know the buttons reach the desk.
+async function createTest(nowMs = Date.now(), { send = sendAll } = {}) {
+  const id = `a${nowMs.toString(36)}${crypto.randomBytes(3).toString('hex')}`;
+  const token = crypto.randomBytes(12).toString('hex');
+  const rec = { id, token, test: true, engine: 'test', bot: 'test', botName: 'Test', market: 'Test question', side: 'BUY', entry: null, stop: null,
+    why: 'This is only a test of the Yes and No buttons. Nothing will be traded.', status: 'open',
+    asked_at: new Date(nowMs).toISOString(), expires_at: new Date(nowMs + TTL_MS).toISOString() };
+  await db().set(K.q(id), rec, { ex: 86400 });
+  await db().set(K.lastTest, id, { ex: 86400 });
+  const sent = await send({
+    title: 'Test: do the Yes / No buttons work?',
+    body: 'Tap Yes or No. Nothing is traded. A second alert will say which one reached the desk. (iPhone: tap here, then pick on the page.)',
+    tag: id, data: { id, t: token, url: `/trade/ask?id=${id}&t=${token}` },
+    actions: [{ action: 'yes', title: 'Yes' }, { action: 'no', title: 'No' }],
+  });
+  return { ...pub(rec), sent };
+}
+async function lastTest() { const id = await db().get(K.lastTest); return id ? pub(await get(id)) : null; }
+
 async function get(id) { return /^a[a-z0-9]{6,30}$/.test(String(id || '')) ? parse(await db().get(K.q(id))) : null; }
 
 function sameToken(a, b) {
@@ -103,6 +124,12 @@ async function answer(id, token, yes, nowMs = Date.now(), { opener } = {}) {
   }
   // one answer only, even with two phones tapping at once
   if (!(await db().set(`ask:lock:${id}`, 1, { nx: true, ex: 120 }))) return { q: pub(q), already: true };
+  if (q.test) {
+    q.status = yes ? 'yes' : 'no'; q.answered_at = new Date(nowMs).toISOString();
+    q.result = `Test only: the desk got your ${yes ? 'Yes' : 'No'} ${Math.max(1, Math.round((nowMs - Date.parse(q.asked_at)) / 1000))} seconds after the alert. No trade was opened.`;
+    await db().set(K.q(id), q, { ex: 86400 });
+    return { q: pub(q) };
+  }
   if (!yes) { q.status = 'no'; q.answered_at = new Date(nowMs).toISOString(); await db().set(K.q(id), q, { ex: 86400 }); return { q: pub(q) }; }
   let r;
   try { r = opener ? await opener(q) : { error: 'no opener' }; } catch (e) { r = { error: e.message }; }
@@ -159,7 +186,7 @@ async function openOne(q, { fetchChart = require('./market').fetchChart, nowMs =
 }
 
 // what the answer page may show (no token, no prepared position)
-const pub = (q) => q && ({ id: q.id, bot: q.bot, botName: q.botName, market: q.market, side: q.side, entry: q.entry, stop: q.stop, why: q.why,
+const pub = (q) => q && ({ id: q.id, test: !!q.test, bot: q.bot, botName: q.botName, market: q.market, side: q.side, entry: q.entry, stop: q.stop, why: q.why,
   status: q.status, result: q.result || null, asked_at: q.asked_at, expires_at: q.expires_at, answered_at: q.answered_at || null });
 
 // ---- phones (Web Push) ----
@@ -205,4 +232,4 @@ async function today(nowMs = Date.now()) {
   return { total: Number(d.total || 0), limit: PER_DAY, perBot: PER_BOT_DAY, questions: await recent(ids) };
 }
 
-module.exports = { sameToken, openPrepared, closeUsd, TTL_MS, PER_BOT_DAY, PER_DAY, K, closeCall, allowed, create, get, answer, pub, subscribe, unsubscribe, phones, sendAll, today, vapid };
+module.exports = { createTest, lastTest, sameToken, openPrepared, closeUsd, TTL_MS, PER_BOT_DAY, PER_DAY, K, closeCall, allowed, create, get, answer, pub, subscribe, unsubscribe, phones, sendAll, today, vapid };

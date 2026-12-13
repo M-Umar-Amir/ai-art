@@ -44,9 +44,13 @@ test('first run only marks old setups as seen; then each new setup is sent once,
   const r1 = await notify.run(NOW, { send: p.send });
   assert.equal(r1.sent, 2);
   const silver = p.got.find((m) => /Silver/.test(m.title));
-  assert.equal(silver.title, 'Silver · Buy · taken');
-  assert.match(silver.body, /Chart reader 5 taken/); assert.match(silver.body, /held back/); assert.match(silver.body, /Stop 30\.1/);
-  assert.ok(p.got.some((m) => m.title === 'EURUSD · Buy · skipped'));
+  assert.equal(silver.title, 'Silver · Buy · taken by Chart reader 5');
+  assert.match(silver.body, /Why: Textbook/); assert.match(silver.body, /Also: A\+ V2 held back/); assert.match(silver.body, /Stop 30\.1 · 1-hour chart/);
+  assert.match(silver.body, /Tap to open the trade/);
+  // a tap opens the trade itself; a skipped setup opens the Signals tab on that setup (13 Dec)
+  assert.equal(silver.data.url, '/trade?trade=' + encodeURIComponent('ta:g2'));
+  const eur = p.got.find((m) => m.title === 'EURUSD · Buy setup · skipped');
+  assert.ok(eur); assert.match(eur.data.url, /^\/trade\?tab=signals&setup=EURUSD/);
   assert.equal((await notify.run(NOW + 60000, { send: p.send })).sent, 0);   // nothing new: nothing resent
   const f = await notify.feed();
   assert.equal(f.length, 2); assert.equal(f[0].sent, 1);
@@ -60,7 +64,7 @@ test('levels: taken-only skips held/skipped; off sends nothing; bad level refuse
   log(experiment.X.log('ta'), { id: 'g', at: iso(5), market: 'Gold', side: 'SELL', act: 'took' });
   const p = phone();
   assert.equal((await notify.run(NOW, { send: p.send })).sent, 1);
-  assert.equal(p.got[0].title, 'Gold · Sell · taken');
+  assert.equal(p.got[0].title, 'Gold · Sell · taken by Chart reader 5');
   await notify.setConfig({ level: 'off' });
   log(experiment.X.log('ta'), { id: 'h', at: iso(1), market: 'Silver', side: 'SELL', act: 'took' });
   assert.equal((await notify.run(NOW, { send: p.send })).sent, 0);
@@ -78,6 +82,6 @@ test('flood guard: 10 alerts a run plus one "more" alert; old (over a day) ignor
   assert.equal(r.alerts, 11);
   const p2 = phone();
   const t = await notify.sendLatest(5, NOW, { send: p2.send });
-  assert.equal(t.sent, 5); assert.equal(p2.got.at(-1).title, 'M0 · Buy · skipped');   // newest last
+  assert.equal(t.sent, 5); assert.equal(p2.got.at(-1).title, 'M0 · Buy setup · skipped');   // newest last
   assert.equal((await notify.feed())[0].test, true);
 });

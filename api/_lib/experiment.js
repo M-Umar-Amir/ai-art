@@ -380,7 +380,7 @@ async function run(opts = {}) {
         stats[b].taken++;
         if (quota.dayOf(it._act) === Q[b].day) Q[b].own++;
         writes.opens.push({ b, p });
-        writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount });
+        writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount, entry: p.entry });
       }
     }
 
@@ -425,7 +425,7 @@ async function run(opts = {}) {
       stats[b].taken++;
       Q[b].own++;
       writes.opens.push({ b, p });
-      writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: jd.why, stop: p.sl, target: p.tp });
+      writes.logs[b].push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: jd.why, stop: p.sl, target: p.tp, entry: p.entry });
     };
     // the dollar bot's own signal (10 Dec, user: "dollar bot ... make it take 20 a day"): at each closed hourly candle of gold,
     // silver, the Nasdaq 100, WTI crude and Bitcoin, the dollar's 24-hour move as of the candle's close (dollar.leanAt). When
@@ -466,7 +466,7 @@ async function run(opts = {}) {
       if (!r.p) { stats.usd.blocked++; writes.logs.usd.push({ ...entry, act: 'blocked', why: r.why }); candidate(); return; }
       stats.usd.taken++;
       Q.usd.own++;
-      writes.logs.usd.push({ ...entry, act: 'took', risk_usd: r.p.risk_amount, why: r.p.why, stop: r.p.sl });
+      writes.logs.usd.push({ ...entry, act: 'took', risk_usd: r.p.risk_amount, why: r.p.why, stop: r.p.sl, entry: r.p.entry });
     };
     // an extra trade for a chart reader (quota.js): the candle's near miss, 0.25% risk, the bot's own exit
     const ownExtra = async (c, { rules = RULES_EXTRA, dry = false } = {}) => {
@@ -528,7 +528,7 @@ async function run(opts = {}) {
         const entry = { ...c.entry, id: `${c.entry.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
         Q[b].extra++; want--; extraTaken[b] = (extraTaken[b] || 0) + 1;
-        writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl });
+        writes.logs[b].push({ ...entry, act: 'took-extra', risk_usd: r.p.risk_amount, why: c.why, stop: r.p.sl, entry: r.p.entry });
       }
     }
 
@@ -675,7 +675,7 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q
     opened++;
     if (Q && quota.dayOf(j.entryAt) === Q.day) Q.own++;
     writes.opens.push({ b: 'sc', p });
-    writes.logs.sc.push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp });
+    writes.logs.sc.push({ ...entry, act: 'took', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp, entry: p.entry });
     const ex = scalper.exitOf(p, k);
     if (ex && ex.at <= nowMs) {                                     // it already ended on the candles we have: in its place
       const ce = { t: ex.at, kind: 0, p, ex };
@@ -708,7 +708,7 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q
       acct.positions.push(p);
       marks[p.id] = px[mk].price;
       writes.opens.push({ b: 'sc', p });
-      writes.logs.sc.push({ ...entry, act: 'took-extra', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp });
+      writes.logs.sc.push({ ...entry, act: 'took-extra', risk_usd: p.risk_amount, why: j.why, stop: p.sl, target: p.tp, entry: p.entry });
       Q.extra++; want--; extra++;
       const ex = scalper.exitOf(p, k);
       if (ex && ex.at <= nowMs) {                                   // it already ended on the candles we have

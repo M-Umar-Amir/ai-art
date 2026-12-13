@@ -8,6 +8,8 @@
 //                       op=asst-chat { message }
 //                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
 //                       The new versions (api/_lib/versions.js, 12 Dec): GET op=xv-state; POST op=xv-settings (Chart reader 5 V3's rules)
+//                       13 Dec: GET op=candles&y=&tf=&from=&to= (or &sym=&uid=): a trade's chart; POST op=xv-manual
+//                       { act: stop | half | activate, id, price } (Chart reader 5 V3 by hand)
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
@@ -49,6 +51,25 @@ module.exports = async (req, res) => {
         ? await versions.closeManual(String(b.bot || 'c5v3'), { id: b.id ? String(b.id) : null, all: b.all === true }, { fetchChart: fc })
         : await versions.setView(b, { fetchChart: fc });
       metric('trade.xv.manual', 1, { op, outcome: out.error ? 'refused' : 'ok' });
+      return res.status(out.error ? 409 : 200).json(out);
+    }
+    // "See why" charts for every trade (13 Dec): candles around one trade (no Redis reads)
+    if (req.method === 'GET' && op === 'candles') {
+      const tc = require('./_lib/tradechart');
+      const q = req.query;
+      const out = q.uid ? await tc.tpCandles({ sym: q.sym, uid: q.uid }) : await tc.candles({ y: q.y, tf: String(q.tf || 'H1'), from: q.from, to: q.to, off: q.off });
+      if (!out.error) res.setHeader('Cache-Control', 'private, max-age=60');
+      return res.status(out.status || (out.error ? 400 : 200)).json(out);
+    }
+    // Chart reader 5 V3 by hand, part 2 (13 Dec): move the stop, take half now, open a skipped setup
+    if (req.method === 'POST' && op === 'xv-manual') {
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const fc = versions.memoChart(require('./_lib/market').fetchChart), bot = String(b.bot || 'c5v3');
+      const out = b.act === 'stop' ? await versions.moveStop(bot, b.id, b.price, { fetchChart: fc })
+        : b.act === 'half' ? await versions.takeHalf(bot, b.id, { fetchChart: fc })
+        : b.act === 'activate' ? await versions.activate(bot, String(b.id || ''), { fetchChart: fc })
+        : { error: 'unknown action' };
+      metric('trade.xv.manual', 1, { op: `manual-${b.act}`, outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 409 : 200).json(out);
     }
     if (req.method === 'GET' && op === 'asst') return res.status(200).json(await assistant.state());
