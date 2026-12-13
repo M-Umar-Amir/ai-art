@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F9F9F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/trade/manifest.webmanifest">
 <title>A bot is asking · Trade Desk</title>
 <style>
@@ -28,7 +28,11 @@ button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 button:disabled{opacity:.5;cursor:default}
 .done{font-size:22px;font-weight:600;margin:0}.done.ok{color:var(--green)}
 a{color:var(--blue)}
+.btns a,main>a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:14px;background:var(--fill);color:var(--blue);font:600 17px var(--font);text-decoration:none}
+main>a{margin-top:auto}
 </style>
+<link rel="stylesheet" href="/trade/ios.css">
+<script src="/trade/ios.js" defer></script>
 </head>
 <body>
 <main id="m" aria-live="polite"><p class="eyebrow">Trade Desk</p><h1>Loading…</h1></main>
