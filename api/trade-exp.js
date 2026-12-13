@@ -68,6 +68,7 @@ module.exports = async (req, res) => {
       const run = await experiment.run({ fetchChart: fc, scalpChart: fc });
       let xv = null;
       try { xv = await versions.run({ fetchChart: fc }); } catch (e) { console.error('[trade-exp] versions', e.message); xv = { error: e.message }; }
+      try { await require('./_lib/notify').run(); } catch (e) { console.error('[trade-exp] notify', e.message); }
       try { await assistant.check(); } catch (e) { console.error('[trade-exp] assistant', e.message); }
       metric('trade.exp.run', 1, { trigger: 'page', outcome: run.skipped ? 'busy' : 'ok' });
       return res.status(200).json({ run, xv, state: await experiment.state() });

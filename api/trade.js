@@ -581,10 +581,13 @@ module.exports = async (req, res) => {
         if (op === 'tpprice') return await tpPrice(res, req.query);
         if (op === 'tpsymbols') return await tpSymbols(res);
         if (op === 'reopen') return await reopenPlan(res, req.query);
+        if (op === 'notif-list') { const n = require('./_lib/notify'); return res.status(200).json({ ...(await n.config()), feed: await n.feed(50) }); }
         if (op === 'ask-list') return res.status(200).json({ ...(await ask.today()), phones: (await ask.phones()).map((p) => ({ id: p.id, label: p.label, at: p.at })), ready: !!ask.vapid() });
       } else if (req.method === 'POST') {
         if (op === 'push-sub') return res.status(200).json(await ask.subscribe(b.sub, b.label));
         if (op === 'push-unsub') return res.status(200).json(await ask.unsubscribe(b.endpoint));
+        if (op === 'notif-level') return res.status(200).json(await require('./_lib/notify').setConfig(b));
+        if (op === 'notif-latest') return res.status(200).json(await require('./_lib/notify').sendLatest(5));
         if (op === 'push-test') return res.status(200).json(await ask.sendAll({ title: 'Trade Desk alerts are on', body: 'This phone will get a question when a bot is not sure about a trade.', tag: 'test', data: { url: '/trade' } }));
         if (op === 'decide') return await decide(res, b);
         if (op === 'signal') return await newSignal(res, b);
