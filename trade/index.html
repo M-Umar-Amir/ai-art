@@ -985,6 +985,12 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       $('pushOn').disabled = !!sub;
     } catch (e) { if (e.message !== 'locked') $('askToday').textContent = `Could not load: ${e.message}`; }
   }
+  const swActive = (reg) => new Promise((ok, no) => {
+    if (reg.active) return ok();
+    const w = reg.installing || reg.waiting, t = setTimeout(() => no(new Error('the alert helper did not start, reload the page and try again')), 20000);
+    if (!w) { clearTimeout(t); return no(new Error('the alert helper did not install')); }
+    w.addEventListener('statechange', () => { if (w.state === 'activated') { clearTimeout(t); ok(); } if (w.state === 'redundant') { clearTimeout(t); no(new Error('the alert helper failed to install')); } });
+  });
   $('pushOn').addEventListener('click', async () => {
     if (isIOS && !standalone) { pushHint('On iPhone: tap Share, then "Add to Home Screen". Open Trade Desk from the Home Screen and press Turn on there.'); return; }
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) { pushHint('This browser cannot get alerts. On Android use Chrome; on iPhone add the desk to the Home Screen first.'); return; }
@@ -992,11 +998,15 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       const { key: vk } = await call('push-key');
       if (!vk) { pushHint('Alerts are not switched on at the server yet (its keys are missing).'); return; }
       if ((await Notification.requestPermission()) !== 'granted') { pushHint('Notifications are blocked for this site. Allow them in the browser settings, then try again.'); return; }
+      pushHint('Turning on…');
       const reg = await navigator.serviceWorker.register('/trade/sw.js', { scope: '/trade/' });
-      await navigator.serviceWorker.ready;
+      // not serviceWorker.ready: the app opens at /trade, outside the helper's /trade/ scope, so "ready" never comes
+      // (13 Dec: Turn on hung on the user's phone and nothing reached the server). Wait for this registration instead.
+      await swActive(reg);
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(vk) });
       const label = `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString()}`;
-      await call('push-sub', { sub: sub.toJSON(), label });
+      const r = await call('push-sub', { sub: sub.toJSON(), label });
+      if (r && r.error) { pushHint(`Could not turn on: ${r.error}`); return; }
       pushHint(''); toast('Alerts are on for this phone'); loadAsk();
     } catch (e) { if (e.message !== 'locked') pushHint(`Could not turn on: ${e.message}`); }
   });
