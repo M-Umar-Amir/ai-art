@@ -34,6 +34,7 @@ module.exports = async (req, res) => {
       return res.status(out.status || (out.error ? 502 : 200)).json(out);
     }
     if (req.method === 'GET' && op === 'xv-state') return res.status(200).json(await versions.state());
+    if (req.method === 'GET' && op === 'my-signals') return res.status(200).json(await require('./_lib/signals').mine({ fresh: req.query.fresh === '1' }));
     if (req.method === 'POST' && op === 'xv-settings') {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
       const out = await versions.setSettings(b);

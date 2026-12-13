@@ -148,10 +148,20 @@ test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, t
 
 test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   mem.clear();
-  assert.deepEqual(versions.cleanSettings({ risk: 9, exit: 'nope', markets: ['GOLD', 'XXX'], tfs: ['H4', 'M1'] }), { views: {}, risk: 3, exit: 'vol', markets: ['GOLD'], tfs: ['H4'] });
+  { const c = versions.cleanSettings({ risk: 9, exit: 'nope', markets: ['GOLD', 'XXX'], tfs: ['H4', 'M1'] }); assert.deepEqual({ ...c, per: undefined }, { views: {}, risk: 3, exit: 'vol', markets: ['GOLD'], tfs: ['H4'], per: undefined });
+    assert.deepEqual(c.per.GOLD, { on: true, risk: 3, exit: 'vol', tfs: ['H4'] }); assert.equal(c.per.SILVER.on, false); }
   assert.ok((await versions.setSettings({ markets: [] })).error);
   const r = await versions.setSettings({ risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
-  assert.deepEqual(r.settings, { views: {}, risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
+  assert.deepEqual({ ...r.settings, per: undefined }, { views: {}, risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'], per: undefined });
+  // one market changed on its own (the page saves each market): the others keep their settings
+  const r2 = await versions.setSettings({ per: { GOLD: { risk: 2, exit: 'fibC', tfs: ['H4'] }, OIL: { on: true } } });
+  assert.deepEqual(r2.settings.per.GOLD, { on: true, risk: 2, exit: 'fibC', tfs: ['H4'] });
+  assert.deepEqual(r2.settings.per.SILVER, { on: true, risk: 1.5, exit: 'fibB', tfs: ['H1'] });
+  assert.equal(r2.settings.per.OIL.on, true);
+  assert.deepEqual(r2.settings.markets, ['GOLD', 'SILVER', 'OIL'].filter((m) => r2.settings.markets.includes(m)).sort((a, b) => r2.settings.markets.indexOf(a) - r2.settings.markets.indexOf(b)));
+  assert.deepEqual(r2.settings.tfs, ['H1', 'H4']);
+  assert.ok((await versions.setSettings({ per: { GOLD: { on: false }, SILVER: { on: false }, OIL: { on: false } } })).error);
+  await versions.setSettings({ risk: 1.5, exit: 'fibB', markets: ['GOLD', 'SILVER'], tfs: ['H1'] });
   const st = await versions.state();
   assert.equal(st.bots.c5v3.risk, 1.5);
   assert.equal(st.bots.c5v3.exit, 'fibB');

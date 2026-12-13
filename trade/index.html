@@ -94,7 +94,36 @@ a{color:var(--blue-text)}
 @media (min-width:1000px){ .set-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
 /* Signals: Tradepedia's own page, edge to edge under the bar (its height is set from the window) */
 body.on-signals .layout{max-width:none;padding:0}
-#sigFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:#111417}
+/* My signals (13 Dec): the user's own bots' setups, in the desk's own style */
+.sig-page{display:grid;gap:16px}
+.sig-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.sig-head h2{margin:0;font-size:24px;letter-spacing:-.02em}
+.sig-head .sub{margin:4px 0 0;color:var(--text-2);font-size:14px}
+.ms-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.ms-stat{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:16px}
+.ms-stat .v{font-family:var(--mono);font-size:25px;font-weight:600;font-variant-numeric:tabular-nums}
+.ms-stat .l{font-size:13px;color:var(--text-2);margin-top:2px}
+.ms-bar{display:flex;gap:12px;flex-wrap:wrap}
+.ms-bar label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text-2);font-weight:500}
+.ms-bar select{min-height:40px;border-radius:10px;border:0;box-shadow:var(--shadow);background:var(--surface);color:var(--text);padding:0 12px;font-size:14px}
+.ms-list{display:grid;gap:12px}
+.ms-day{font-size:13px;font-weight:600;color:var(--text-2);margin:8px 0 -4px;text-transform:uppercase;letter-spacing:.04em}
+.ms-card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 20px}
+.ms-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ms-top .sym{font-weight:700;font-size:17px}
+.ms-top .when{margin-left:auto;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.ms-ctx{margin:8px 0 0;font-size:14px;color:var(--text-2)}
+.ms-bots{display:grid;gap:0;margin-top:12px;border-top:1px solid var(--sep)}
+.ms-bot{display:grid;grid-template-columns:minmax(120px,170px) 1fr auto;gap:4px 16px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--sep);font-size:14px}
+.ms-bot:last-child{border-bottom:0;padding-bottom:0}
+.ms-bot .bn{font-weight:600}
+.ms-bot .ms-why{color:var(--text-2);min-width:0}
+.ms-bot .res{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.ms-bot .res small{display:block;font-family:var(--font);font-size:12px;color:var(--text-2)}
+.st{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;margin-right:6px;vertical-align:1px}
+.st.taken{background:var(--green-soft);color:var(--green)} .st.asked{background:var(--fill-2);color:var(--text)}
+.st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
+@media (max-width:767px){.ms-stats{grid-template-columns:repeat(2,1fr)}.ms-bot{grid-template-columns:1fr auto}.ms-bot .ms-why{grid-column:1/-1;order:3}.sig-head h2{font-size:20px}}
 #expFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
 #botsFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
 .brief{font-size:13px;color:var(--text-2);margin:0 0 10px;max-width:60ch}.brief b{color:var(--text);font-weight:650}
@@ -581,8 +610,6 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
         <button role="tab" type="button" aria-selected="true" aria-controls="p-trades" tabindex="0" data-tab="trades" id="t-trades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span class="tl">Trades</span><span class="badge" id="pendingBadge" hidden></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="bots" id="t-bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span class="tl"><span class="long">Main bots</span><span class="short">Bots</span></span></button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="p-performance" tabindex="-1" data-tab="performance" id="t-performance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><rect x="5" y="11" width="3" height="6" rx="1"/><rect x="10.5" y="5" width="3" height="12" rx="1"/><rect x="16" y="8" width="3" height="9" rx="1"/></svg><span class="tl"><span class="long">Performance</span><span class="short">Results</span></span></button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="p-rulebook" tabindex="-1" data-tab="rulebook" id="t-rulebook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2.5z"/><path d="M8 7h8M8 11h6"/></svg><span class="tl"><span class="long">Rulebook &amp; model</span><span class="short">Rulebook</span></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-experiment" tabindex="-1" data-tab="experiment" id="t-experiment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
@@ -692,13 +719,6 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <footer>Practice account (no real money) on live XM prices from Tradepedia. Before any trade opens, the desk checks it against the rulebook: only Activated signals, Target 1 at least 1:2 against the stop-loss, the stop-loss losing 1% of equity, and the most at risk at once. There is no daily loss limit, because this is a test account.</footer>
     </section>
 
-    <section class="tabpanel" id="p-performance" role="tabpanel" aria-labelledby="t-performance" hidden>
-      <div id="perf"><p class="empty">Loading results…</p></div>
-    </section>
-
-    <section class="tabpanel" id="p-rulebook" role="tabpanel" aria-labelledby="t-rulebook" hidden>
-      <div id="insights" class="ins-grid"><div class="card"><p class="muted" style="margin:0">Loading the rulebook and model…</p></div></div>
-    </section>
 
     <section class="tabpanel" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
       <div class="set-cols">
@@ -779,7 +799,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     </section>
 
     <section class="tabpanel" id="p-signals" role="tabpanel" aria-labelledby="t-signals" hidden>
-      <iframe id="sigFrame" title="Tradepedia signals"></iframe>
+      <div class="sig-page">
+        <header class="sig-head">
+          <div><h2>My signals</h2><p class="sub" id="msSub">Every setup your own bots found, and what each one did with it.</p></div>
+          <button class="btn sm" type="button" id="msRefresh">Refresh</button>
+        </header>
+        <div class="ms-stats" id="msStats"></div>
+        <div class="filters" role="group" aria-label="Show" id="msFilter"></div>
+        <div class="ms-bar">
+          <label>Bot <select id="msBot"><option value="">All bots</option></select></label>
+          <label>Market <select id="msMkt"><option value="">All markets</option></select></label>
+        </div>
+        <div id="msList" class="ms-list"><p class="empty">Loading your signals…</p></div>
+      </div>
     </section>
   </main>
 </div>
@@ -920,7 +952,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // a frame refreshes only when it is on screen and the person is here
   function tellFrames() {
     lastTell = Date.now();
-    for (const [id, t] of [['botsFrame', 'bots'], ['expFrame', 'experiment'], ['sigFrame', 'signals']]) {
+    for (const [id, t] of [['botsFrame', 'bots'], ['expFrame', 'experiment']]) {
       const fr = $(id); if (!fr || !fr.contentWindow || !fr.getAttribute('src')) continue;
       fr.contentWindow.postMessage({ deskActive: tab === t && !document.hidden && !idle() }, location.origin);
     }
@@ -971,7 +1003,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   });
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
-  const TABS = ['trades', 'bots', 'performance', 'rulebook', 'experiment', 'settings', 'signals'];
+  const TABS = ['trades', 'bots', 'experiment', 'settings', 'signals'];
   const tabName = (t) => ({ desk: 'trades', history: 'trades', insights: 'rulebook' }[t] || (TABS.includes(t) ? t : 'trades'));
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('tabs').addEventListener('keydown', (e) => {
@@ -986,11 +1018,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       const b = $('t-' + x); b.setAttribute('aria-selected', String(x === t)); b.tabIndex = x === t ? 0 : -1;
       $('p-' + x).hidden = x !== t;
     }
-    document.body.classList.toggle('on-signals', t === 'signals');
-    if (t === 'rulebook' && !INS) loadInsights();
-    if (t === 'performance') { perfSig = ''; renderPerformance(); }
     if (t === 'settings') loadAsk();
-    if (t === 'signals') { const fr = $('sigFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/signals?embed=1'; sizeFrame(); }
+    if (t === 'signals') loadMine();
     // the main bots (12 Dec): the experiment page's main view, in a frame (same key in localStorage)
     // the experiment (12 Dec, user: "embed the experiment page into main page"): the new versions, in a frame
     if (t === 'experiment') { const fr = $('expFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/experiment?embed=1'; sizeFrame(); }
@@ -1001,9 +1030,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
   // The Signals page fills the window under the bar (and above the tab bar on phones).
   function sizeFrame() {
-    if (!['signals', 'bots', 'experiment'].includes(tab)) return;
+    if (!['bots', 'experiment'].includes(tab)) return;
     const nav = $('tabs'), fixed = getComputedStyle(nav).position === 'fixed';
-    $({ bots: 'botsFrame', experiment: 'expFrame' }[tab] || 'sigFrame').style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
+    $({ bots: 'botsFrame', experiment: 'expFrame' }[tab]).style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
   }
   window.addEventListener('resize', sizeFrame);
   // Desk links inside the Signals page switch tabs here instead of loading the desk inside the frame.
@@ -1066,7 +1095,6 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     renderKillSwitch();
     renderSettings();
     renderEquity();
-    if (tab === 'performance') renderPerformance();
     barH();
     // insights drawn before the account arrived used stand-in settings: draw them again once
     if (INS && !insWithState) renderInsights();
@@ -1607,8 +1635,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     // Two columns on wide screens: the rulebook and the best combinations on the left; the model first on the right.
     const left = parts.filter((p) => p.includes('id="rulesCard"') || p.includes('>Best combinations<'));
     const right = parts.filter((p) => !left.includes(p)).sort((a, b) => b.includes('>Model</h3>') - a.includes('>Model</h3>'));
-    $('insights').innerHTML = `<div class="ins-col">${left.join('')}</div><div class="ins-col">${right.join('')}</div>`;
-    if (I.rulebook) wireRulebookChart(I.rulebook);
+    if ($('insights')) {   // the Rulebook & model tab was removed 13 Dec; the numbers still feed the goal, pace and history
+      $('insights').innerHTML = `<div class="ins-col">${left.join('')}</div><div class="ins-col">${right.join('')}</div>`;
+      if (I.rulebook) wireRulebookChart(I.rulebook);
+    }
     renderGoal();
     if (S) render();   // the hero, balance line and results now count every closed trade
     const rb = $('insRefresh'); if (rb) rb.onclick = async () => { rb.disabled = true; rb.textContent = 'Updating…'; await loadInsights(true); };
@@ -1655,6 +1685,75 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const PREV = {};
   const flashOf = (id, v) => { const p = PREV[id]; PREV[id] = v; return p == null || v == null || Math.abs(v - p) < 0.005 ? '' : v > p ? ' flash-up' : ' flash-down'; };
   const whenShort = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? hm(iso) : `${d.toLocaleDateString([], {day: 'numeric', month: 'short'})}, ${hm(iso)}`; };
+
+  // ---- My signals (13 Dec): every setup the user's own bots found (api/_lib/signals.js) ----
+  let MS = null, msFilter = 'acted', msBusy = false;
+  const MS_WORD = { taken: 'Taken', asked: 'Asked you', held: 'Held back', skipped: 'Skipped' };
+  const MS_RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
+  async function loadMine(fresh) {
+    if (msBusy) return; msBusy = true;
+    try {
+      const r = await fetch('/api/trade-exp?op=my-signals' + (fresh ? '&fresh=1' : ''), { headers: { Authorization: `Bearer ${key}` } });
+      if (!r.ok) throw new Error(`could not load (${r.status})`);
+      MS = await r.json(); renderMine();
+    } catch (e) { if (!MS) $('msList').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    msBusy = false;
+  }
+  setInterval(() => key && tab === 'signals' && !document.hidden && !idle() && loadMine(), 5 * 60000);
+  function renderMine() {
+    if (!MS) return;
+    const bot = $('msBot').value, mkt = $('msMkt').value;
+    if ($('msBot').options.length === 1) {
+      $('msBot').innerHTML = '<option value="">All bots</option>' + ['Main', 'Experiment'].map((g) => `<optgroup label="${g === 'Main' ? 'Main bots' : 'Experiment'}">${MS.bots.filter((b) => b.group === g).map((b) => `<option value="${esc(b.b)}">${esc(b.name)}</option>`).join('')}</optgroup>`).join('');
+    }
+    const mkts = [...new Set(MS.signals.map((g) => g.market))].sort();
+    $('msMkt').innerHTML = '<option value="">All markets</option>' + mkts.map((m) => `<option${m === mkt ? ' selected' : ''}>${esc(m)}</option>`).join('');
+    $('msBot').value = bot;
+    const pick = (g) => (bot ? g.bots.filter((x) => x.b === bot) : g.bots);
+    const base = MS.signals.filter((g) => (!mkt || g.market === mkt) && pick(g).length);
+    const bestOf = (g) => Math.max(...pick(g).map((x) => MS_RANK[x.act]));
+    const n = { acted: 0, taken: 0, asked: 0, held: 0, all: base.length };
+    base.forEach((g) => { const b = bestOf(g); if (b > 1) n.acted++; if (b === 4) n.taken++; if (b === 3) n.asked++; if (b === 2) n.held++; });
+    $('msFilter').innerHTML = [['acted', 'Acted on'], ['taken', 'Taken'], ['asked', 'Asked you'], ['held', 'Held back'], ['all', 'Everything']]
+      .map(([k, w]) => `<button type="button" aria-pressed="${msFilter === k}" data-msf="${k}">${w}<span class="n">${n[k]}</span></button>`).join('');
+    const want = { acted: (b) => b > 1, taken: (b) => b === 4, asked: (b) => b === 3, held: (b) => b === 2, all: () => true }[msFilter];
+    const list = base.filter((g) => want(bestOf(g)));
+    // the numbers on top: trades the bots took from these setups
+    const trades = base.flatMap((g) => pick(g).filter((x) => x.trade));
+    const shut = trades.filter((x) => x.trade.status === 'closed' && typeof x.trade.pnl === 'number');
+    const won = shut.filter((x) => x.trade.pnl > 0).length, net = shut.reduce((a, x) => a + x.trade.pnl, 0);
+    const openPl = trades.filter((x) => x.trade.status === 'open').reduce((a, x) => a + (x.trade.pnl || 0), 0);
+    $('msStats').innerHTML = [
+      [base.length, 'setups found'],
+      [trades.length, `trades taken · ${trades.filter((x) => x.trade.status === 'open').length} open`],
+      [shut.length ? `${Math.round(won / shut.length * 100)}%` : '–', `won · ${shut.length} closed`],
+      [`<span class="${tone(net + openPl)}">${usd(net + openPl)}</span>`, 'profit · closed + open'],
+    ].map(([v, l]) => `<div class="ms-stat"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+    $('msSub').textContent = `Every setup your own bots found, and what each one did with it. Updated ${hm(MS.at)}.`;
+    if (!list.length) { $('msList').innerHTML = '<p class="empty">No setups here yet. The bots look every 15 minutes.</p>'; return; }
+    let day = '';
+    $('msList').innerHTML = list.map((g) => {
+      const d = new Date(g.at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+      const head = d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
+      const ctx = g.ta ? [g.ta.d1 && `daily: ${g.ta.d1}`, g.ta.h4 && `4-hour: ${g.ta.h4}`, g.ta.fibz && g.ta.fibz.split(',')[0]].filter(Boolean).join(' · ')
+        : g.usd && typeof g.usd.usd24 === 'number' ? `dollar ${g.usd.usd24 >= 0 ? 'up' : 'down'} ${Math.abs(g.usd.usd24).toFixed(2)}% in 24 hours` : '';
+      const rows = pick(g).sort((a, b) => MS_RANK[b.act] - MS_RANK[a.act]).map((x) => {
+        const t = x.trade;
+        const res = t ? (t.status === 'open'
+          ? `<span class="${tone(t.pnl)}">${t.pnl == null ? '–' : usd(t.pnl)}</span><small>open · in at ${esc(fmtP(t.entry))}</small>`
+          : `<span class="${tone(t.pnl)}">${usd(t.pnl)}</span><small>${esc(t.reason ? String(t.reason).slice(0, 34) : 'closed')}</small>`) : '';
+        const why = x.act === 'taken' ? (x.asked ? 'You said yes on your phone.' : x.extra ? `Extra trade (near miss): ${x.why}` : x.why) : x.why;
+        return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}</span></div>`;
+      }).join('');
+      return `${head}<article class="ms-card"><div class="ms-top"><span class="side-tag ${esc(g.side)}">${esc(g.side)}</span><span class="sym">${esc(g.market)}</span>${g.tf ? `<span class="tag">${esc(g.tf)}</span>` : ''}<span class="when">${esc(hm(g.at))}</span></div>
+        ${ctx ? `<p class="ms-ctx">${esc(ctx)}</p>` : ''}<div class="ms-bots">${rows}</div></article>`;
+    }).join('');
+  }
+  document.addEventListener('click', (e) => {
+    const f = e.target.closest('[data-msf]'); if (f) { msFilter = f.dataset.msf; renderMine(); return; }
+    if (e.target.id === 'msRefresh') { e.target.disabled = true; loadMine(true).then(() => { e.target.disabled = false; }); }
+  });
+  document.addEventListener('change', (e) => { if (e.target.id === 'msBot' || e.target.id === 'msMkt') renderMine(); });
 
   // ---- every closed trade: the latest 100 come with the account, older ones with the insights ----
   function closedAll() {

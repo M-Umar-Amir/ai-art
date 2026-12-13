@@ -122,20 +122,32 @@ function cleanViews(v, nowMs = Date.now()) {
 }
 const againstView = (st, mk, side, nowMs) => { const v = cleanViews(st && st.views, nowMs)[mk]; return !!(v && side && v.side !== side); };
 const viewWord = (v) => (v.side === 'BUY' ? 'you said consider buying' : 'you said consider selling');
+const cleanRisk = (v, dflt) => { const r = Number(v); return Number.isFinite(r) ? Math.min(3, Math.max(0.25, Math.round(r * 4) / 4)) : dflt; };
+const cleanTfs = (v, dflt) => (Array.isArray(v) ? v : dflt).filter((t) => own.TFS[t]);
+// per (user 13 Dec: "chart reader v3 - market specific risk selection, exit plan and options"): each market its own
+// { on, risk, exit, tfs }. The top-level risk / exit / tfs are the defaults a market starts from; markets = the ones on.
 function cleanSettings(s) {
   const o = { ...MANUAL_DEFAULT, ...(s || {}) };
-  const risk = Number(o.risk);
-  return {
-    views: cleanViews(o.views),
-    risk: Number.isFinite(risk) ? Math.min(3, Math.max(0.25, Math.round(risk * 4) / 4)) : 1,
-    exit: EXIT_NAMES[o.exit] ? o.exit : 'vol',
-    markets: (Array.isArray(o.markets) ? o.markets : C5).filter((m) => C5.includes(m)),
-    tfs: (Array.isArray(o.tfs) ? o.tfs : ['H1', 'H4']).filter((t) => own.TFS[t]),
-  };
+  const risk = cleanRisk(o.risk, 1), exit = EXIT_NAMES[o.exit] ? o.exit : 'vol', tfs = cleanTfs(o.tfs, ['H1', 'H4']);
+  const on0 = (Array.isArray(o.markets) ? o.markets : C5).filter((m) => C5.includes(m));
+  const per = {};
+  for (const mk of C5) {
+    const x = (o.per && typeof o.per === 'object' && o.per[mk]) || {};
+    const t = cleanTfs(x.tfs, tfs);
+    per[mk] = { on: x.on == null ? on0.includes(mk) : !!x.on, risk: cleanRisk(x.risk, risk), exit: EXIT_NAMES[x.exit] ? x.exit : exit, tfs: t.length ? t : tfs };
+  }
+  const markets = C5.filter((mk) => per[mk].on);
+  return { views: cleanViews(o.views), risk, exit, markets, tfs: [...new Set(markets.flatMap((mk) => per[mk].tfs))].sort(), per };
 }
 async function setSettings(body) {
   const old = await db().get(X.settings);
-  const s = cleanSettings({ ...body, views: (old && old.views) || {} });
+  // a change to one market (the page saves each market as it is changed) keeps the others as they were
+  let per;
+  if (body.per && typeof body.per === 'object') {
+    per = { ...cleanSettings(old).per };
+    for (const [mk, x] of Object.entries(body.per)) if (per[mk] && x && typeof x === 'object') per[mk] = { ...per[mk], ...x };
+  }
+  const s = cleanSettings({ ...(per ? old || {} : {}), ...body, per, views: (old && old.views) || {} });
   if (!s.markets.length) return { error: 'pick at least one market' };
   if (!s.tfs.length) return { error: 'pick at least one chart (1-hour or 4-hour)' };
   await db().set(X.settings, { ...s, at: new Date().toISOString() });
@@ -314,8 +326,8 @@ async function run(opts = {}) {
     const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
     const cands = Object.fromEntries(BOTS.map((b) => [b, []]));
     const RX = { ...rulesFor(quota.EXTRA_RISK.riskPct), minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct };
-    const riskOf = (b) => (b === 'c5v3' ? manual.risk : V[b].risk);
-    const exitFor = (b) => (b === 'c5v3' ? manual.exit : V[b].exit);
+    const riskOf = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).risk : V[b].risk);
+    const exitFor = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).exit : V[b].exit);
 
     // prices: hourly (6 months) of the A+ markets + the 5, 5-minute of markets with an open trade
     const openChart = BOTS.filter((b) => V[b].kind === 'chart' || V[b].kind === 'usd').flatMap((b) => accts[b].positions.map((p) => p.x.mk));
@@ -402,9 +414,9 @@ async function run(opts = {}) {
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
     const open = (b, p, logEntry) => { if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
-    const sizeIt = (b, sym, label, side, en, sl, spread) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b) }, now);
+    const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
     // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
-    const rulesOf = (b) => capUsd(rulesFor(riskOf(b), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
+    const rulesOf = (b, mk) => capUsd(rulesFor(riskOf(b, mk), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
     const chartBots = BOTS.filter((b) => V[b].kind === 'chart');
     for (const mk of Object.keys(chartMkts)) {
       const d = px[mk], m = own.ALL[mk];
@@ -414,7 +426,7 @@ async function run(opts = {}) {
         if (!cand || nowMs - cand.t < own.SETTLE_MS) continue;
         const want = chartBots.filter((b) => {
           const mkts = b === 'c5v3' ? manual.markets : V[b].markets === 'aplus' ? Object.keys(own.V2) : V[b].markets;
-          const tfs = b === 'c5v3' ? manual.tfs : V[b].tfs;
+          const tfs = b === 'c5v3' ? (manual.per[mk] || manual).tfs : V[b].tfs;
           return mkts.includes(mk) && tfs.includes(tfName) && Number(seen[`${b}:${mk}:${tfName}`] || 0) < cand.t;
         });
         if (!want.length) continue;
@@ -438,9 +450,9 @@ async function run(opts = {}) {
           const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg);
           why = own.spreadCheck(jd, d.price, spread);
           if (why) { pass(b, e, why); nearC(); continue; }
-          const size = sizeIt(b, sym, m.name, jd.side, d.price, jd.stop, spread);
+          const size = sizeIt(b, sym, m.name, jd.side, d.price, jd.stop, spread, mk);
           if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); nearC(); continue; }
-          const ex = exitFor(b), F = fibElliott(cand.window, jd, d.price), pl = planOf(ex, F);
+          const ex = exitFor(b, mk), F = fibElliott(cand.window, jd, d.price), pl = planOf(ex, F);
           const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(jd.stop, dg), tp: null,
             target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread,
             x: { mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(cand.t), exit: ex, runner: pl.runner, be: pl.be, sl0: round(jd.stop, dg), atr: Number(jd.atr.toPrecision(8)),
@@ -605,7 +617,7 @@ async function run(opts = {}) {
         spread = c.m.spread != null ? c.m.spread : round(c.m.bp / 1e4 * en, dg0);
         const sd = Math.abs(en - stop);
         if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
-        ex = c.kind === 'usd' ? V[b].exit : exitFor(b); F = fibSwing(c.w, s, c.atr, en); deadline = nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * tf * 60000;
+        ex = c.kind === 'usd' ? V[b].exit : exitFor(b, c.mk); F = fibSwing(c.w, s, c.atr, en); deadline = nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * tf * 60000;
       }
       const size = experiment.sizeCore(acct, marks, { sym, label: c.m.name, direction: c.side, en, sl: stop, tp: null, spread, sellSpreadInRisk: false, rules: rx }, now);
       if (!size.ok) return { why: size.why };
@@ -626,7 +638,7 @@ async function run(opts = {}) {
       if (!c) continue;
       try {
         if (!(await ask.allowed(b, c.m.name, c.side, nowMs))) continue;
-        const r = await extraTrade(c, rulesOf(b));
+        const r = await extraTrade(c, rulesOf(b, c.mk));
         if (!r.p) continue;
         const { extra, ...p0 } = r.p; void extra;
         const p = { ...p0, id: `${c.e.id}-a`, asked: true, why: (c.why || '').replace(/^extra trade \(near miss[^)]*\): /, '') };

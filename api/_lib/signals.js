@@ -1,0 +1,75 @@
+// My bots' signals (user 13 Dec: "for signal panel replace it with my own signals"): every setup the user's own bots
+// found lately, from their decision logs, grouped by setup (several bots often see the same candle), with what each bot
+// did and how its trade is going. Tradepedia's cards and the Tradepedia versions are left out. Cached 5 minutes (the bots
+// run every 15), so an open Signals tab costs a few small reads (Upstash transfer, 13 Dec).
+const { db } = require('./store');
+const experiment = require('./experiment');
+const versions = require('./versions');
+
+const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 100, KEEP = 200, SKIPPED_N = 50;
+const BOTS = [
+  ...['ta', 'ta41', 'usd', 'sc'].map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot', sc: 'Scalper' }[b], group: 'Main' })),
+  ...versions.BOTS.filter((b) => !/^tp/.test(b)).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: 'Experiment' })),
+];
+// what the bot did, in four plain words
+const ACT = { took: 'taken', 'took-extra': 'taken', asked: 'asked', blocked: 'held', 'extra-blocked': 'held', passed: 'skipped' };
+const RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
+const own = (e) => e && e.side && !/^tp-/.test(String(e.id || ''));
+const r2 = (x) => (typeof x === 'number' ? Math.round(x * 100) / 100 : null);
+const baseId = (id) => String(id || '').replace(/-(x|a)$/, '');
+
+async function build(nowMs = Date.now()) {
+  const reads = await Promise.all(BOTS.flatMap(({ b, raw, X }) => {
+    const k = raw || b;
+    return [db().lrange(X.log(k), 0, LOG_N - 1), db().hgetall(X.pos(k)), db().lrange(X.closed(k), 0, CLOSED_N - 1)];
+  }));
+  const snaps = await Promise.all([db().get(experiment.X.snap), db().get(versions.X.snap)]);
+  const marks = { ...((snaps[0] && snaps[0].marks) || {}) }, marksX = (snaps[1] && snaps[1].marks) || {};
+  const groups = new Map();
+  BOTS.forEach((bot, i) => {
+    const [log, pos, closed] = reads.slice(3 * i, 3 * i + 3);
+    const open = Object.fromEntries(Object.values(pos || {}).map(parse).map((p) => [p.id, p]));
+    const done = Object.fromEntries((closed || []).map(parse).map((c) => [c.id, c]));
+    const mk = bot.raw ? marksX : marks;
+    const seen = new Set();
+    for (const e of (log || []).map(parse)) {
+      if (!own(e) || !ACT[e.act]) continue;
+      const act = ACT[e.act], key = `${e.market || e.sym}|${e.side}|${e.at}|${e.tf || ''}`;
+      const me = `${bot.b}|${key}`;
+      if (seen.has(me)) { // a later run on the same setup: keep the strongest decision (taken > asked > held > skipped)
+        const g = groups.get(key), row = g && g.bots.find((x) => x.b === bot.b);
+        if (row && RANK[act] > RANK[row.act]) Object.assign(row, { act, why: e.why || '' });
+        continue;
+      }
+      seen.add(me);
+      if (!groups.has(key)) groups.set(key, { key, at: e.at, market: e.market || e.sym, side: e.side, tf: e.tf || null, ta: null, bots: [] });
+      const g = groups.get(key);
+      if (!g.ta && e.ta) g.ta = { trend: e.ta.trend, d1: e.ta.d1, h4: e.ta.h4, wave: e.ta.wave, rsi: e.ta.rsi, fibz: e.ta.fibz };
+      if (!g.usd && e.usd) g.usd = { usd24: e.usd.usd24, agrees: e.usd.agrees };
+      const p = open[e.id] || done[e.id] || Object.values(open).find((x) => baseId(x.id) === baseId(e.id)) || Object.values(done).find((x) => baseId(x.id) === baseId(e.id));
+      const t = p ? {
+        entry: p.entry, sl: p.sl, volume: p.volume, risk: r2(p.risk_amount), opened_at: p.opened_at,
+        ...(done[p.id] ? { status: 'closed', pnl: r2(p.pnl), closed_at: p.closed_at, reason: p.reason || p.exit || null }
+          : { status: 'open', mark: mk[p.id] ?? null, pnl: r2(mk[p.id] != null ? experiment.floatOrNull(p, mk[p.id]) : null) }),
+      } : null;
+      g.bots.push({ b: bot.b, name: bot.name, group: bot.group, act, why: (e.why || '').replace(/^extra trade \(near miss[^)]*\): /, ''), extra: !!e.extra, asked: /-a$/.test(e.id), trade: t });
+    }
+  });
+  // every setup a bot took, asked about or was held back from; only the latest skipped ones (they are most of the log)
+  const all = [...groups.values()].map((g) => ({ ...g, best: g.bots.reduce((a, x) => Math.max(a, RANK[x.act]), 0) }))
+    .sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+  let skipped = 0;
+  const list = all.filter((g) => g.best > 1 || skipped++ < SKIPPED_N).slice(0, KEEP);
+  const bots = BOTS.map(({ b, name, group }) => ({ b, name, group }));
+  return { at: new Date(nowMs).toISOString(), bots, signals: list };
+}
+
+async function mine({ fresh = false } = {}) {
+  if (!fresh) { const c = await db().get(CACHE); if (c) return parse(c); }
+  const out = await build();
+  await db().set(CACHE, out, { ex: TTL });
+  return out;
+}
+
+module.exports = { mine, build, BOTS, ACT };
