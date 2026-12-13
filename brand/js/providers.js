@@ -87,13 +87,14 @@ export function toolName(kind) {
 // ---------- writing ----------
 // aiText({ system, prompt, json, purpose }) -> string, or a parsed object when json is true.
 // purpose 'volume' uses the lighter Claude model when Opus is selected (roadmap: Sonnet for volume copy).
-export async function aiText({ system, prompt, json = false, purpose = 'main', maxTokens = 8000, task = '' }) {
+// images (data URLs) are looked at only on pay as you go; other tools get the words alone
+export async function aiText({ system, prompt, json = false, purpose = 'main', maxTokens = 8000, task = '', images }) {
   const s = getSettings();
   const sys = system + (json ? '\nReply with one JSON object only, no other text.' : '');
   let out;
   if (s.text === 'rules') throw new NoAI();
   if (s.text === 'handoff') out = await handoffText({ system, prompt, json, task, check: json ? parseJSON : null });
-  else if (s.text === 'payg') out = await paygText({ system, prompt, json, purpose, maxTokens });
+  else if (s.text === 'payg') out = await paygText({ system, prompt, json, purpose, maxTokens, images });
   else if (s.text === 'claude') out = await claudeText(s, sys, prompt, purpose, maxTokens);
   else if (s.text === 'openai') out = await openaiText(s.oaBase, s.oaKey, s.oaModel, sys, prompt, json);
   else out = await pollinationsText(sys, prompt, json);

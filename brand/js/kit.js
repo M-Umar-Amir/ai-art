@@ -4,6 +4,7 @@
 import { newCanvas, clamp, initials } from './util.js';
 import { assetImage } from './store.js';
 import { ensureFonts, otFont, outline, stack, catOf, PAIRS } from './fonts.js';
+import { styleOf } from './style.js';
 
 // ---------- colour ----------
 export function normHex(h) {
@@ -372,7 +373,7 @@ export function fontsOf(brief) {
 }
 export async function brandContext(project) {
   const brief = project.brief || {};
-  const key = JSON.stringify([brief.name, brief.industry, brief.colors, brief.fonts, brief.logo, brief.photos, brief.tagline]);
+  const key = JSON.stringify([brief.name, brief.industry, brief.colors, brief.fonts, brief.logo, brief.photos, brief.tagline, brief.style, brief.look, brief.device]);
   if (cache.key === key && cache.B) { cache.B.brief = brief; cache.B.project = project; return cache.B; }
   const P = palOf(brief);
   const fonts = fontsOf(brief);
@@ -385,7 +386,10 @@ export async function brandContext(project) {
     const im = await assetImage(p.asset);
     if (im) photos.push(Object.assign(im, { _credit: p.credit || '', _asset: p.asset }));
   }
-  const B = { project, brief, P, F, logo, photos, name: brief.name || 'Your brand', device: brief.device || deviceFor(brief) };
+  // the brand's Look & feel rules (style.js); a pattern chosen in the rules wins over the older identity-step choice
+  const S = styleOf(brief);
+  const device = brief.style && brief.style.motif ? S.motif : brief.device || S.motif || deviceFor(brief);
+  const B = { project, brief, P, F, logo, photos, name: brief.name || 'Your brand', S, device };
   cache = { key, B };
   return B;
 }
@@ -503,13 +507,14 @@ export function contain(ctx, img, x, y, w, h, ax = 0.5, ay = 0.5) {
 export function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 
 // The brand's graphic device: one shape language used across every item.
-export const DEVICES = ['arcs', 'dots', 'bands', 'blocks', 'waves', 'rings'];
+export const DEVICES = ['arcs', 'dots', 'bands', 'blocks', 'waves', 'rings', 'lines', 'grid', 'diagonal', 'corners'];
 export function deviceFor(brief) {
   const p = personality(brief);
   return { luxury: 'rings', modern: 'blocks', friendly: 'dots', classic: 'bands', bold: 'bands', clean: 'arcs', editorial: 'blocks', warm: 'waves' }[p] || 'arcs';
 }
 // Draws the device inside (x, y, w, h), clipped. colors: [main, second]
 export function device(ctx, kind, x, y, w, h, colors, alpha = 1, seed = 1) {
+  if (kind === 'none' || !(w > 0 && h > 0)) return;
   const [c1, c2] = colors;
   const m = Math.min(w, h), M = Math.max(w, h);
   ctx.save();
@@ -554,6 +559,30 @@ export function device(ctx, kind, x, y, w, h, colors, alpha = 1, seed = 1) {
       for (let k = 1; k < 9; k++) { ctx.strokeStyle = k % 3 === 0 ? c2 : c1; ctx.beginPath(); ctx.arc(x + w * 0.92, y + h * 0.15, k * m * 0.13, 0, Math.PI * 2); ctx.stroke(); }
       break;
     }
+    case 'lines': {
+      ctx.lineWidth = Math.max(1, m / 140);
+      for (let k = 0; k < 26; k++) { ctx.strokeStyle = k % 5 === 0 ? c2 : c1; const yy = y + (k + 0.5) * (h / 26); ctx.beginPath(); ctx.moveTo(x + w * (k % 3 === 0 ? 0.2 : 0), yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
+      break;
+    }
+    case 'grid': {
+      const g = m / 6; ctx.lineWidth = Math.max(1, m / 220); ctx.strokeStyle = c1;
+      for (let gx = x; gx <= x + w + 1; gx += g) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke(); }
+      for (let gy = y; gy <= y + h + 1; gy += g) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
+      ctx.fillStyle = c2; ctx.fillRect(x + g * (1 + seed % 3), y + g, g, g);
+      break;
+    }
+    case 'diagonal': {
+      ctx.fillStyle = c1; ctx.beginPath(); ctx.moveTo(x + w * 0.35, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h * 0.75); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c2; ctx.beginPath(); ctx.moveTo(x + w * 0.72, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h * 0.3); ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'corners': {
+      const L = m * 0.22, t = Math.max(2, m / 70), pd = m * 0.08; ctx.fillStyle = c2;
+      [[x + pd, y + pd, 1, 1], [x + w - pd, y + pd, -1, 1], [x + pd, y + h - pd, 1, -1], [x + w - pd, y + h - pd, -1, -1]].forEach(([cx, cy, sx, sy]) => {
+        ctx.fillRect(sx > 0 ? cx : cx - L, sy > 0 ? cy : cy - t, L, t); ctx.fillRect(sx > 0 ? cx : cx - t, sy > 0 ? cy : cy - L, t, L);
+      });
+      break;
+    }
     default: { // arcs
       const cx = x + w, cy = y + h;
       for (let k = 6; k >= 1; k--) { ctx.fillStyle = k % 2 ? c1 : c2; ctx.beginPath(); ctx.arc(cx, cy, k * m * 0.17, Math.PI, Math.PI * 1.5); ctx.lineTo(cx, cy); ctx.fill(); }
@@ -565,6 +594,21 @@ export function device(ctx, kind, x, y, w, h, colors, alpha = 1, seed = 1) {
 // Fonts loaded for SVG logos: a list of choices for "try other fonts".
 export function conceptFonts(brief) {
   const p = personality(brief);
-  const order = [PAIRS[p][0], ...Object.values(PAIRS).map((x) => x[0])];
+  // a heading font the guidelines name comes first
+  const own = brief.fonts && brief.fonts.heading && /guidelines|PDF|website/i.test((brief.sources && brief.sources.fonts) || '') ? [brief.fonts.heading] : [];
+  const order = [...own, PAIRS[p][0], ...Object.values(PAIRS).map((x) => x[0])];
   return [...new Set(order)];
+}
+// The six concepts, in the order the brand's Look & feel rules suggest (best fit first).
+export function conceptsFor(brief) {
+  const S = styleOf(brief), score = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  if (S.headCase === 'upper') { score[2] += 3; score[4] += 1; }
+  if (S.tracking === 'wide') score[2] += 2;
+  if (S.corners === 'round' || S.corners === 'pill') { score[3] += 2; score[5] += 1; }
+  if (S.corners === 'square') { score[6] += 2; score[4] += 1; }
+  if (S.density === 'minimal') { score[1] += 2; score[5] += 1; }
+  if (S.headWeight === 'black') { score[6] += 1; score[4] += 1; }
+  if (S.headWeight === 'light') score[1] += 1;
+  if (S.accent === 'tag' || S.accent === 'bar') score[6] += 1;
+  return [...CONCEPTS].sort((a, b) => score[b.style] - score[a.style]);
 }

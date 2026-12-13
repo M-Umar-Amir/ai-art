@@ -34,8 +34,8 @@ async function fail(r) {
 const post = (op, payload) => api(`/api/brand-ai?op=${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier: getSettings().payTier, ...payload }) });
 
 // ---- the jobs ----
-export async function paygText({ system, prompt, json, purpose, maxTokens }) {
-  const r = await post('text', { system, prompt, json, purpose, maxTokens });
+export async function paygText({ system, prompt, json, purpose, maxTokens, images }) {
+  const r = await post('text', { system, prompt, json, purpose, maxTokens, images });
   if (!r.ok) await fail(r);
   const j = await r.json();
   record('writing', j.model, j.cost);

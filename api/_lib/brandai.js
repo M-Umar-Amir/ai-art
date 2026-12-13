@@ -51,10 +51,15 @@ function videoCost(p, seconds, res = '1080p') {
 const speechCost = (p, chars) => num(p && (p.speech_input_character_cost || p.input)) * chars;
 
 // ---- the four jobs; `ai` is the AI SDK module (tests pass a fake) ----
-async function text(ai, { system, prompt, json, purpose, maxTokens, tier }) {
-  const T = tierOf(tier), model = purpose === 'volume' ? T.volume : T.text;
+// images: up to 8 data URLs (pages of a brand guidelines PDF, a website screenshot) the model looks at with the prompt
+async function text(ai, { system, prompt, json, purpose, maxTokens, tier, images }) {
+  const T = tierOf(tier), model = purpose === 'volume' && !(images && images.length) ? T.volume : T.text;
   const sys = String(system || '') + (json ? '\nReply with one JSON object only, no other text.' : '');
-  const r = await ai.generateText({ model, system: sys, prompt: String(prompt || ''), maxOutputTokens: Math.min(16000, Math.max(1024, Number(maxTokens) || 8000)) });
+  const pics = (Array.isArray(images) ? images : []).filter((u) => /^data:image\/(jpeg|png|webp);base64,/.test(String(u))).slice(0, 8);
+  const input = pics.length
+    ? { messages: [{ role: 'user', content: [...pics.map((u) => ({ type: 'image', image: u })), { type: 'text', text: String(prompt || '') }] }] }
+    : { prompt: String(prompt || '') };
+  const r = await ai.generateText({ model, system: sys, ...input, maxOutputTokens: Math.min(16000, Math.max(1024, Number(maxTokens) || 8000)) });
   if (!r.text) throw Object.assign(new Error('The AI writer gave an empty answer'), { status: 502 });
   const cost = gwCost(r.providerMetadata) ?? textCost((await priceList())[model], r.usage);
   return { text: r.text, model, cost: r4(cost) };

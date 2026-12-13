@@ -243,8 +243,33 @@ function styleFacts(css, out) {
     if (hex) colorCount.set(hex, (colorCount.get(hex) || 0) + 12);
   }
   for (const m of css.matchAll(/@font-face\s*\{[^}]*font-family\s*:\s*([^;}]+)/gi)) addFont(m[1], 2, false);
+  out.look = lookFacts(css, val);
   out.fonts.push(...[...fontCount.values()].sort((a, b) => b.w - a.w).slice(0, 6).map((f) => ({ name: f.name, w: f.w, h: f.h, where: 'website styles' })));
   out.colors.push(...[...colorCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([hex, w]) => ({ hex, weight: w, from: 'website styles' })));
+}
+
+// The site's visual habits (13 Dec 2026, "templates follow the brand's guidelines"): corner rounding of buttons and cards,
+// capitals and letter spacing on headings and buttons, heading weight and alignment. Counted, then summed up in words
+// that style.js turns into rules.
+function lookFacts(css, val) {
+  const radii = { btn: [], card: [] }, L = { upperHead: 0, heads: 0, upperBtn: 0, btns: 0, track: [], weight: [], center: 0, left: 0 };
+  const px = (v) => { const m = /(-?[\d.]+)(px|rem|em|%)?/.exec(String(v || '')); if (!m) return null; const n = +m[1]; return m[2] === 'rem' || m[2] === 'em' ? n * 16 : m[2] === '%' ? (n >= 50 ? 999 : n) : n; };
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const sel = m[1].toLowerCase(), body = m[2];
+    if (/@|:hover|:focus|::|input|select|textarea|scrollbar|swiper|slick|modal|tooltip|dropdown|cookie/.test(sel)) continue;
+    const isBtn = /\bbtn|button|\.cta|wp-block-button__link/.test(sel), isCard = /card|tile|panel|box|thumb|image|img|figure/.test(sel);
+    const isHead = /(^|[\s,>])h[1-3]\b|heading|title|display|hero/.test(sel);
+    const r = /border-radius\s*:\s*([^;}]+)/i.exec(body);
+    if (r) { const v = px(val(r[1]).split(/\s+/)[0]); if (v != null) { if (isBtn) radii.btn.push(v); else if (isCard) radii.card.push(v); } }
+    const tt = /text-transform\s*:\s*([^;}]+)/i.exec(body), up = tt && /uppercase/i.test(tt[1]);
+    if (isHead) { L.heads++; if (up) L.upperHead++; const ls = /letter-spacing\s*:\s*([^;}]+)/i.exec(body); if (ls) { const v = /(-?[\d.]+)(em|px)/.exec(ls[1]); if (v) L.track.push(v[2] === 'em' ? +v[1] : +v[1] / 32); }
+      const fw = /font-weight\s*:\s*(\d{3}|bold|normal)/i.exec(body); if (fw) L.weight.push(fw[1] === 'bold' ? 700 : fw[1] === 'normal' ? 400 : +fw[1]);
+      const ta = /text-align\s*:\s*(center|left|start)/i.exec(body); if (ta) L[ta[1] === 'center' ? 'center' : 'left']++; }
+    if (isBtn) { L.btns++; if (up) L.upperBtn++; }
+  }
+  const med = (a) => (a.length ? a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)] : null);
+  return { btnRadius: med(radii.btn), cardRadius: med(radii.card), upperHeads: L.heads ? L.upperHead / L.heads : 0, upperButtons: L.btns ? L.upperBtn / L.btns : 0,
+    headTracking: med(L.track), headWeight: med(L.weight), centered: L.center + L.left ? L.center / (L.center + L.left) : null };
 }
 
 // ---------- PDFs ----------
@@ -306,6 +331,8 @@ export async function readPDF(file, log = () => {}) {
     const thumb = newCanvas(240, (canvas.height / canvas.width) * 240);
     thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
     out.thumbs.push({ page: i, url: thumb.toDataURL('image/jpeg', 0.8) });
+    // a readable copy of the first pages, so the AI can see a guidelines PDF (logo rules, layouts, colour use)
+    if (i <= 8) { const v = newCanvas(900, (canvas.height / canvas.width) * 900); v.getContext('2d').drawImage(canvas, 0, 0, v.width, v.height); out.views = out.views || []; out.views.push({ page: i, url: v.toDataURL('image/jpeg', 0.7) }); }
     paletteOf(canvas, 8).forEach((c) => out.colors.push({ hex: c.hex, weight: c.share * 10, from: `PDF page ${i}` }));
     log(`Page ${i} of ${n} read`);
   }

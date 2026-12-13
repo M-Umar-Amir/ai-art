@@ -3,7 +3,8 @@ import { $, html, raw, esc, ICON, toast, download, textBlob, slug, today, newCan
 import { brandContext, logoOn, contain, cover, text, fit, device, mix, tint, rgba, onColor, contrast, cmyk, hexToRgb, rr, toSize } from './kit.js';
 import { pagesPDF, printPDF, renderPreview, zipBlob, pngOf, jpgOf } from './exporter.js';
 import { aiText, NoAI, usingAI, toolName, noteFallback } from './providers.js';
-import { drawPost, LAYOUTS, postPhoto, needsPhoto } from './posts.js';
+import { drawPost, LAYOUTS, postPhoto, needsPhoto, photoIn } from './posts.js';
+import { styleOf, caseOf, weightOf, trackOf, radiusOf, styleBrief, STYLE_FIELDS, ARRANGEMENTS } from './style.js';
 import { stationeryItems } from './identity.js';
 
 const PT = 0.3528;
@@ -56,8 +57,11 @@ async function bookWords(B, force = false) {
 // The brand book: A4 landscape pages drawn in millimetres
 // =====================================================================================================
 function bookPages(B, W, ctx) {
-  const P = B.P, F = B.F, b = B.brief, w = 297, h = 210, m = 18;
-  const H1 = (c, s, x, y, o = {}) => text(c, s, x, y, { fam: F.h, size: (o.pt || 28) * PT, weight: 700, color: o.color || P.ink, maxW: o.maxW || w - m * 2, lh: 1.1, align: o.align, maxLines: o.maxLines || 3 });
+  const P = B.P, F = B.F, b = B.brief, w = 297, h = 210, m = 18, S = B.S || styleOf(b);
+  // headlines in the brand's own type rules (case, weight, spacing)
+  const H1 = (c, s, x, y, o = {}) => text(c, caseOf(S, s), x, y, { fam: F.h, size: (o.pt || 28) * PT, weight: weightOf(S), color: o.color || P.ink, maxW: o.maxW || w - m * 2, lh: 1.1, align: o.align, maxLines: o.maxLines || 3, tracking: trackOf(S) });
+  const coverBg = S.themes[0] === 'dark' ? P.ink : S.themes[0] === 'light' ? P.paper : P.primary;
+  const coverFg = onColor(coverBg, P.ink);
   const body = (c, s, x, y, o = {}) => text(c, s, x, y, { fam: F.b, size: (o.pt || 10) * PT, weight: o.weight || 400, color: o.color || P.ink, maxW: o.maxW || 120, lh: o.lh || 1.5, align: o.align, maxLines: o.maxLines });
   const eyebrow = (c, s, x, y, color = P.primary) => text(c, s.toUpperCase(), x, y, { fam: F.b, size: 7.5 * PT, weight: 700, color, tracking: 0.14 });
   const frame = (c, n, title) => {
@@ -67,15 +71,16 @@ function bookPages(B, W, ctx) {
     body(c, `${B.name} brand guidelines`, m, h - 9.5, { pt: 7, color: P.muted });
     body(c, String(n), w - m, h - 9.5, { pt: 7, color: P.muted, align: 'right' });
   };
-  const sw = (c, x, y, s, color) => { c.fillStyle = color; rr(c, x, y, s, s, 2); c.fill(); if (contrast(color, P.paper) < 1.3) { c.strokeStyle = P.line; c.lineWidth = 0.3; c.stroke(); } };
+  const sw = (c, x, y, s, color) => { c.fillStyle = color; rr(c, x, y, s, s, radiusOf(S, s) * 0.3); c.fill(); if (contrast(color, P.paper) < 1.3) { c.strokeStyle = P.line; c.lineWidth = 0.3; c.stroke(); } };
   const pages = [];
   // 1 cover
   pages.push((c) => {
-    c.fillStyle = P.primary; c.fillRect(0, 0, w, h);
-    device(c, B.device, w * 0.52, 0, w * 0.48, h, [mix(P.primary, P.onPrimary, 0.12), mix(P.primary, P.accent, 0.5)], 1);
-    contain(c, logoOn(B, P.primary), m + 6, h * 0.3, w * 0.42, h * 0.28, 0, 0.5);
-    text(c, 'Brand guidelines', m + 6, h * 0.66, { fam: F.h, size: 20 * PT, weight: 400, color: P.onPrimary });
-    text(c, `Version 1 · ${today()}`, m + 6, h - m - 4, { fam: F.b, size: 8 * PT, color: mix(P.onPrimary, P.primary, 0.3) });
+    c.fillStyle = coverBg; c.fillRect(0, 0, w, h);
+    if (S.motif !== 'none') device(c, B.device, w * 0.52, 0, w * 0.48, h, [mix(coverBg, coverFg, 0.12), mix(coverBg, P.accent, 0.5)], S.motifAmount === 'bold' ? 1 : 0.6);
+    const ctr = S.align === 'center';
+    contain(c, logoOn(B, coverBg), ctr ? w * 0.29 : m + 6, h * 0.3, w * 0.42, h * 0.28, ctr ? 0.5 : 0, 0.5);
+    text(c, caseOf(S, 'Brand guidelines'), ctr ? w / 2 : m + 6, h * 0.66, { fam: F.h, size: 20 * PT, weight: 400, color: coverFg, align: ctr ? 'center' : 'left', tracking: trackOf(S) });
+    text(c, `Version 1 · ${today()}`, ctr ? w / 2 : m + 6, h - m - 4, { fam: F.b, size: 8 * PT, color: mix(coverFg, coverBg, 0.3), align: ctr ? 'center' : 'left' });
   });
   // 2 story
   pages.push((c) => {
@@ -173,13 +178,13 @@ function bookPages(B, W, ctx) {
   pages.push((c) => {
     frame(c, 7, 'Graphic device');
     H1(c, 'Shape language', m, m + 8, { pt: 26 });
-    body(c, `The ${B.device} pattern ties every piece together. It sits behind content, never over the logo or the words.`, m, m + 22, { maxW: 120 });
+    body(c, S.motif === 'none' ? 'This brand keeps clean backgrounds: no pattern. Space, colour and type carry the look.' : `The ${B.device} pattern ties every piece together, ${S.motifAmount === 'bold' ? 'used boldly' : 'kept subtle'}. It sits behind content, never over the logo or the words.`, m, m + 22, { maxW: 120 });
     const bw = (w - m * 2 - 8) / 3;
     [[P.primary, [mix(P.primary, P.onPrimary, 0.14), mix(P.primary, P.accent, 0.5)]], [P.paper, [mix(P.paper, P.primary, 0.14), mix(P.paper, P.accent, 0.35)]], [P.ink, [mix(P.ink, '#FFFFFF', 0.1), mix(P.ink, P.primary, 0.45)]]].forEach(([bg, cols], i) => {
       const x = m + i * (bw + 4), y = m + 40;
       c.fillStyle = bg; rr(c, x, y, bw, 110, 3); c.fill();
       if (bg === P.paper) { c.strokeStyle = P.line; c.lineWidth = 0.3; c.stroke(); }
-      c.save(); rr(c, x, y, bw, 110, 3); c.clip(); device(c, B.device, x, y, bw, 110, cols, 1, i + 1); c.restore();
+      if (S.motif !== 'none') { c.save(); rr(c, x, y, bw, 110, 3); c.clip(); device(c, B.device, x, y, bw, 110, cols, 1, i + 1); c.restore(); }
     });
   });
   // 8 photography
@@ -190,7 +195,32 @@ function bookPages(B, W, ctx) {
     (W.tone.photo || []).slice(0, 5).forEach((r) => { c.fillStyle = P.primary; c.beginPath(); c.arc(m + 1.5, y + 2, 1, 0, 7); c.fill(); y += body(c, r, m + 6, y, { maxW: 95, maxLines: 3 }).h + 3.5; });
     const ph = B.photos.slice(0, 6), gx = 128, gw = w - gx - m, cols = 3, gap = 3, cw = (gw - gap * (cols - 1)) / cols, ch = (h - m - 30 - gap) / 2;
     if (!ph.length) { c.fillStyle = P.wash; c.fillRect(gx, m + 8, gw, ch * 2 + gap); body(c, 'Add real photos in the brief to show the style here.', gx + gw / 2, m + ch, { align: 'center', color: P.muted, maxW: gw - 20 }); }
-    ph.forEach((im, i) => cover(c, im, gx + (i % cols) * (cw + gap), m + 8 + Math.floor(i / cols) * (ch + gap), cw, ch));
+    ph.forEach((im, i) => photoIn(c, B, im, gx + (i % cols) * (cw + gap), m + 8 + Math.floor(i / cols) * (ch + gap), cw, ch, { shape: S.photoShape === 'rounded' ? 'rounded' : 'full' }));
+  });
+  // 8b the design rules (style.js): the brand's Look & feel rules, its do's and don'ts, and three designs made from them
+  pages.push((c) => {
+    frame(c, 8, 'Design rules');
+    H1(c, 'How our designs are built', m, m + 8, { pt: 24 });
+    const lab = (k) => { const f = STYLE_FIELDS.find((x) => x.k === k); const o = f && f.opts.find(([v]) => v === S[k]); return o ? o[1] : ''; };
+    let y = m + 24;
+    const colW = 58;
+    STYLE_FIELDS.forEach((f, i) => {
+      const x = m + (i % 2) * (colW + 4), yy = y + Math.floor(i / 2) * 9.4;
+      text(c, f.label.toUpperCase(), x, yy, { fam: F.b, size: 6 * PT, weight: 700, color: P.muted, tracking: 0.1, maxW: colW });
+      text(c, lab(f.k), x, yy + 3, { fam: F.b, size: 8.5 * PT, weight: 600, color: P.ink, maxW: colW, maxLines: 1 });
+    });
+    y += Math.ceil(STYLE_FIELDS.length / 2) * 9.4 + 3;
+    if (S.rules.length) { eyebrow(c, 'Always and never', m, y); y += 5; S.rules.slice(0, 6).forEach((r) => { y += body(c, `–  ${r.text}`, m, y, { pt: 8, maxW: colW * 2 + 4, maxLines: 2 }).h + 1.5; }); }
+    const gx = m + colW * 2 + 14, gw = w - gx - m, tw = (gw - 6) / 3;
+    S.layouts.slice(0, 3).forEach((k, i) => {
+      const x = gx + i * (tw + 3), k10 = 10, sp = sampleSpec(B, k, i);
+      c.save(); c.translate(x, m + 26); c.scale(1 / k10, 1 / k10);
+      c.beginPath(); c.rect(0, 0, tw * k10, tw * 1.25 * k10); c.clip();
+      drawPost(c, B, sp, tw * k10, tw * 1.25 * k10, { photo: B.photos[i % Math.max(1, B.photos.length)] || null });
+      c.restore();
+      body(c, (ARRANGEMENTS.find((a) => a[0] === k) || [k, k])[1], x, m + 28 + tw * 1.25, { pt: 7, color: P.muted, maxW: tw });
+    });
+    if (S.mood.length) body(c, `Mood: ${S.mood.join(', ')}`, gx, m + 36 + tw * 1.25, { pt: 8, maxW: gw });
   });
   // 9 voice
   pages.push((c) => {
@@ -299,6 +329,7 @@ async function bookTab(view, ctx) {
 // Templates: social layouts, presentation slides and a print flyer
 // =====================================================================================================
 function sampleSpec(B, layout, i) {
+  const S = B.S || styleOf(B.brief);
   const b = B.brief, offer = (b.offers || [])[i % Math.max(1, (b.offers || []).length)] || b.name;
   const map = {
     photo: { headline: b.tagline || b.name, sub: b.summary, cta: 'Find out more' },
@@ -308,24 +339,30 @@ function sampleSpec(B, layout, i) {
     product: { headline: offer, sub: b.summary, cta: 'Shop now' },
     frame: { headline: b.location ? `Find us in ${b.location}` : offer, sub: '', cta: '' },
     announce: { headline: `Something new from ${b.name}`, sub: 'Headline and details go here', cta: 'See more', tag: 'New' },
+    band: { headline: offer, sub: b.summary, cta: 'Find out more' },
+    inset: { headline: b.tagline || offer, sub: b.summary, cta: 'Learn more' },
   };
-  return { layout, theme: ['brand', 'light', 'dark'][i % 3], ...map[layout] };
+  return { layout, theme: S.themes[i % 3 === 2 ? 1 : 0], ...(map[layout] || map.type) };
 }
 const SLIDES = ['title', 'section', 'content', 'photo', 'closing'];
 function drawSlide(c, B, kind, W, H, photo) {
-  const P = B.P, F = B.F, m = W * 0.06, b = B.brief;
-  const t = (s, x, y, o) => text(c, s, x, y, { fam: o.h ? F.h : F.b, size: o.size, weight: o.w || (o.h ? 700 : 400), color: o.color || P.ink, maxW: o.maxW || W - m * 2, lh: o.lh || 1.2, maxLines: o.ml || 4, align: o.align });
+  const P = B.P, F = B.F, b = B.brief, S = B.S || styleOf(b), m = W * ({ tight: 0.045, normal: 0.06, generous: 0.08 }[S.margins] || 0.06);
+  // headings follow the brand's type rules; the lead background, logo place, pattern and photo shape follow its Look & feel
+  const t = (s, x, y, o) => text(c, o.h ? caseOf(S, s) : s, x, y, { fam: o.h ? F.h : F.b, size: o.size, weight: o.w || (o.h ? weightOf(S) : 400), color: o.color || P.ink, maxW: o.maxW || W - m * 2, lh: o.lh || 1.2, maxLines: o.ml || 4, align: o.align, tracking: o.h ? trackOf(S) : 0 });
+  const lead = S.themes[0] === 'dark' ? P.ink : S.themes[0] === 'light' ? P.paper : P.primary, onLead = onColor(lead, P.ink);
+  const pat = (x, y, w2, h2, bg, a = 1) => { if (S.motif !== 'none') device(c, B.device, x, y, w2, h2, [mix(bg, onColor(bg, P.ink), 0.1), mix(bg, P.accent, 0.5)], a * (S.motifAmount === 'bold' ? 1 : 0.6)); };
   c.fillStyle = P.paper; c.fillRect(0, 0, W, H);
-  const devC = [mix(P.primary, P.onPrimary, 0.12), mix(P.primary, P.accent, 0.5)];
+  const ctr = S.align === 'center';
   if (kind === 'title') {
-    c.fillStyle = P.primary; c.fillRect(0, 0, W, H);
-    device(c, B.device, W * 0.55, 0, W * 0.45, H, devC, 1);
-    contain(c, logoOn(B, P.primary), m, m, W * 0.22, H * 0.1, 0, 0);
-    t('Presentation title', m, H * 0.42, { h: 1, size: H * 0.09, color: P.onPrimary, maxW: W * 0.5 });
-    t('Subtitle, presenter and date', m, H * 0.62, { size: H * 0.035, color: mix(P.onPrimary, P.primary, 0.2), maxW: W * 0.5 });
+    c.fillStyle = lead; c.fillRect(0, 0, W, H);
+    pat(W * 0.55, 0, W * 0.45, H, lead);
+    const lr = S.logoPos || 'tl';
+    contain(c, logoOn(B, lead), lr[1] === 'r' ? W - m - W * 0.22 : ctr || lr[1] === 'c' ? (W - W * 0.22) / 2 : m, lr[0] === 'b' ? H - m - H * 0.1 : m, W * 0.22, H * 0.1, lr[1] === 'r' ? 1 : ctr || lr[1] === 'c' ? 0.5 : 0, 0);
+    t('Presentation title', ctr ? W / 2 : m, H * 0.42, { h: 1, size: H * 0.09, color: onLead, maxW: ctr ? W * 0.7 : W * 0.5, align: ctr ? 'center' : 'left' });
+    t('Subtitle, presenter and date', ctr ? W / 2 : m, H * 0.62, { size: H * 0.035, color: mix(onLead, lead, 0.2), maxW: ctr ? W * 0.7 : W * 0.5, align: ctr ? 'center' : 'left' });
   } else if (kind === 'section') {
     c.fillStyle = P.ink; c.fillRect(0, 0, W, H);
-    device(c, B.device, 0, H * 0.6, W, H * 0.4, [mix(P.ink, '#FFFFFF', 0.08), mix(P.ink, P.primary, 0.45)], 1);
+    pat(0, H * 0.6, W, H * 0.4, P.ink);
     t('01', m, H * 0.3, { h: 1, size: H * 0.06, color: P.accent });
     t('Section title', m, H * 0.4, { h: 1, size: H * 0.08, color: '#FFFFFF' });
   } else if (kind === 'content') {
@@ -336,19 +373,19 @@ function drawSlide(c, B, kind, W, H, photo) {
       c.fillStyle = P.primary; c.beginPath(); c.arc(m + H * 0.012, y + H * 0.022, H * 0.009, 0, 7); c.fill();
       t(s, m + H * 0.045, y, { size: H * 0.035, maxW: W * 0.5 });
     });
-    c.fillStyle = P.soft; rr(c, W * 0.62, H * 0.28, W * 0.32, H * 0.5, H * 0.02); c.fill();
+    c.fillStyle = P.soft; rr(c, W * 0.62, H * 0.28, W * 0.32, H * 0.5, radiusOf(S, H * 0.1)); c.fill();
     t('Chart, picture or key number', W * 0.78, H * 0.5, { size: H * 0.028, color: P.muted, align: 'center', maxW: W * 0.28 });
     contain(c, logoOn(B, P.paper), W - m - W * 0.12, H - m * 0.5 - H * 0.05, W * 0.12, H * 0.05, 1, 1);
   } else if (kind === 'photo') {
-    cover(c, photo, 0, 0, W * 0.55, H);
-    if (!photo) { c.fillStyle = P.wash; c.fillRect(0, 0, W * 0.55, H); }
+    if (photo) { if (S.photoShape === 'full' || S.photoShape === 'framed') photoIn(c, B, photo, 0, 0, W * 0.55, H); else photoIn(c, B, photo, m, m, W * 0.55 - m * 2, H - m * 2, { shape: S.photoShape }); }
+    else { c.fillStyle = P.wash; c.fillRect(0, 0, W * 0.55, H); }
     t('A picture slide', W * 0.6, H * 0.32, { h: 1, size: H * 0.06, maxW: W * 0.34 });
     t('One short paragraph that explains the picture.', W * 0.6, H * 0.48, { size: H * 0.03, color: P.muted, maxW: W * 0.34 });
   } else {
-    c.fillStyle = P.primary; c.fillRect(0, 0, W, H);
-    device(c, B.device, 0, 0, W, H, devC, 0.6);
-    contain(c, logoOn(B, P.primary), W * 0.3, H * 0.3, W * 0.4, H * 0.2);
-    t([siteOf(b.contact.website), b.contact.email, b.contact.phone].filter(Boolean).join('   ·   ') || 'Contact details', W / 2, H * 0.62, { size: H * 0.03, color: P.onPrimary, align: 'center' });
+    c.fillStyle = lead; c.fillRect(0, 0, W, H);
+    pat(0, 0, W, H, lead, 0.6);
+    contain(c, logoOn(B, lead), W * 0.3, H * 0.3, W * 0.4, H * 0.2);
+    t([siteOf(b.contact.website), b.contact.email, b.contact.phone].filter(Boolean).join('   ·   ') || 'Contact details', W / 2, H * 0.62, { size: H * 0.03, color: onLead, align: 'center' });
   }
 }
 function flyerItem(B) {
@@ -357,7 +394,7 @@ function flyerItem(B) {
     const k = 10; // draw the post engine in mm by scaling
     c.save(); c.scale(1 / k, 1 / k);
     c.fillStyle = B.P.primary; c.fillRect(-30, -30, (w + 6) * k, (h + 6) * k);
-    drawPost(c, B, { layout: ph ? 'photo' : 'type', theme: 'brand', headline: B.brief.tagline || B.name, sub: B.brief.summary || 'Your message here', cta: siteOf(B.brief.contact.website) || 'Find out more' }, w * k, h * k, { photo: ph });
+    drawPost(c, B, { layout: ph ? (B.S.layouts.includes('photo') ? 'photo' : B.S.layouts.find(needsPhoto) || 'type') : 'type', theme: B.S.themes[0], headline: B.brief.tagline || B.name, sub: B.brief.summary || 'Your message here', cta: siteOf(B.brief.contact.website) || 'Find out more' }, w * k, h * k, { photo: ph });
     c.restore();
   } };
 }
@@ -367,9 +404,9 @@ async function templatesTab(view, ctx) {
   view.innerHTML = String(html`
     <div class="stack-lg">
       <section class="card">
-        <div class="card-h"><div><h2 class="h2">Social templates</h2><p>Seven layouts the whole team reuses. Step 3 fills them with real posts; these show the system with sample words.</p></div>
+        <div class="card-h"><div><h2 class="h2">Social templates</h2><p>${B.S.layouts.length} arrangements built from this brand's Look &amp; feel rules (set in step 1), not a fixed template. Step 3 fills them with real posts; these show the system with sample words.</p></div>
           <button class="btn primary" type="button" data-act="pack">${raw(ICON.down)} Download the template pack</button></div>
-        <div class="grid" style="--min:200px">${LAYOUTS.map(([k, label]) => html`<div class="tile"><div class="thumb plain" data-lay="${k}" style="min-height:200px;padding:12px"></div><div class="tile-h"><b>${label}</b>${needsPhoto(k) && !B.photos.length ? html`<small>Needs a photo</small>` : ''}</div></div>`)}</div>
+        <div class="grid" style="--min:200px">${LAYOUTS.filter(([k]) => B.S.layouts.includes(k)).map(([k, label]) => html`<div class="tile"><div class="thumb plain" data-lay="${k}" style="min-height:200px;padding:12px"></div><div class="tile-h"><b>${label}</b>${needsPhoto(k) && !B.photos.length ? html`<small>Needs a photo</small>` : ''}</div></div>`)}</div>
       </section>
       <section class="card">
         <div class="card-h"><div><h2 class="h2">Presentation slides</h2><p>16:9 slides for pitches and reports.</p></div></div>
@@ -380,7 +417,7 @@ async function templatesTab(view, ctx) {
         <div class="thumb shadowed plain" id="flyer" style="max-width:280px;min-height:200px"></div>
       </section>
     </div>`);
-  for (const [k] of LAYOUTS) {
+  for (const [k] of LAYOUTS.filter(([x]) => B.S.layouts.includes(x))) {
     const box = view.querySelector(`[data-lay="${k}"]`);
     const sq = newCanvas(540, 540), st = newCanvas(304, 540);
     const spec = sampleSpec(B, k, LAYOUTS.findIndex((l) => l[0] === k));
@@ -407,7 +444,7 @@ async function templatesTab(view, ctx) {
 }
 async function templateFiles(B) {
   const n = slug(B.name), out = [];
-  for (const [k] of LAYOUTS) {
+  for (const [k] of LAYOUTS.filter(([x]) => B.S.layouts.includes(x))) {
     const i = LAYOUTS.findIndex((l) => l[0] === k), spec = sampleSpec(B, k, i), photo = await postPhoto(B, {}, i);
     for (const [W, H, s] of [[1080, 1080, 'square'], [1080, 1350, 'portrait'], [1080, 1920, 'story']]) {
       const c = newCanvas(W, H); drawPost(c.getContext('2d'), B, spec, W, H, { photo });
@@ -432,7 +469,7 @@ async function webCopy(B, force) {
     const j = await aiText({
       json: true, purpose: 'volume', task: 'Website words',
       system: 'You are a senior web copywriter. Clear, specific, warm. Never invent prices, numbers, awards, years or testimonials; use only facts in the brief.',
-      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, about: b.about, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location })}\nReturn JSON for a one-page website: {"hero": {"headline": max 8 words, "sub": max 24 words, "cta": max 3 words}, "offers": [up to 6 {"name", "desc": max 18 words}], "about": {"title": max 6 words, "body": max 70 words}, "values": [up to 3 {"title", "desc": max 14 words}], "closing": {"headline": max 8 words, "cta": max 3 words}}`,
+      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, about: b.about, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location })}\nLOOK AND FEEL (the words should suit it; minimal means short): ${styleBrief(B.S || styleOf(b))}\nReturn JSON for a one-page website: {"hero": {"headline": max 8 words, "sub": max 24 words, "cta": max 3 words}, "offers": [up to 6 {"name", "desc": max 18 words}], "about": {"title": max 6 words, "body": max 70 words}, "values": [up to 3 {"title", "desc": max 14 words}], "closing": {"headline": max 8 words, "cta": max 3 words}}`,
     });
     if (j && j.hero) out = { ...j, by: 'ai' };
   } catch (e) { if (!e.noAI) noteFallback(e); }
@@ -449,6 +486,33 @@ async function webCopy(B, force) {
 }
 async function scaled(canvas, maxW, type = 'image/png', q) { const s = Math.min(1, maxW / canvas.width); return blobToDataURL(await canvasBlob(toSize(canvas, canvas.width * s, canvas.height * s), type, q)); }
 async function photoURL(im, maxW = 1600) { if (!im) return ''; const c = newCanvas(im.naturalWidth || im.width, im.naturalHeight || im.height); c.getContext('2d').drawImage(im, 0, 0); return scaled(c, maxW, 'image/jpeg', 0.82); }
+// The page's CSS follows the brand's Look & feel rules: corners, buttons, headline case, weight and spacing, alignment,
+// the words-on-photo treatment, photo shape and colour, the accent mark and the main background.
+function siteLook(B) {
+  const S = B.S || styleOf(B.brief), P = B.P;
+  const r = { square: 0, soft: 6, round: 16, pill: 28 }[S.corners] ?? 12;
+  const btnR = { pill: '999px', rounded: '10px', square: '0' }[S.button] || '999px';
+  const plainBtn = S.button === 'underline' || S.button === 'arrow';
+  const dark = S.themes[0] === 'dark';
+  const img = S.photoTreat === 'mono' || S.photoTreat === 'duotone' ? 'filter:grayscale(1) contrast(1.05);' : '';
+  const shape = { circle: 'border-radius:50%;aspect-ratio:1/1;', arch: 'border-radius:999px 999px 0 0;aspect-ratio:3/4;', rounded: `border-radius:${Math.max(r, 12)}px;`, framed: `border-radius:0;outline:1px solid var(--line);outline-offset:10px;`, full: `border-radius:${r}px;` }[S.photoShape] || `border-radius:${r}px;`;
+  const heroShade = { gradient: 'linear-gradient(180deg,rgba(0,0,0,.05) 30%,rgba(0,0,0,.72))', none: 'linear-gradient(180deg,rgba(0,0,0,.1),rgba(0,0,0,.38))', panel: 'none', band: 'none' }[S.overlay] || 'linear-gradient(180deg,rgba(0,0,0,.05) 30%,rgba(0,0,0,.72))';
+  const ctr = S.align === 'center';
+  return `
+.card{border-radius:${r}px}.btn{border-radius:${btnR}}
+${plainBtn ? `.btn{background:none!important;color:var(--link)!important;padding:0;border-bottom:2px solid currentColor;border-radius:0;min-height:40px}.hero .btn,.closing .btn{color:inherit!important}${S.button === 'arrow' ? '.btn::after{content:"\\2192";margin-left:10px}' : ''}` : ''}
+h1,h2,h3{text-transform:${S.headCase === 'upper' ? 'uppercase' : S.headCase === 'lower' ? 'lowercase' : S.headCase === 'title' ? 'capitalize' : 'none'};font-weight:${weightOf(S)};letter-spacing:${trackOf(S)}em}
+${ctr ? '.hero .wrap,section>.wrap>.eyebrow,section>.wrap>h2{text-align:center}.hero p{margin-left:auto;margin-right:auto}' : ''}
+.hero::after{background:${heroShade}}
+${S.overlay === 'panel' ? `.hero .wrap>*{position:relative}.hero .wrap{background:color-mix(in srgb,var(--primary) 92%,transparent);color:var(--on-primary);border-radius:${r}px;margin-bottom:48px;padding:48px;max-width:760px;margin-left:24px}` : ''}
+${S.overlay === 'band' ? '.hero{grid-template-rows:1fr auto}.hero .wrap{background:var(--primary);color:var(--on-primary);max-width:none;padding:48px 24px}' : ''}
+.about img,.hero-img{${img}}.about img{${shape}}
+${S.photoTreat === 'tinted' || S.photoTreat === 'duotone' ? '.about{position:relative}.about img{mix-blend-mode:normal}.hero::before{content:"";position:absolute;inset:0;background:var(--primary);opacity:.22;z-index:0}' : ''}
+${S.accent === 'bar' ? 'section h2::before{content:"";display:block;width:56px;height:4px;background:var(--accent);margin:0 0 20px}' + (ctr ? 'section h2::before{margin:0 auto 20px}' : '') : ''}
+${S.accent === 'underline' ? 'section h2::after{content:"";display:block;width:80px;height:3px;background:var(--accent);margin:16px 0 0}' + (ctr ? 'section h2::after{margin:16px auto 0}' : '') : ''}
+${dark ? 'body{background:var(--ink);color:#fff}header{background:color-mix(in srgb,var(--ink) 92%,transparent);border-color:rgba(255,255,255,.12)}nav a{color:#fff}.card{background:color-mix(in srgb,var(--ink) 85%,#fff)}.card p,.values p{color:rgba(255,255,255,.75)}.soft{background:color-mix(in srgb,var(--ink) 90%,#fff)}footer{border-color:rgba(255,255,255,.12)}' : ''}
+${S.margins === 'generous' ? 'section{padding:128px 0}' : S.margins === 'tight' ? 'section{padding:64px 0}' : ''}`;
+}
 export async function siteHTML(B, copy) {
   const P = B.P, b = B.brief, F = B.F;
   const logo = await scaled(logoOn(B, P.paper), 640);
@@ -507,7 +571,8 @@ section{padding:96px 0}.eyebrow{text-transform:uppercase;letter-spacing:.14em;fo
 footer{padding:48px 0;border-top:1px solid var(--line);font-size:15px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:24px;justify-content:space-between;align-items:center}
 footer .links{display:flex;flex-wrap:wrap;gap:16px}
-@media (max-width:760px){nav{display:none}.about{grid-template-columns:1fr}section{padding:64px 0}}
+${siteLook(B)}
+@media (max-width:760px){nav{display:none}.about{grid-template-columns:1fr}section{padding:64px 0}.hero .wrap{margin-left:0}}
 </style>
 </head>
 <body>
@@ -516,7 +581,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:16px}
 <nav aria-label="Main">${copy.offers && copy.offers.length ? '<a href="#offers">What we do</a>' : ''}<a href="#about">About</a><a href="#contact">Contact</a></nav>
 <a class="btn" href="${esc(cta)}">${esc(copy.hero.cta || 'Get in touch')}</a></div></header>
 <main id="main">
-<section class="hero${hero ? '' : ' plain'}" id="top" style="padding:0">${hero ? `<img src="${hero}" alt="" fetchpriority="high">` : ''}<div class="wrap">
+<section class="hero${hero ? '' : ' plain'}" id="top" style="padding:0">${hero ? `<img class="hero-img" src="${hero}" alt="" fetchpriority="high">` : ''}<div class="wrap">
 <h1>${esc(copy.hero.headline)}</h1>${copy.hero.sub ? `<p>${esc(copy.hero.sub)}</p>` : ''}<a class="btn" href="${esc(cta)}">${esc(copy.hero.cta || 'Get in touch')}</a></div></section>
 ${copy.offers && copy.offers.length ? `<section id="offers"><div class="wrap"><p class="eyebrow">What we do</p><h2>${esc(b.industry ? `${b.name} offers` : 'Our services')}</h2><div class="grid" style="margin-top:32px">${copy.offers.map((o) => `<div class="card"><h3>${esc(o.name)}</h3>${o.desc ? `<p>${esc(o.desc)}</p>` : ''}</div>`).join('')}</div></div></section>` : ''}
 <section id="about" class="soft"><div class="wrap about"><div><p class="eyebrow">About</p><h2>${esc(copy.about.title)}</h2><p>${esc(copy.about.body)}</p></div>${about ? `<img src="${about}" alt="${esc(b.name)}" loading="lazy">` : ''}</div></section>

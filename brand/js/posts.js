@@ -3,13 +3,12 @@
 import { assetImage } from './store.js';
 import { text, fit, cover, contain, rr, device, logoOn, mix, rgba, onColor, contrast, tint } from './kit.js';
 import { aiText, NoAI, noteFallback } from './providers.js';
+import { styleOf, radiusOf, marginOf, weightOf, trackOf, caseOf, styleBrief, ARRANGEMENTS } from './style.js';
 
-export const LAYOUTS = [
-  ['photo', 'Photo with headline'], ['split', 'Photo and panel'], ['type', 'Bold type'], ['statement', 'Statement'],
-  ['product', 'Product spotlight'], ['frame', 'Framed photo'], ['announce', 'Announcement'],
-];
+// the arrangements (style.js); which ones a brand uses comes from its Look & feel rules
+export const LAYOUTS = ARRANGEMENTS;
 export const THEMES = [['brand', 'Brand colour'], ['light', 'Light'], ['dark', 'Dark']];
-export const needsPhoto = (layout) => ['photo', 'split', 'product', 'frame'].includes(layout);
+export const needsPhoto = (layout) => ['photo', 'split', 'product', 'frame', 'band', 'inset'].includes(layout);
 
 // The picture for a post: an AI background (spec.bg), a chosen photo (spec.photo = asset id) or the n-th brand photo.
 export async function postPhoto(B, spec, n = 0) {
@@ -35,8 +34,34 @@ function colorsFor(B, theme) {
   const acc = contrast(P.accent, P.primary) >= 2.2 ? P.accent : fg;
   return { bg: P.primary, fg, sub: mix(fg, P.primary, 0.22), acc, onAcc: onColor(acc, P.ink), dev: [mix(P.primary, fg, 0.12), mix(P.primary, P.accent, 0.5)] };
 }
+const SOf = (B) => B.S || styleOf(B.brief);
+// the brand's pattern, at the strength its rules ask for
+function motif(ctx, B, x, y, w, h, C, alpha = 1, seed = 1) {
+  const S = SOf(B);
+  if (S.motif === 'none' || B.device === 'none') return;
+  device(ctx, B.device, x, y, w, h, C.dev, alpha * (S.motifAmount === 'bold' ? 1 : 0.55), seed);
+}
+// a photo in the brand's shape and colour treatment. shape: full | framed | rounded | circle | arch (or the rules' own)
+export function photoIn(ctx, B, photo, x, y, w, h, o = {}) {
+  if (!photo) return;
+  const S = SOf(B), shape = o.shape || 'full', P = B.P, k = Math.min(w, h);
+  ctx.save();
+  ctx.beginPath();
+  if (shape === 'circle') { const d = Math.min(w, h); ctx.arc(x + w / 2, y + h / 2, d / 2, 0, Math.PI * 2); }
+  else if (shape === 'arch') { ctx.moveTo(x, y + h); ctx.lineTo(x, y + w / 2); ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); ctx.lineTo(x + w, y + h); ctx.closePath(); }
+  else if (shape === 'rounded') ctx.roundRect(x, y, w, h, Math.max(radiusOf(S, k * 0.25), k * 0.03));
+  else ctx.rect(x, y, w, h);
+  ctx.clip();
+  if (S.photoTreat === 'mono' || S.photoTreat === 'duotone') ctx.filter = 'grayscale(1) contrast(1.08)';
+  cover(ctx, photo, x, y, w, h, o.zoom || 1);
+  ctx.filter = 'none';
+  if (S.photoTreat === 'duotone') { ctx.globalCompositeOperation = 'color'; ctx.fillStyle = P.primary; ctx.fillRect(x, y, w, h); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = rgba(P.primary, 0.18); ctx.fillRect(x, y, w, h); }
+  if (S.photoTreat === 'tinted') { ctx.fillStyle = rgba(P.primary, 0.22); ctx.fillRect(x, y, w, h); }
+  ctx.restore();
+}
+const shapeFor = (S, fallback) => (S.photoShape === 'full' ? fallback : S.photoShape);
 
-// Headline, sub-line and call to action stacked inside a box. Returns the height used.
+// Headline, sub-line and call to action stacked inside a box, in the brand's type rules. Returns the height used.
 function copyBlock(ctx, B, spec, x, y, w, h, C, o = {}) {
   if (o.valign && o.valign !== 'top') {
     // measure first (drawn invisibly), then place the block at the bottom or centre of its box
@@ -46,29 +71,40 @@ function copyBlock(ctx, B, spec, x, y, w, h, C, o = {}) {
     const free = Math.max(0, h - used);
     return copyBlock(ctx, B, spec, x, y + (o.valign === 'center' ? free / 2 : free), w, h - free, C, { ...o, valign: 'top' }) + free;
   }
-  const F = B.F, u = o.u, align = o.align || 'left', ax = align === 'center' ? x + w / 2 : x;
-  const anim = o.anim, H = o.H;
+  const S = SOf(B), F = B.F, u = o.u, align = o.align || S.align || 'left', ax = align === 'center' ? x + w / 2 : x;
+  const anim = o.anim, H = o.H, hw = weightOf(S), tr = trackOf(S);
   let cy = y;
-  const hasSub = !!spec.sub && !o.noSub, hasCta = !!spec.cta && !o.noCta;
-  if (spec.tag && !o.noTag) {
+  const dens = o.density || S.density;
+  const hasSub = !!spec.sub && !o.noSub && dens !== 'minimal', hasCta = !!spec.cta && !o.noCta && (dens === 'rich' || o.keepCta);
+  const tag = spec.tag || (S.accent === 'tag' && o.autoTag ? o.autoTag : '');
+  if (tag && !o.noTag) {
     const r = reveal(anim, 0);
     withAlpha(ctx, r.a, r.dy, H, () => {
       const s = u * 2.3;
       ctx.font = `700 ${s}px ${F.b}`;
       ctx.letterSpacing = '0.12em';
-      const tw = ctx.measureText(spec.tag.toUpperCase()).width + s * 1.6;
+      const tw = ctx.measureText(tag.toUpperCase()).width + s * 1.6;
       const tx = align === 'center' ? ax - tw / 2 : x;
-      ctx.fillStyle = C.acc; rr(ctx, tx, cy, tw, s * 2, s); ctx.fill();
+      ctx.fillStyle = C.acc; rr(ctx, tx, cy, tw, s * 2, radiusOf(S, s * 2)); ctx.fill();
       ctx.letterSpacing = '0px';
-      text(ctx, spec.tag.toUpperCase(), tx + tw / 2, cy + s * 0.52, { fam: F.b, size: s, weight: 700, color: C.onAcc, align: 'center', tracking: 0.12 });
+      text(ctx, tag.toUpperCase(), tx + tw / 2, cy + s * 0.52, { fam: F.b, size: s, weight: 700, color: C.onAcc, align: 'center', tracking: 0.12 });
     });
     cy += u * 2.3 * 2 + u * 2.5;
+  } else if (S.accent === 'bar' && !o.noTag) {
+    const r = reveal(anim, 0);
+    withAlpha(ctx, r.a, r.dy, H, () => { ctx.fillStyle = C.acc; ctx.fillRect(align === 'center' ? ax - u * 5 : x, cy, u * 10, Math.max(2, u * 0.9)); });
+    cy += u * 3.4;
   }
-  const headH = h - (cy - y) - (hasSub ? u * 12 : 0) - (hasCta ? u * 10 : 0);
-  const size = fit(ctx, spec.headline || '', { fam: F.h, weight: 700, max: o.max || u * 11, min: u * 3.2, maxW: w, maxH: Math.max(u * 6, headH), lh: 1.08, maxLines: o.maxLines || 4 });
+  const head = caseOf(S, spec.headline || '');
+  const headH = h - (cy - y) - (hasSub ? u * 12 : 0) - (hasCta ? u * 10 : 0) - (S.accent === 'underline' ? u * 3 : 0);
+  const size = fit(ctx, head, { fam: F.h, weight: hw, max: o.max || u * 11, min: u * 3.2, maxW: w, maxH: Math.max(u * 6, headH), lh: 1.08, maxLines: o.maxLines || 4, tracking: tr });
   const r1 = reveal(anim, 1);
-  const hh = withAlpha(ctx, r1.a, r1.dy, H, () => text(ctx, spec.headline || '', ax, cy, { fam: F.h, size, weight: 700, color: C.fg, maxW: w, lh: 1.08, align, maxLines: o.maxLines || 4 }));
+  const hh = withAlpha(ctx, r1.a, r1.dy, H, () => text(ctx, head, ax, cy, { fam: F.h, size, weight: hw, color: C.fg, maxW: w, lh: 1.08, align, maxLines: o.maxLines || 4, tracking: tr }));
   cy += (hh.h || size) + u * 2.4;
+  if (S.accent === 'underline') {
+    withAlpha(ctx, r1.a, 0, H, () => { ctx.fillStyle = C.acc; ctx.fillRect(align === 'center' ? ax - u * 7 : x, cy - u * 0.6, u * 14, Math.max(2, u * 0.7)); });
+    cy += u * 2.4;
+  }
   if (hasSub) {
     const ss = Math.min(size * 0.48, u * 4.4);
     const r2 = reveal(anim, 2);
@@ -77,21 +113,40 @@ function copyBlock(ctx, B, spec, x, y, w, h, C, o = {}) {
   }
   if (hasCta) {
     const r3 = reveal(anim, 3);
-    withAlpha(ctx, r3.a, r3.dy, H, () => {
-      const s = u * 3.5;
-      ctx.font = `700 ${s}px ${F.b}`;
-      const tw = Math.min(w, ctx.measureText(spec.cta).width + s * 2.6);
-      const tx = align === 'center' ? ax - tw / 2 : x;
-      ctx.fillStyle = C.acc; rr(ctx, tx, cy, tw, s * 2.5, s * 1.25); ctx.fill();
-      text(ctx, spec.cta, tx + tw / 2, cy + s * 0.78, { fam: F.b, size: s, weight: 700, color: C.onAcc, align: 'center', maxW: tw - s, maxLines: 1 });
-    });
+    withAlpha(ctx, r3.a, r3.dy, H, () => { cy += 0; ctaAt(ctx, B, spec.cta, align === 'center' ? ax : x, cy, w, u * 3.5, C, align); });
     cy += u * 3.5 * 2.5;
   }
   return cy - y;
 }
+// the call to action in the brand's button style; x is the left edge (or the centre when align is center)
+function ctaAt(ctx, B, label, x, y, maxW, s, C, align = 'left') {
+  const S = SOf(B), F = B.F;
+  const t = S.headCase === 'upper' ? String(label).toUpperCase() : label;
+  ctx.font = `700 ${s}px ${F.b}`;
+  const arrow = S.button === 'arrow' ? '  →' : '';
+  const plain = S.button === 'underline' || S.button === 'arrow';
+  const tw = Math.min(maxW, ctx.measureText(t + arrow).width + (plain ? 0 : s * 2.6));
+  const tx = align === 'center' ? x - tw / 2 : x, h = s * 2.5;
+  if (plain) {
+    text(ctx, t + arrow, tx + tw / 2, y + s * 0.78, { fam: F.b, size: s, weight: 700, color: C.acc === C.bg ? C.fg : C.acc, align: 'center', maxW: tw, maxLines: 1 });
+    if (S.button === 'underline') { ctx.fillStyle = C.acc === C.bg ? C.fg : C.acc; ctx.fillRect(tx, y + s * 2.05, tw, Math.max(2, s * 0.12)); }
+    return;
+  }
+  const rad = { pill: h / 2, rounded: h * 0.22, square: 0 }[S.button] ?? h / 2;
+  ctx.fillStyle = C.acc; rr(ctx, tx, y, tw, h, rad); ctx.fill();
+  text(ctx, t, tx + tw / 2, y + s * 0.78, { fam: F.b, size: s, weight: 700, color: C.onAcc, align: 'center', maxW: tw - s, maxLines: 1 });
+}
 function logoAt(ctx, B, bg, x, y, w, h, ax = 0, ay = 0, anim, H, prefer) {
   const r = reveal(anim, 4);
   return withAlpha(ctx, anim ? Math.max(r.a, Math.min(1, anim.time / 0.4)) : 1, 0, H, () => contain(ctx, logoOn(B, bg, prefer), x, y, w, h, ax, ay));
+}
+// the logo where the brand's rules put it: tl tr tc bl br bc. Returns 'top' or 'bottom' so the words go the other way.
+function logoRule(ctx, B, bg, W, H, m, lw, lh, anim) {
+  const pos = SOf(B).logoPos || 'tl';
+  const top = pos[0] === 't', ax = pos[1] === 'l' ? 0 : pos[1] === 'r' ? 1 : 0.5;
+  const x = ax === 0 ? m : ax === 1 ? W - m - lw : (W - lw) / 2;
+  logoAt(ctx, B, bg, x, top ? m : H - m - lh, lw, lh, ax, top ? 0 : 1, anim, H);
+  return top ? 'top' : 'bottom';
 }
 function scrim(ctx, x, y, w, h, color, from = 0, to = 0.82) {
   const g = ctx.createLinearGradient(0, y, 0, y + h);
@@ -100,105 +155,148 @@ function scrim(ctx, x, y, w, h, color, from = 0, to = 0.82) {
 }
 const zoomOf = (anim) => (anim ? 1.02 + 0.07 * Math.min(1, anim.time / Math.max(1, anim.dur)) : 1);
 
-// The one drawing function. spec: { layout, theme, headline, sub, cta, tag }; o: { photo, anim }
+// The one drawing function. spec: { layout, theme, headline, sub, cta, tag }; o: { photo, anim }.
+// The layout is an arrangement (photo, split, band, inset, type, statement, product, frame, announce); everything else,
+// corners, type, logo place, margins, photo shape and colour, the words-on-photo treatment, pattern and buttons, comes
+// from the brand's Look & feel rules (style.js), so two brands never share a template.
 export function drawPost(ctx, B, spec, W, H, o = {}) {
-  const P = B.P, photo = o.photo || null, anim = o.anim;
+  const P = B.P, photo = o.photo || null, anim = o.anim, S = SOf(B);
   const ar = W / H, min = Math.min(W, H);
   if (ar > 2.6 || ar < 0.42) return drawBanner(ctx, B, spec, W, H, o);
-  const u = min / 100, m = min * 0.075;
+  const u = min / 100, m = min * marginOf(S);
   const layout = needsPhoto(spec.layout) && !photo ? 'type' : spec.layout || 'type';
-  const C = colorsFor(B, spec.theme || 'brand');
+  const C = colorsFor(B, spec.theme || S.themes[0]);
   const tall = ar < 0.8, wide = ar > 1.25;
   const lh = Math.max(u * 6, min * 0.075);
+  const co = { u, anim, H };
   ctx.save();
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
-  const co = { u, anim, H };
   switch (layout) {
     case 'photo': {
-      cover(ctx, photo, 0, 0, W, H, zoomOf(anim));
-      scrim(ctx, 0, H * (tall ? 0.38 : 0.28), W, H * (tall ? 0.62 : 0.72), P.ink, 0, 0.86);
-      scrim(ctx, 0, 0, W, H * 0.22, P.ink, 0.42, 0);
-      logoAt(ctx, B, P.ink, m, m, W * 0.34, lh, 0, 0, anim, H);
-      const Cw = { ...C, fg: '#FFFFFF', sub: 'rgba(255,255,255,0.86)', acc: colorsFor(B, 'brand').acc === P.onPrimary ? P.primary : P.accent };
+      photoIn(ctx, B, photo, 0, 0, W, H, { zoom: zoomOf(anim) });
+      const Cw = { ...C, fg: '#FFFFFF', sub: 'rgba(255,255,255,0.88)', acc: colorsFor(B, 'brand').acc === P.onPrimary ? P.primary : P.accent };
       Cw.onAcc = onColor(Cw.acc, P.ink);
-      const boxH = H * (tall ? 0.36 : 0.44);
-      copyBlock(ctx, B, spec, m, H - m - boxH, W * (wide ? 0.62 : 1) - m * (wide ? 1 : 2), boxH, Cw, { ...co, max: u * (tall ? 9 : 10), valign: 'bottom' });
+      const logoTop = (S.logoPos || 'tl')[0] === 't';
+      const boxH = H * (tall ? 0.36 : 0.44), bw = W * (wide ? 0.62 : 1) - m * (wide ? 1 : 2);
+      const by = logoTop ? H - m - boxH : m;
+      if (S.overlay === 'panel') {
+        const pad = u * 4, pc = colorsFor(B, S.themes[0] === 'light' ? 'light' : S.themes[0] === 'dark' ? 'dark' : 'brand');
+        ctx.save(); ctx.globalAlpha = 0; const used = copyBlock(ctx, B, spec, m + pad, by, bw - pad * 2, boxH, pc, { ...co, max: u * (tall ? 8.5 : 9) }); ctx.restore();
+        const py = logoTop ? H - m - used - pad * 2 : m;
+        ctx.fillStyle = rgba(pc.bg, 0.94); rr(ctx, m, py, bw, used + pad * 2, radiusOf(S, u * 8)); ctx.fill();
+        copyBlock(ctx, B, spec, m + pad, py + pad, bw - pad * 2, used, pc, { ...co, max: u * (tall ? 8.5 : 9) });
+      } else if (S.overlay === 'band') {
+        const bh = H * (tall ? 0.34 : 0.4), byy = logoTop ? H - bh : 0;
+        ctx.fillStyle = C.bg; ctx.fillRect(0, byy, W, bh);
+        motif(ctx, B, W * 0.6, byy, W * 0.4, bh, C, 0.7);
+        copyBlock(ctx, B, spec, m, byy + m * 0.8, W * (wide ? 0.6 : 1) - m * 2, bh - m * 1.6, C, { ...co, max: u * (tall ? 8 : 8.5), valign: 'center' });
+      } else {
+        scrim(ctx, 0, logoTop ? H * (tall ? 0.38 : 0.28) : 0, W, H * (tall ? 0.62 : 0.72), P.ink, logoTop ? 0 : (S.overlay === 'none' ? 0.45 : 0.86), logoTop ? (S.overlay === 'none' ? 0.45 : 0.86) : 0);
+        scrim(ctx, 0, logoTop ? 0 : H * 0.78, W, H * 0.22, P.ink, logoTop ? 0.42 : 0, logoTop ? 0 : 0.42);
+        copyBlock(ctx, B, spec, m, by, bw, boxH, Cw, { ...co, max: u * (tall ? 9 : 10), valign: logoTop ? 'bottom' : 'top' });
+      }
+      logoRule(ctx, B, S.overlay === 'band' && !logoTop ? C.bg : P.ink, W, H, m, W * 0.34, lh, anim);
+      break;
+    }
+    case 'band': {   // photo above (or below) a solid band of brand colour with the words
+      const bh = H * (tall ? 0.38 : wide ? 0.42 : 0.4), up = (S.logoPos || 'tl')[0] === 'b';
+      photoIn(ctx, B, photo, 0, up ? bh : 0, W, H - bh, { zoom: zoomOf(anim) });
+      const by = up ? 0 : H - bh;
+      ctx.fillStyle = C.bg; ctx.fillRect(0, by, W, bh);
+      motif(ctx, B, W * 0.62, by, W * 0.38, bh, C, 0.8);
+      const lgH = lh * 0.8;
+      copyBlock(ctx, B, spec, m, by + m * 0.8, W * (wide ? 0.58 : 1) - m * 2, bh - m * 1.6 - (up ? 0 : lgH), C, { ...co, max: u * (tall ? 7.5 : 8), valign: 'center', maxLines: 3 });
+      logoRule(ctx, B, up ? C.bg : C.bg, W, H, m, W * 0.3, lgH, anim);
+      break;
+    }
+    case 'inset': {   // the photo as a card on the brand colour, the words beside or below it
+      motif(ctx, B, 0, 0, W, H, C, 0.6, 2);
+      const shape = shapeFor(S, 'rounded');
+      const pw = wide ? W * 0.44 : W - m * 2, ph = wide ? H - m * 2 : H * (tall ? 0.5 : 0.48);
+      const px = wide ? W - m - pw : m, py = wide ? m : m + lh * 1.5;
+      photoIn(ctx, B, photo, px, py, pw, ph, { shape, zoom: zoomOf(anim) });
+      const lgTop = (S.logoPos || 'tl')[0] === 't';
+      logoRule(ctx, B, C.bg, wide ? W - pw - m : W, H, m, (wide ? W - pw - m * 2 : W) * 0.4, lh * 0.8, anim);
+      if (wide) copyBlock(ctx, B, spec, m, m + (lgTop ? lh * 1.5 : 0), W - pw - m * 3, H - m * 2 - lh * 1.6, C, { ...co, max: u * 8.5, valign: 'center' });
+      else copyBlock(ctx, B, spec, m, py + ph + u * 4, W - m * 2, H - (py + ph + u * 4) - m - (lgTop ? 0 : lh * 1.5), C, { ...co, max: u * 7.5, valign: 'top', maxLines: 3, noCta: !lgTop && !tall });
       break;
     }
     case 'split': {
       const side = wide;
       const pw = side ? W * 0.5 : W, ph = side ? H : H * (tall ? 0.52 : 0.5);
-      cover(ctx, photo, side ? W - pw : 0, 0, pw, ph, zoomOf(anim));
-      const px = side ? 0 : 0, py = side ? 0 : ph, pw2 = side ? W - pw : W, ph2 = side ? H : H - ph;
+      const fr = S.photoShape === 'full' ? 'full' : 'full';
+      photoIn(ctx, B, photo, side ? W - pw : 0, 0, pw, ph, { shape: fr, zoom: zoomOf(anim) });
+      const px = 0, py = side ? 0 : ph, pw2 = side ? W - pw : W, ph2 = side ? H : H - ph;
       ctx.fillStyle = C.bg; ctx.fillRect(px, py, pw2, ph2);
-      device(ctx, B.device, px + pw2 * 0.55, py + ph2 * 0.55, pw2 * 0.45, ph2 * 0.45, C.dev, 0.9);
+      motif(ctx, B, px + pw2 * 0.55, py + ph2 * 0.55, pw2 * 0.45, ph2 * 0.45, C, 0.9);
       const lgH = lh * 0.85;
-      logoAt(ctx, B, C.bg, px + m, py + ph2 - m - lgH, pw2 * 0.4, lgH, 0, 1, anim, H);
+      logoAt(ctx, B, C.bg, S.align === 'center' ? px + (pw2 - pw2 * 0.4) / 2 : px + m, py + ph2 - m - lgH, pw2 * 0.4, lgH, S.align === 'center' ? 0.5 : 0, 1, anim, H);
       copyBlock(ctx, B, spec, px + m, py + m, pw2 - m * 2, ph2 - m * 2.6 - lgH, C, { ...co, max: u * (side ? 8 : 8.5), noSub: !side && ph2 < H * 0.45 && !tall });
       break;
     }
     case 'statement': {
-      ctx.fillStyle = spec.theme === 'brand' ? C.bg : C.bg; ctx.fillRect(0, 0, W, H);
       const q = u * 26;
+      motif(ctx, B, W * 0.55, H * 0.55, W * 0.45, H * 0.45, C, 0.5, 3);
       ctx.save(); ctx.globalAlpha = 0.9 * (anim ? reveal(anim, 0).a : 1);
-      text(ctx, '“', m - u, m * 0.4, { fam: B.F.h, size: q, weight: 700, color: C.acc });
+      text(ctx, '“', S.align === 'center' ? W / 2 : m - u, m * 0.4, { fam: B.F.h, size: q, weight: 700, color: C.acc, align: S.align === 'center' ? 'center' : 'left' });
       ctx.restore();
-      copyBlock(ctx, B, { ...spec, tag: '', cta: '' }, m, m + q * 0.62, W - m * 2, H - m * 2 - q * 0.62 - lh * 1.6, C, { ...co, max: u * 8.5, maxLines: 6 });
-      logoAt(ctx, B, C.bg, m, H - m - lh * 0.8, W * 0.3, lh * 0.8, 0, 1, anim, H);
+      copyBlock(ctx, B, { ...spec, tag: '', cta: '' }, m, m + q * 0.62, W - m * 2, H - m * 2 - q * 0.62 - lh * 1.6, C, { ...co, max: u * 8.5, maxLines: 6, noTag: true });
+      logoAt(ctx, B, C.bg, S.align === 'center' ? (W - W * 0.3) / 2 : m, H - m - lh * 0.8, W * 0.3, lh * 0.8, S.align === 'center' ? 0.5 : 0, 1, anim, H);
       break;
     }
     case 'product': {
-      device(ctx, B.device, 0, 0, W, H, C.dev, 0.55);
+      motif(ctx, B, 0, 0, W, H, C, 0.55);
       const d = tall ? W * 0.74 : wide ? H * 0.74 : min * 0.56;
-      const cx = wide ? W * 0.72 : W / 2, cy = wide ? H / 2 : tall ? H * 0.34 : H * 0.36;
-      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, d / 2, 0, Math.PI * 2); ctx.closePath();
-      ctx.fillStyle = mix(C.bg, '#FFFFFF', 0.2); ctx.fill(); ctx.clip();
-      cover(ctx, photo, cx - d / 2, cy - d / 2, d, d, zoomOf(anim));
-      ctx.restore();
-      ctx.lineWidth = u * 1.2; ctx.strokeStyle = C.acc; ctx.beginPath(); ctx.arc(cx, cy, d / 2 + u * 1.6, 0, Math.PI * 2); ctx.stroke();
-      logoAt(ctx, B, C.bg, m, m, W * 0.3, lh * 0.85, 0, 0, anim, H);
-      if (wide) copyBlock(ctx, B, spec, m, m + lh * 1.6, W * 0.46 - m, H - m * 2 - lh * 1.6, C, { ...co, max: u * 9 });
-      else copyBlock(ctx, B, spec, m, cy + d / 2 + u * 6, W - m * 2, H - (cy + d / 2 + u * 6) - m, C, { ...co, align: 'center', max: u * 8, noSub: !tall });
+      const lTop = (S.logoPos || 'tl')[0] === 't' && !(wide && (S.logoPos || 'tl')[1] === 'l');
+      const cx = wide ? W * 0.72 : W / 2, cy = wide ? H / 2 : Math.max(tall ? H * 0.34 : H * 0.36, (lTop ? m + lh * 1.3 : m * 0.6) + d / 2 + u * 2);
+      const shape = S.photoShape === 'full' || S.photoShape === 'framed' ? 'circle' : S.photoShape;
+      ctx.fillStyle = mix(C.bg, '#FFFFFF', 0.2);
+      photoIn(ctx, B, photo, cx - d / 2, cy - d / 2, d, d, { shape, zoom: zoomOf(anim) });
+      if (shape === 'circle') { ctx.lineWidth = u * 1.2; ctx.strokeStyle = C.acc; ctx.beginPath(); ctx.arc(cx, cy, d / 2 + u * 1.6, 0, Math.PI * 2); ctx.stroke(); }
+      logoRule(ctx, B, C.bg, wide ? W * 0.5 : W, H, m, W * 0.3, lh * 0.85, anim);
+      if (wide) copyBlock(ctx, B, spec, m, m + lh * 1.6, W * 0.46 - m, H - m * 2 - lh * 1.6, C, { ...co, max: u * 9, valign: 'center' });
+      else { const lb = (S.logoPos || 'tl')[0] === 'b'; copyBlock(ctx, B, spec, m, cy + d / 2 + u * 6, W - m * 2, H - (cy + d / 2 + u * 6) - m - (lb ? lh * 1.5 : 0), C, { ...co, align: 'center', max: u * 8, noSub: !tall, noCta: lb && !tall }); }
       break;
     }
     case 'frame': {
-      const f = u * 4.5;
-      const bandH = tall ? H * 0.34 : wide ? H * 0.3 : H * 0.3;
-      cover(ctx, photo, f, f, W - f * 2, H - f * 2 - bandH, zoomOf(anim));
-      device(ctx, B.device, 0, H - bandH - f, W, bandH + f, C.dev, 0.5);
+      const f = u * (S.margins === 'generous' ? 6 : S.margins === 'tight' ? 3 : 4.5);
+      const bandH = tall ? H * 0.34 : H * 0.3;
+      photoIn(ctx, B, photo, f, f, W - f * 2, H - f * 2 - bandH, { shape: S.photoShape === 'rounded' || S.photoShape === 'arch' ? S.photoShape : 'full', zoom: zoomOf(anim) });
+      motif(ctx, B, 0, H - bandH - f, W, bandH + f, C, 0.5);
       logoAt(ctx, B, C.bg, W - f - W * 0.26, H - f - lh * 0.75, W * 0.26, lh * 0.75, 1, 1, anim, H);
-      copyBlock(ctx, B, spec, f * 1.6, H - bandH - f + u * 3, W * (wide ? 0.62 : 0.66), bandH - u * 3, C, { ...co, max: u * 6.5, maxLines: 2, noSub: true, noTag: true });
+      copyBlock(ctx, B, spec, f * 1.6, H - bandH - f + u * 3, W * (wide ? 0.62 : 0.66), bandH - u * 3, C, { ...co, max: u * 6.5, maxLines: 2, noSub: true, noTag: true, align: 'left' });
       break;
     }
     case 'announce': {
-      device(ctx, B.device, 0, 0, W, H, C.dev, 0.8);
-      ctx.fillStyle = rgba(C.bg, 0.0); ctx.fillRect(0, 0, W, H);
-      const s = { ...spec, tag: spec.tag || 'New' };
+      motif(ctx, B, 0, 0, W, H, C, 0.8);
+      const s = { ...spec, tag: spec.tag || (S.accent === 'none' ? '' : 'New') };
       const boxW = W - m * 2.4, boxH = H * (tall ? 0.5 : 0.62);
-      copyBlock(ctx, B, s, m * 1.2, (H - boxH) / 2, boxW, boxH, C, { ...co, align: 'center', max: u * 10.5, valign: 'center' });
-      logoAt(ctx, B, C.bg, W / 2 - W * 0.18, H - m - lh * 0.8, W * 0.36, lh * 0.8, 0.5, 1, anim, H);
+      copyBlock(ctx, B, s, m * 1.2, (H - boxH) / 2, boxW, boxH, C, { ...co, align: 'center', max: u * 10.5, valign: 'center', keepCta: true });
+      logoAt(ctx, B, C.bg, W / 2 - W * 0.18, (S.logoPos || 'bc')[0] === 't' ? m : H - m - lh * 0.8, W * 0.36, lh * 0.8, 0.5, (S.logoPos || 'bc')[0] === 't' ? 0 : 1, anim, H);
       break;
     }
     default: { // type
-      device(ctx, B.device, W * 0.45, 0, W * 0.55, H * 0.55, C.dev, 1);
-      logoAt(ctx, B, C.bg, m, m, W * 0.36, lh, 0, 0, anim, H);
+      motif(ctx, B, W * 0.45, 0, W * 0.55, H * 0.55, C, 1);
+      const top = logoRule(ctx, B, C.bg, W, H, m, W * 0.36, lh, anim) === 'top';
       const boxH = H * (tall ? 0.48 : 0.58);
-      copyBlock(ctx, B, spec, m, H - m - boxH, W - m * 2, boxH, C, { ...co, max: u * 12, valign: 'bottom' });
+      copyBlock(ctx, B, spec, m, top ? H - m - boxH : m, W - m * 2, boxH, C, { ...co, max: u * 12, valign: top ? 'bottom' : 'top' });
     }
   }
+  if (S.motif === 'corners') motif(ctx, B, 0, 0, W, H, C, 1);
   ctx.restore();
 }
 
 // Wide and tall ad sizes (leaderboards, mobile banners, skyscrapers).
 function drawBanner(ctx, B, spec, W, H, o) {
-  const P = B.P, photo = o.photo, C = colorsFor(B, spec.theme === 'photo' ? 'brand' : spec.theme || 'brand'), F = B.F;
+  const P = B.P, photo = o.photo, S = SOf(B), C = colorsFor(B, spec.theme === 'photo' ? 'brand' : spec.theme || S.themes[0]), F = B.F;
+  const head = caseOf(S, spec.headline || ''), hw = weightOf(S), tr = trackOf(S);
   ctx.save();
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
   if (W / H > 2.6) {
     const pad = H * 0.16;
     let x = pad;
-    if (photo && W / H < 9 && W >= 600) { const pw = H * 1.3; cover(ctx, photo, 0, 0, pw, H); x = pw + pad; }
-    device(ctx, B.device, W * 0.6, 0, W * 0.4, H, C.dev, 0.6);
+    if (photo && W / H < 9 && W >= 600) { const pw = H * 1.3; photoIn(ctx, B, photo, 0, 0, pw, H); x = pw + pad; }
+    motif(ctx, B, W * 0.6, 0, W * 0.4, H, C, 0.6);
     const lw = Math.min(W * 0.16, H * 2.6);
     const lr = contain(ctx, logoOn(B, C.bg), x, pad, lw, H - pad * 2, 0, 0.5);
     x = lr.x + lr.w + pad * 1.4;
@@ -207,21 +305,19 @@ function drawBanner(ctx, B, spec, W, H, o) {
       const s = Math.max(9, Math.min(H * 0.2, W * 0.032, 18));
       ctx.font = `700 ${s}px ${F.b}`;
       ctaW = Math.min(W * 0.28, ctx.measureText(spec.cta).width + s * 2.2);
-      const ch = Math.min(H - pad * 2, s * 2.4);
-      ctx.fillStyle = C.acc; rr(ctx, W - pad - ctaW, (H - ch) / 2, ctaW, ch, ch / 2); ctx.fill();
-      text(ctx, spec.cta, W - pad - ctaW / 2, (H - s) / 2 - s * 0.04, { fam: F.b, size: s, weight: 700, color: C.onAcc, align: 'center', maxW: ctaW - s, maxLines: 1 });
+      ctaAt(ctx, B, spec.cta, W - pad - ctaW, (H - s * 2.5) / 2, ctaW, s, C);
     }
     const maxW = W - x - pad * 2 - ctaW;
-    const size = fit(ctx, spec.headline || '', { fam: F.h, weight: 700, max: H * 0.38, min: 9, maxW, maxH: H - pad * 1.6, lh: 1.05, maxLines: 2 });
-    const lines = Math.min(2, Math.ceil((ctx.measureText(spec.headline || '').width || 1) / maxW));
-    text(ctx, spec.headline || '', x, (H - (lines * size * 1.05)) / 2, { fam: F.h, size, weight: 700, color: C.fg, maxW, lh: 1.05, maxLines: 2 });
+    const size = fit(ctx, head, { fam: F.h, weight: hw, max: H * 0.38, min: 9, maxW, maxH: H - pad * 1.6, lh: 1.05, maxLines: 2, tracking: tr });
+    const lines = Math.min(2, Math.ceil((ctx.measureText(head).width || 1) / maxW));
+    text(ctx, head, x, (H - (lines * size * 1.05)) / 2, { fam: F.h, size, weight: hw, color: C.fg, maxW, lh: 1.05, maxLines: 2, tracking: tr });
   } else {
     const pad = W * 0.1;
     const lr = contain(ctx, logoOn(B, C.bg), pad, pad, W - pad * 2, W * 0.32, 0.5, 0);
     let y = lr.y + lr.h + pad;
-    if (photo) { const ph = Math.min(H * 0.36, W * 1.1); cover(ctx, photo, 0, y, W, ph); y += ph + pad; }
-    else { device(ctx, B.device, 0, H * 0.55, W, H * 0.45, C.dev, 0.7); y += pad; }
-    copyBlock(ctx, B, spec, pad, y, W - pad * 2, H - y - pad, C, { u: W / 100 * 1.4, max: W * 0.16, align: 'center', maxLines: 5, valign: 'center' });
+    if (photo) { const ph = Math.min(H * 0.36, W * 1.1); photoIn(ctx, B, photo, 0, y, W, ph); y += ph + pad; }
+    else { motif(ctx, B, 0, H * 0.55, W, H * 0.45, C, 0.7); y += pad; }
+    copyBlock(ctx, B, spec, pad, y, W - pad * 2, H - y - pad, C, { u: W / 100 * 1.4, max: W * 0.16, align: 'center', maxLines: 5, valign: 'center', keepCta: true, density: 'rich' });
   }
   ctx.restore();
 }
@@ -235,34 +331,35 @@ export const SIZES = {
 
 // Ideas for posts. AI when a writer is set, otherwise built from the brief. Never invents prices, discounts or reviews.
 export async function postIdeas(B, n = 9, extra = '') {
-  const b = B.brief;
+  const b = B.brief, S = SOf(B);
   try {
     const j = await aiText({
       json: true, purpose: 'volume', task: `${n} social posts`,
       system: 'You are the senior copywriter at a creative studio. You write short, specific social copy in the brand\'s voice. Never invent prices, discounts, awards, numbers, statistics, testimonials or reviews. Use only facts from the brief.',
-      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location, website: b.contact && b.contact.website })}\n${extra}\nWrite ${n} different social posts as JSON {"posts":[...]}. Each post: {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "tag": one word or "", "layout": one of ${LAYOUTS.map((l) => l[0]).join(', ')}, "theme": one of brand, light, dark, "caption": the post caption, max 45 words, with up to 3 hashtags}. Mix the layouts; use "statement" for a value or belief, "product" and "split" for offers, "announce" for news.`,
+      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location, website: b.contact && b.contact.website })}\n${extra}\nTHE BRAND'S LOOK AND FEEL RULES (follow them):\n${styleBrief(S)}\nWrite ${n} different social posts as JSON {"posts":[...]}. Each post: {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "tag": one word or "", "layout": one of ${S.layouts.join(', ')}, "theme": one of ${S.themes.join(', ')} (the first is the brand's main background: use it most), "caption": the post caption, max 45 words, with up to 3 hashtags}. Plan each design as the brand's designer would: pick the arrangement that suits the message within the rules; mix them. "statement" suits a value or belief, "product", "split", "inset" and "band" suit offers, "announce" suits news.`,
     });
-    const posts = (j.posts || []).filter((x) => x && x.headline).slice(0, n).map(clean);
+    const posts = (j.posts || []).filter((x) => x && x.headline).slice(0, n).map((x) => clean(x, S));
     if (posts.length) return { posts, by: 'ai' };
   } catch (e) { if (!(e instanceof NoAI) && !e.noAI) noteFallback(e); }
   return { posts: rulesIdeas(B, n), by: 'rules' };
 }
 const clip = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().split(' ').slice(0, n).join(' ');
-function clean(p) {
-  const L = LAYOUTS.map((l) => l[0]);
-  return { headline: clip(p.headline, 9), sub: clip(p.sub, 20), cta: clip(p.cta, 4), tag: clip(p.tag, 2), layout: L.includes(p.layout) ? p.layout : 'type', theme: ['brand', 'light', 'dark'].includes(p.theme) ? p.theme : 'brand', caption: String(p.caption || '').slice(0, 400) };
+function clean(p, S) {
+  const L = S ? S.layouts : LAYOUTS.map((l) => l[0]), T = S ? S.themes : ['brand', 'light', 'dark'];
+  return { headline: clip(p.headline, 9), sub: clip(p.sub, 20), cta: clip(p.cta, 4), tag: clip(p.tag, 2), layout: L.includes(p.layout) ? p.layout : L.includes('type') ? 'type' : L[0], theme: T.includes(p.theme) ? p.theme : T[0], caption: String(p.caption || '').slice(0, 400) };
 }
 function rulesIdeas(B, n) {
-  const b = B.brief, offers = (b.offers || []).filter(Boolean), values = (b.values || []).filter(Boolean);
+  const S = SOf(B), b = B.brief, offers = (b.offers || []).filter(Boolean), values = (b.values || []).filter(Boolean);
   const web = String((b.contact && b.contact.website) || '').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
   const cta = web ? 'Visit us' : b.contact && b.contact.phone ? 'Call us' : 'Find out more';
   const out = [];
-  const lay = ['photo', 'split', 'type', 'statement', 'product', 'frame', 'announce'];
-  out.push({ headline: b.tagline || b.name, sub: b.summary || '', cta, tag: '', layout: 'photo', theme: 'brand' });
-  offers.forEach((o) => out.push({ headline: o, sub: b.summary ? clip(b.summary, 16) : `From ${b.name}`, cta, tag: '', layout: lay[out.length % lay.length], theme: ['brand', 'light', 'dark'][out.length % 3] }));
-  values.forEach((v) => out.push({ headline: `${v[0].toUpperCase()}${v.slice(1)} comes first.`, sub: b.name, cta: '', tag: '', layout: 'statement', theme: out.length % 2 ? 'light' : 'brand' }));
-  if (b.location) out.push({ headline: `Find us in ${b.location}`, sub: b.contact.address || '', cta, tag: '', layout: 'frame', theme: 'light' });
-  out.push({ headline: `Meet ${b.name}`, sub: b.audience ? clip(b.audience, 16) : b.summary || '', cta, tag: 'Hello', layout: 'announce', theme: 'brand' });
-  while (out.length < n) out.push({ ...out[out.length % Math.max(1, out.length)], theme: ['light', 'dark', 'brand'][out.length % 3] });
-  return out.slice(0, n).map((p) => ({ ...clean(p), caption: [p.headline, p.sub].filter(Boolean).map((x) => x.replace(/[.!?\s]+$/, '')).join('. ') + '.' }));
+  const lay = S.layouts, th = S.themes;
+  const pick = (want) => (lay.includes(want) ? want : lay[out.length % lay.length]);
+  out.push({ headline: b.tagline || b.name, sub: b.summary || '', cta, tag: '', layout: pick('photo'), theme: th[0] });
+  offers.forEach((o) => out.push({ headline: o, sub: b.summary ? clip(b.summary, 16) : `From ${b.name}`, cta, tag: '', layout: lay[out.length % lay.length], theme: th[out.length % 4 === 3 ? 1 : 0] }));
+  values.forEach((v) => out.push({ headline: `${v[0].toUpperCase()}${v.slice(1)} comes first.`, sub: b.name, cta: '', tag: '', layout: pick('statement'), theme: th[out.length % 2] }));
+  if (b.location) out.push({ headline: `Find us in ${b.location}`, sub: b.contact.address || '', cta, tag: '', layout: pick('frame'), theme: th[1] });
+  out.push({ headline: `Meet ${b.name}`, sub: b.audience ? clip(b.audience, 16) : b.summary || '', cta, tag: 'Hello', layout: pick('announce'), theme: th[0] });
+  while (out.length < n) out.push({ ...out[out.length % Math.max(1, out.length)], theme: th[out.length % 3] });
+  return out.slice(0, n).map((p) => ({ ...clean(p, S), caption: [p.headline, p.sub].filter(Boolean).map((x) => x.replace(/[.!?\s]+$/, '')).join('. ') + '.' }));
 }

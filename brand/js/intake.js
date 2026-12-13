@@ -7,6 +7,7 @@ import { cleanLogo, assignRoles, paletteOf, normHex, contrast, dropBrandCache, f
 import { FONTS, fontMeta, ensureFont, stack, catOf } from './fonts.js';
 import { aiText, usingAI, toolName } from './providers.js';
 import { stockDialog, pickPictures, cropDialog } from './pickers.js';
+import { STYLE_FIELDS, ARRANGEMENTS, styleOf, readStyle, setRule } from './style.js';
 
 let pdfDoc = null; // the open PDF (kept in memory for cropping; not saved)
 
@@ -44,12 +45,13 @@ export async function render(view, ctx) {
       <section class="card" aria-labelledby="lgH"><div id="logoBox"></div></section>
       <section class="card" aria-labelledby="coH"><div id="colorBox"></div></section>
       <section class="card" aria-labelledby="foH"><div id="fontBox"></div></section>
+      <section class="card" aria-labelledby="lfH" data-hue="design"><div id="lookBox"></div></section>
       <section class="card" aria-labelledby="phH"><div id="photoBox"></div></section>
       <section class="card" aria-labelledby="qH"><div id="qBox"></div></section>
     </div>`);
 
   const log = (msg, kind = '') => { const el = document.createElement('div'); el.className = kind; el.textContent = msg; $('#log').append(el); $('#log').scrollTop = 1e6; };
-  const refresh = () => { drawFields(ctx); drawContacts(ctx); drawLogo(ctx); drawColors(ctx); drawFonts(ctx); drawPhotos(ctx); drawQuestions(ctx); };
+  const refresh = () => { drawFields(ctx); drawContacts(ctx); drawLogo(ctx); drawColors(ctx); drawFonts(ctx); drawLook(ctx); drawPhotos(ctx); drawQuestions(ctx); };
   refresh();
 
   // ---- sources ----
@@ -152,7 +154,17 @@ async function afterRead(ctx, log) {
     if (n) { log(`${n} photos taken from the website (untick any that should not be used)`, 'ok'); b.sources.photos = 'website'; }
   }
   if (!b.device) b.device = deviceFor(b);
+  if (site && site.look) { b.look = site.look; try { await readStyleQuiet(p, false); } catch (e) { /* the rules stay a guess */ } }
   dropBrandCache();
+}
+// the website's own habits only (no AI); the full reading runs with "Draft with AI" or "Read the rules"
+async function readStyleQuiet(p) {
+  const { fromLook } = await import('./style.js');
+  b_setLook(p.brief, fromLook(p.brief.look));
+}
+function b_setLook(b, rules) {
+  b.style = b.style || {}; b.styleSrc = b.styleSrc || {};
+  for (const [k, v] of Object.entries(rules)) if (b.styleSrc[k] !== 'typed by team') { b.style[k] = v; b.styleSrc[k] = 'website styles'; }
 }
 
 async function rasterSVG(text, target = 1600) {
@@ -265,6 +277,7 @@ async function draft(ctx, refresh) {
     const aiQ = (Array.isArray(j.questions) ? j.questions : []).map(String);
     b.questions = [...new Set([...gapQuestions(b), ...aiQ])].slice(0, 8);
     if (!b.device) b.device = deviceFor(b);
+    try { await lookFromGuidelines(ctx); } catch (e) { toast(`Look & feel rules: ${e.message}`, 'bad'); }
     if (b.sources.fonts === 'a suggestion for the industry') { const d = fontsOf({ ...b, fonts: {} }); b.fonts.heading = d.heading; b.fonts.body = d.body; }
     dropBrandCache();
     ctx.touch(); ctx.refreshSide(); refresh();
@@ -274,6 +287,37 @@ async function draft(ctx, refresh) {
   } finally {
     btn.disabled = false; btn.innerHTML = `${ICON.spark} Draft with AI`;
   }
+}
+
+// The Look & feel rules from the guidelines (style.js). Fonts the guidelines name replace guessed ones.
+async function lookFromGuidelines(ctx) {
+  const p = ctx.p, b = p.brief;
+  const r = await readStyle(p);
+  const guessed = !b.sources.fonts || /suggestion/.test(b.sources.fonts);
+  for (const k of ['heading', 'body']) {
+    const name = r.fonts && r.fonts[k];
+    if (!name || !guessed) continue;
+    const f = await resolveFont(name).catch(() => null);
+    if (f) { b.fonts[k] = f.family; b.sources.fonts = `the brand guidelines (${name}${f.exact ? '' : `, nearest free font ${f.family}`})`; }
+  }
+  dropBrandCache();
+  return r;
+}
+function drawLook(ctx) {
+  const b = ctx.p.brief, S = styleOf(b), src = b.styleSrc || {};
+  const tag = (k) => { const s = src[k]; return s ? html`<span class="src${/AI/.test(s) ? ' ai' : ''}">${s === 'typed by team' ? 'set by the team' : `from ${s}`}</span>` : html`<span class="src">a first guess for the industry</span>`; };
+  $('#lookBox').innerHTML = String(html`
+    <div class="card-h"><div><h2 class="h2" id="lfH">Look &amp; feel rules</h2><p>Every post, story, banner, video, brand-book page, slide and the website is drawn from these rules, not from a fixed template. They are read from the brand's own guidelines (website styles and PDF pages); change any of them.${b.style && b.style.why ? ` ${b.style.why}` : ''}</p></div>
+      <button class="btn sm" type="button" data-act="look-read"${usingAI() ? '' : raw(' title="Needs an AI writer: uses the website styles only"')}>${raw(ICON.spark)} Read the rules from the guidelines</button></div>
+    <div class="fields">${STYLE_FIELDS.map((f) => html`<div class="field"><label class="label" for="st_${f.k}">${f.label}</label>
+      <select id="st_${f.k}" data-style="${f.k}">${f.opts.map(([v, l]) => html`<option value="${v}"${S[f.k] === v ? raw(' selected') : ''}>${l}</option>`)}</select>${tag(f.k)}</div>`)}</div>
+    <div class="field wide" style="margin-top:16px"><span class="label">Arrangements this brand uses</span>
+      <div class="row" style="gap:8px 16px;flex-wrap:wrap">${ARRANGEMENTS.map(([k, l]) => html`<label class="check"><input type="checkbox" data-arr="${k}"${S.layouts.includes(k) ? raw(' checked') : ''}><span>${l}</span></label>`)}</div></div>
+    <div class="two" style="margin-top:16px">
+      <label class="field"><span class="label">Mood words</span><input type="text" data-mood="1" value="${S.mood.join(', ')}" placeholder="for example calm, trusted, modern"></label>
+      <label class="field"><span class="label">Brand rules, one per line</span><textarea rows="4" data-rules="1" placeholder="Logo always on white or brand blue&#10;Never stretch the logo">${S.rules.map((r) => r.text).join('\n')}</textarea>
+        ${S.rules.length ? html`<small>${[...new Set(S.rules.map((r) => r.src).filter(Boolean))].map((x) => `from ${x}`).join(' · ')}</small>` : ''}</label>
+    </div>`);
 }
 
 // ---------- drawing the sections ----------
@@ -353,9 +397,7 @@ function drawFonts(ctx) {
         <div class="thumb plain" style="justify-content:start;place-items:start;padding:16px"><p id="spec_${k}" style="font-family:${stack(b.fonts[k], catOf(b.fonts[k]))};font-size:${k === 'heading' ? 32 : 18}px;font-weight:${k === 'heading' ? 700 : 400};line-height:1.25">${k === 'heading' ? (b.name || 'Brand name') : 'The quick brown fox jumps over the lazy dog. 0123456789'}</p></div></div>`)}
     </div>
     ${det.length ? html`<p class="small muted" style="margin-top:12px">Detected: ${det.map((d) => `${d.from}${d.exact ? '' : ` (not free; nearest free font: ${d.family})`}`).join(', ')}.</p>` : ''}
-    <div class="field" style="margin-top:16px;max-width:360px"><label class="label" for="devSel">Graphic device</label>
-      <select id="devSel" data-device="1">${DEVICES.map((d) => html`<option value="${d}"${(b.device || '') === d ? raw(' selected') : ''}>${d[0].toUpperCase() + d.slice(1)}</option>`)}</select>
-      <small>The shape language used across stationery, posts and video.</small></div>`);
+`);
   ['heading', 'body'].forEach((k) => { if (b.fonts[k]) ensureFont(b.fonts[k], k === 'heading' ? 700 : 400).then(() => { const el = $(`#spec_${k}`); if (el) el.style.fontFamily = stack(b.fonts[k], catOf(b.fonts[k])); }); });
 }
 async function drawPhotos(ctx) {
@@ -417,6 +459,15 @@ async function change(e, ctx, refresh) {
     b.fonts[k] = m.family; b.sources.fonts = 'typed by team'; dropBrandCache(); ctx.touch(); drawFonts(ctx);
   }
   if (t.dataset.device) { b.device = t.value; dropBrandCache(); ctx.touch(); }
+  if (t.dataset.style) { if (setRule(b, t.dataset.style, t.value)) { dropBrandCache(); ctx.touch(); drawLook(ctx); } }
+  if (t.dataset.arr) {
+    const cur = styleOf(b).layouts, k = t.dataset.arr;
+    const next = t.checked ? [...new Set([...cur, k])] : cur.filter((x) => x !== k);
+    if (next.length < 2) { toast('Keep at least two arrangements', 'bad'); t.checked = true; return; }
+    b.style = b.style || {}; b.style.layouts = next; dropBrandCache(); ctx.touch();
+  }
+  if (t.dataset.mood) { b.style = b.style || {}; b.style.mood = t.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 6); dropBrandCache(); ctx.touch(); }
+  if (t.dataset.rules) { b.style = b.style || {}; b.style.rules = t.value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12).map((text) => ({ text, src: 'the team' })); dropBrandCache(); ctx.touch(); }
   if (t.dataset.claim != null) { b.claims[+t.dataset.claim].checked = t.checked; ctx.touch(); }
   if (t.dataset.actChange === 'holes') {
     const L = b.logo;
@@ -431,6 +482,11 @@ async function act(e, ctx, log, refresh) {
   const p = ctx.p, b = p.brief, a = btn.dataset.act;
   try {
     if (a === 'draft') await draft(ctx, refresh);
+    if (a === 'look-read') {
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Reading the guidelines…';
+      try { const r = await lookFromGuidelines(ctx); ctx.touch(); drawLook(ctx); drawFonts(ctx); toast(r.by === 'ai' ? `Look & feel read: ${r.set.length} rules from the guidelines` : 'Rules taken from the website styles (an AI writer reads the PDF too)', 'good'); }
+      finally { btn.disabled = false; }
+    }
     if (a === 'logo-upload') {
       const f = await pickFile('image/png,image/jpeg,image/webp,image/svg+xml,.svg');
       if (!f) return;

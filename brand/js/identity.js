@@ -1,7 +1,7 @@
 // Step 1 · Logo & stationery: logo pack (or six concepts), print-ready stationery, email signature, social kit.
 import { $, html, raw, esc, ICON, toast, download, canvasBlob, newCanvas, textBlob, slug, today } from './util.js';
 import { assetBlob } from './store.js';
-import { brandContext, logoOn, contain, cover, text, fit, font, device, rgba, mix, tint, onColor, contrast, conceptModel, drawModel, modelSVG, CONCEPTS, conceptFonts, dropBrandCache, palOf, toSize, recolor, cmyk, trim } from './kit.js';
+import { brandContext, logoOn, contain, cover, text, fit, font, device, rgba, mix, tint, onColor, contrast, conceptModel, drawModel, modelSVG, CONCEPTS, conceptsFor, conceptFonts, dropBrandCache, palOf, toSize, recolor, cmyk, trim } from './kit.js';
 import { renderPreview, printPDF, zipBlob, pngOf, loadScript } from './exporter.js';
 
 const PT = 0.3528; // 1 point in millimetres
@@ -168,18 +168,19 @@ async function conceptsView(view, ctx) {
   const fonts = conceptFonts(b);
   p.identity.conceptFont = p.identity.conceptFont || 0;
   const fontName = fonts[p.identity.conceptFont % fonts.length];
+  const order = conceptsFor(b);
   view.innerHTML = String(html`
     <div class="stack-lg">
       <div class="notice"><span><b>This brand has no logo yet.</b> Here are six concepts in the brand's colours. The client picks one; a designer then redraws it as a clean vector before print. Already have a logo? <a href="#/p/${p.id}/brief">Add it in the brief</a>.</span></div>
       <section class="card">
         <div class="card-h"><div><h2 class="h2">Six concepts</h2><p>Typeface: ${fontName}. Colours from the brief.</p></div>
           <button class="btn" type="button" data-act="more">${raw(ICON.refresh)} Try another typeface</button></div>
-        <div class="grid" style="--min:260px" id="concepts">${CONCEPTS.map((c) => html`<div class="tile"><div class="thumb plain" style="min-height:170px;background:#fff" data-style="${c.style}"><span class="spin"></span></div>
-          <div class="tile-h"><b>${c.name}</b><button class="btn sm primary" type="button" data-act="pick" data-style="${c.style}">Choose</button></div></div>`)}</div>
+        <div class="grid" style="--min:260px" id="concepts">${order.map((c, i) => html`<div class="tile"><div class="thumb plain" style="min-height:170px;background:#fff" data-style="${c.style}"><span class="spin"></span></div>
+          <div class="tile-h"><b>${c.name}</b>${i === 0 ? html`<small>Best fit for the Look &amp; feel rules</small>` : ''}<button class="btn sm primary" type="button" data-act="pick" data-style="${c.style}">Choose</button></div></div>`)}</div>
       </section>
     </div>`);
   const P = palOf(b);
-  for (const c of CONCEPTS) {
+  for (const c of order) {
     try {
       const m = await conceptModel({ style: c.style, font: fontName }, b);
       const cv = drawModel(m, 'color', P, 900);
