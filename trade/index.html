@@ -124,6 +124,8 @@ body.on-signals .layout{max-width:none;padding:0}
 .ms-bot .res small{display:block;font-family:var(--font);font-size:12px;color:var(--text-2)}
 .ms-see{display:block;margin:6px 0 0 auto;min-height:32px;padding:0 12px;border-radius:999px;border:0;background:var(--fill, rgba(120,120,128,.12));color:var(--text);font:600 13px var(--font);cursor:pointer}
 .ms-see:hover{background:color-mix(in srgb,var(--blue) 14%,transparent)}
+.ms-acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px}.ms-acts .ms-see{display:inline-block;margin:0}
+.ms-see.go{background:color-mix(in srgb,var(--blue) 16%,transparent)}.ms-see.danger{color:var(--down)}
 .ms-tv{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;color:var(--blue);text-decoration:none}
 .ms-tv:hover{text-decoration:underline}
 .ms-card.focus{outline:3px solid var(--blue);outline-offset:2px;transition:outline-color .6s}
@@ -937,6 +939,61 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function start() { $('login').hidden = true; $('app').hidden = false; barH(); refresh(); loadInsights();
     const q = new URLSearchParams(location.search);
     if (q.get('trade')) openTrade(q.get('trade')); else setTab(q.get('tab') || 'bots', { quiet: true }); }
+  // ---- Signals: a setup without a trade (13 Dec, "see why for all"): its chart around the candle, what each bot did and
+  // why, and the TradingView link, in the trade sheet ----
+  async function openSetup(k) {
+    const g = MS && MS.signals.find((x) => x.key === k);
+    if (!g) return;
+    sheetId = `setup:${k}`;
+    const buy = g.side === 'BUY';
+    $('shSide').className = 'side-tag ' + g.side; $('shSide').textContent = g.side;
+    $('sheetTitle').textContent = `${g.market} setup`;
+    $('shTf').textContent = `${g.tf || ''} · candle closed ${hm(g.at)}`;
+    $('shLegend').innerHTML = ''; $('shMl').innerHTML = ''; $('shReopen').innerHTML = '';
+    const facts = [['Direction', buy ? 'Buy' : 'Sell'], ['Price', fmtP(g.entry)], ['Stop', fmtP(g.stop)], ['Chart', esc(g.tf || '–')]];
+    $('shFacts').innerHTML = facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')
+      + g.bots.map((x) => `<div><dt>${esc(x.name)}</dt><dd class="text"><b>${MS_WORD[x.act]}</b>. ${esc(cap1(x.why || 'no reason noted'))}</dd></div>`).join('');
+    const ctx = g.ta ? [g.ta.trend && `Trend: ${g.ta.trend}`, g.ta.d1 && `daily chart: ${g.ta.d1}`, g.ta.h4 && `4-hour chart: ${g.ta.h4}`, g.ta.wave && `waves: ${g.ta.wave}`, g.ta.rsi, g.ta.fibz].filter(Boolean).join('. ')
+      : g.usd && typeof g.usd.usd24 === 'number' ? `The dollar moved ${g.usd.usd24 >= 0 ? 'up' : 'down'} ${Math.abs(g.usd.usd24).toFixed(2)}% in the 24 hours before this candle.` : '';
+    $('shDesc').textContent = `${ctx ? ctx + '. ' : ''}The marker shows the candle the bots judged; dashed lines are the price and stop they noted (when one did).`;
+    const tv = window.TradeTV && TradeTV.link('', g.tf, g.market);
+    const v3 = g.bots.find((x) => x.b === 'xv:c5v3' && !x.trade && ['passed', 'blocked'].includes(x.rawAct) && Date.now() - Date.parse(g.at) < 86400000);
+    $('shFoot').innerHTML = [tv && `<a href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>`,
+      v3 && `<button class="btn small go" type="button" data-v3do="activate" data-id="${esc(v3.logId)}">Activate in Chart reader 5 V3</button>`].filter(Boolean).join('');
+    $('chartMsg').hidden = false; $('chartMsg').textContent = g.y ? 'Loading chart…' : 'No price chart for this market.';
+    if (!$('sheet').open) $('sheet').showModal();
+    if (!g.y) return;
+    const my = sheetId, t = Date.parse(g.at);
+    try {
+      const [r] = await Promise.all([fetch(`/api/trade-exp?op=candles&y=${encodeURIComponent(g.y)}&tf=${encodeURIComponent(g.tf || 'H1')}&from=${t}&to=${Math.min(Date.now(), t + 24 * 3600e3)}`, { headers: { Authorization: `Bearer ${key}` } }), loadLib()]);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      if (sheetId !== my) return;
+      drawChart({ candles: d.candles, direction: g.side, levels: { entry: g.entry, sl: g.stop, tp: null }, signal_at: g.at, markText: 'Setup' });
+      if (d.note) $('shDesc').textContent += ' ' + d.note;
+    } catch (e) { if (sheetId === my) $('chartMsg').textContent = 'Chart unavailable: ' + e.message; }
+  }
+  const cap1 = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+  // Chart reader 5 V3 buttons on Signals: take profit (half now), stop-loss (new price), close, activate a skipped setup
+  async function v3Do(btn) {
+    const act = btn.dataset.v3do, id = btn.dataset.id;
+    let body = { bot: 'c5v3', id }, op = 'xv-manual', msg;
+    if (act === 'half') { if (!confirm('Chart reader 5 V3: close half of this trade now at today\'s price? The rest keeps running.')) return; body.act = 'half'; msg = (j) => `${j.all ? 'Closed' : `Half (${j.volume} lots) closed`}: ${signed(j.pnl)}`; }
+    else if (act === 'stop') {
+      const v = parseFloat(String(prompt('Chart reader 5 V3: new stop-loss price (the bot stops trailing it after this)', btn.dataset.sl || '') || '').replace(/,/g, ''));
+      if (!(v > 0)) return; body.act = 'stop'; body.price = v; msg = (j) => `Stop moved to ${fmtP(j.sl)}`;
+    } else if (act === 'close') { if (!confirm('Chart reader 5 V3: close this trade now at today\'s price?')) return; op = 'xv-close'; msg = (j) => (j.closed && j.closed[0] ? `Closed: ${signed(j.closed[0].pnl)}` : j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done'); }
+    else if (act === 'activate') { if (!confirm('Chart reader 5 V3: open this skipped setup now at today\'s price, with that market\'s risk and exit plan?')) return; body.act = 'activate'; msg = (j) => `Opened: ${j.position.volume} lots at ${fmtP(j.position.entry)}, stop ${fmtP(j.position.sl)}`; }
+    else return;
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/trade-exp?op=${op}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+      toast(msg(j)); if ($('sheet').open && String(sheetId).startsWith('setup:')) $('sheet').close();
+      loadMine(true);
+    } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
+  }
   // Open one trade's details (13 Dec: a tap on a signal alert, or See trade on Signals). b:id where b is a main bot (ta, ta41,
   // usd, sc) or a version (xv:c5v2 ...). Main bots and Chart reader 5 V3 live on the Bots tab, the other versions on Experiment;
   // the frame opens the trade (on load from ?open=, or by message when it is already there).
@@ -1844,8 +1901,14 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
           ? `<span class="${tone(t.pnl)}">${t.pnl == null ? '–' : usd(t.pnl)}</span><small>open · in at ${esc(fmtP(t.entry))}</small>`
           : `<span class="${tone(t.pnl)}">${usd(t.pnl)}</span><small>${esc(t.reason ? String(t.reason).slice(0, 34) : 'closed')}</small>`) : '';
         const why = x.act === 'taken' ? (x.asked ? 'You said yes on your phone.' : x.extra ? `Extra trade (near miss): ${x.why}` : x.why) : x.why;
-        const see = t && t.id ? `<button type="button" class="ms-see" data-opentrade="${esc(`${x.b}:${t.id}`)}">See trade</button>` : '';
-        return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}${see}</span></div>`;
+        // 13 Dec: See why on every row (its trade, or the setup itself); Chart reader 5 V3 also gets its buttons here
+        const see = t && t.id ? `<button type="button" class="ms-see" data-opentrade="${esc(`${x.b}:${t.id}`)}">See why</button>`
+          : `<button type="button" class="ms-see" data-setupwhy="${esc(g.key)}" data-bot="${esc(x.b)}">See why</button>`;
+        const v3 = x.b !== 'xv:c5v3' ? '' : t && t.id && t.status === 'open'
+          ? `<span class="ms-acts"><button type="button" class="ms-see" data-v3do="half" data-id="${esc(t.id)}">Take profit</button><button type="button" class="ms-see" data-v3do="stop" data-id="${esc(t.id)}" data-sl="${esc(t.sl)}">Stop-loss</button><button type="button" class="ms-see danger" data-v3do="close" data-id="${esc(t.id)}">Close</button></span>`
+          : !t && ['passed', 'blocked'].includes(x.rawAct) && x.logId && Date.now() - Date.parse(g.at) < 86400000
+            ? `<span class="ms-acts"><button type="button" class="ms-see go" data-v3do="activate" data-id="${esc(x.logId)}">Activate</button></span>` : '';
+        return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}${see}${v3}</span></div>`;
       }).join('');
       const tv = window.TradeTV && TradeTV.link('', g.tf, g.market);
       return `${head}<article class="ms-card${g.key === msFocus ? ' focus' : ''}" data-key="${esc(g.key)}"><div class="ms-top"><span class="side-tag ${esc(g.side)}">${esc(g.side)}</span><span class="sym">${esc(g.market)}</span>${g.tf ? `<span class="tag">${esc(g.tf)}</span>` : ''}<span class="when">${esc(hm(g.at))}</span></div>
@@ -1854,6 +1917,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   }
   document.addEventListener('click', (e) => {
     const o = e.target.closest('[data-opentrade]'); if (o) { openTrade(o.dataset.opentrade); return; }
+    const sw = e.target.closest('[data-setupwhy]'); if (sw) { openSetup(sw.dataset.setupwhy); return; }
+    const v = e.target.closest('[data-v3do]'); if (v) { v3Do(v); return; }
     const al = e.target.closest('[data-alerturl]');
     if (al) { e.preventDefault(); const q = new URL(al.dataset.alerturl, location.href).searchParams;
       if (q.get('trade')) openTrade(q.get('trade')); else { msFocus = q.get('setup'); msFilter = 'all'; setTab('signals'); } return; }
@@ -2436,7 +2501,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const marks = [];
     const buy = d.direction === 'BUY';
     const near = d.fill && d.signal_at && Math.abs(Date.parse(d.fill.t) - Date.parse(d.signal_at)) < 3 * 1000 * (times[1] - times[0] || 3600);
-    if (d.signal_at && !near) marks.push({ time: snap(d.signal_at), position: buy ? 'belowBar' : 'aboveBar', color: css('--text-2'), shape: 'circle', text: 'Activated' });
+    if (d.signal_at && !near) marks.push({ time: snap(d.signal_at), position: buy ? 'belowBar' : 'aboveBar', color: css('--text-2'), shape: 'circle', text: d.markText || 'Activated' });
     if (d.fill) marks.push({ time: snap(d.fill.t), position: buy ? 'belowBar' : 'aboveBar', color: css('--entry'), shape: buy ? 'arrowUp' : 'arrowDown', text: `${buy ? 'Buy' : 'Sell'} ${d.fill.volume}` });
     if (d.exit) marks.push({ time: snap(d.exit.t), position: buy ? 'aboveBar' : 'belowBar', color: d.exit.pnl >= 0 ? up : down, shape: 'square',
       text: exitWord(d.exit.reason, d.exit.target) });

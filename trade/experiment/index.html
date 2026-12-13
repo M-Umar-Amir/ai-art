@@ -435,6 +435,7 @@ dialog.why-dlg::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px);-w
 .td-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
 .td-row label{display:grid;gap:4px;font-size:13px;color:var(--text-2);font-weight:600}
 .td-row input{min-height:44px;width:10em;padding:0 12px;border-radius:10px;border:1px solid var(--sep);background:var(--surface);color:var(--text);font:600 16px var(--font);font-variant-numeric:tabular-nums}
+.btn.sm.go{background:color-mix(in srgb,var(--c-ta) 18%,transparent)}
 .why-btn.sm{margin-top:0;min-height:32px;padding:0 12px;white-space:nowrap}
 .v3-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 
@@ -2194,7 +2195,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
-      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td>${p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
+      return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td>${p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvBot === 'c5v3' ? v3Btns(p) : xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (xvTab === 'closed') {
       if (!B.closed.length) return '<p class="funnel">No closed trades yet.</p>';
@@ -2202,12 +2203,21 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     }
     if (!B.log.length) return '<p class="funnel">No decisions yet: it judges each candle (or signal) after it closes.</p>';
     const ACT = { took: 'Took it', passed: 'Passed', blocked: 'Blocked', 'no-score': 'No reading', 'took-extra': 'Extra trade', 'extra-blocked': 'Extra blocked', asked: 'Asked you', closed: 'Closed by you', 'half-taken': 'Half taken by you', 'stop-moved': 'Stop moved by you' };
-    return `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${B.log.map((e) => `<tr><td>${when(e.at)}</td><td>${mk(e)}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${ACT[e.act] || esc(e.act)}</td><td>${esc(e.why || '')}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th><th><span class="sr">Actions</span></th></tr></thead><tbody>${B.log.map((e) => `<tr><td>${when(e.at)}</td><td>${mk(e)}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${ACT[e.act] || esc(e.act)}</td><td>${esc(e.why || '')}</td><td>${xvBot === 'c5v3' && v3CanAct(e, B) ? v3ActBtn(e) : ['took', 'took-extra'].includes(e.act) && [...B.open, ...B.closed].some((p) => p.id === e.id) ? xvWhy(e) : ''}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   // ---- Chart reader 5 V3 on top (13 Dec) ----
   let v3Hours = 24, v3CloseOther = true;
   const V3_WORD = { BUY: 'Consider buying', SELL: 'Consider selling' };
+  // V3's buttons (13 Dec, user: "for v3 make sure every button is present like activate / close / take-profit / stop-loss"):
+  // open trade = See why, Take profit (half now), Stop-loss (move it), Close; skipped setup of the last day = Activate
+  const v3Btns = (p) => { const n = `${esc(side(p.direction))} ${esc(p.market || p.symbol)}`;
+    return `<span class="v3-acts"><button type="button" class="btn sm" data-td="${esc(`xv:c5v3:${p.id}`)}" aria-label="See why: ${n}">See why</button>
+      <button type="button" class="btn sm" data-v3half="${esc(p.id)}" aria-label="Take profit now (close half): ${n}">Take profit</button>
+      <button type="button" class="btn sm" data-v3stop="${esc(p.id)}" aria-label="Move the stop-loss: ${n}">Stop-loss</button>
+      <button type="button" class="btn sm danger" data-v3close="${esc(p.id)}" aria-label="Close ${n}">Close</button></span>`; };
+  const v3CanAct = (e, B) => ['passed', 'blocked'].includes(e.act) && e.side && Date.now() - Date.parse(e.at) < 86400000 && !B.open.some((p) => p.id === `${e.id}-m` || p.id === e.id);
+  const v3ActBtn = (e) => `<button type="button" class="btn sm go" data-v3act="${esc(e.id)}" aria-label="Activate: ${esc(side(e.side))} ${esc(e.market || e.sym)} now">Activate</button>`;
   function v3Card() {
     const B = XV.bots.c5v3, st = XV.settings, views = st.views || {};
     const closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
@@ -2235,16 +2245,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const tradeRow = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}${p.asked ? ' <span class="pill">you said yes</span>' : ''}</div>
         <div class="t2">${p.volume} lots at ${apx(p.entry)} · stop ${apx(p.sl)} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
         <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div>
-        <span class="v3-acts"><button type="button" class="btn sm" data-td="${esc(`xv:c5v3:${p.id}`)}" aria-label="See why and manage: ${esc(side(p.direction))} ${esc(p.market || p.symbol)}">See why · Manage</button>
-        <button type="button" class="btn sm" data-v3close="${esc(p.id)}" aria-label="Close ${esc(side(p.direction))} ${esc(p.market || p.symbol)}">Close</button></span></li>`;
+        ${v3Btns(p)}</li>`;
     // setups it skipped in the last day (user 13 Dec: "activate"): open one now at today's price, with the market's risk and exit
-    const skipped = (B.log || []).filter((e) => ['passed', 'blocked'].includes(e.act) && e.side && Date.now() - Date.parse(e.at) < 86400000
-      && !B.open.some((p) => p.id === `${e.id}-m` || p.id === e.id));
+    const skipped = (B.log || []).filter((e) => v3CanAct(e, B));
     const skipN = skipped.length;
     skipped.splice(4);
     const skipRow = (e) => `<li class="v3-trade"><div><div class="t1"><span class="${e.side === 'BUY' ? 'pos' : 'neg'}">${side(e.side)}</span> ${esc(e.market || e.sym)} <span class="pill">${e.act === 'blocked' ? 'held back' : 'skipped'}</span></div>
         <div class="t2">${esc(e.tf || '')} · candle ${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div>
-        <span class="v3-acts"><button type="button" class="btn sm" data-v3act="${esc(e.id)}" aria-label="Activate: ${esc(side(e.side))} ${esc(e.market || e.sym)} now">Activate</button></span></li>`;
+        <span class="v3-acts">${v3ActBtn(e)}</span></li>`;
     return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-v3">
       <div class="hero-main">
         <div class="bot-head o1"><div>
@@ -2350,6 +2358,20 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       const next = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t].sort();
       if (!next.length) { toast('Keep at least one chart (or switch the market off)'); return; }
       saveMk(mk, { tfs: next }, tfb);
+      return;
+    }
+    const hb = e.target.closest('[data-v3half]');
+    if (hb && XV) {
+      const p = XV.bots.c5v3.open.find((x) => x.id === hb.dataset.v3half);
+      if (!p || !confirm(`Take profit on this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol}: close half now at today's price? The rest keeps running.${p.floating != null ? ` (open profit ${usd(p.floating, true)})` : ''}`)) return;
+      hb.disabled = true;
+      v3Do('xv-manual', { bot: 'c5v3', act: 'half', id: p.id }, (j) => `${j.all ? 'Closed' : `Half (${j.volume} lots) closed`} at ${apx(j.exit)}: ${usd(j.pnl, true)}`);
+      return;
+    }
+    const sb = e.target.closest('[data-v3stop]');
+    if (sb && XV) {   // the trade's window, with the stop box ready
+      openTrade(`xv:c5v3:${sb.dataset.v3stop}`);
+      setTimeout(() => { const i = document.querySelector('#tdStopForm input'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); i.select(); } }, 150);
       return;
     }
     const a = e.target.closest('[data-v3act]');

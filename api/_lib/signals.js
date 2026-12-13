@@ -18,6 +18,10 @@ const RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
 const own = (e) => e && e.side && !/^tp-/.test(String(e.id || ''));
 const r2 = (x) => (typeof x === 'number' ? Math.round(x * 100) / 100 : null);
 const baseId = (id) => String(id || '').replace(/-(x|a|m)$/, '');
+// the market's Yahoo symbol, for the setup's chart on the Signals tab (13 Dec: "See why" on every row)
+const ownsig = require('./ownsignals');
+const MKTS = Object.values({ ...ownsig.ALL, ...ownsig.MARKETS });
+const yahooOf = (e) => { const m = MKTS.find((x) => x.symbol === e.sym || x.name === e.market); return m ? m.yahoo : null; };
 
 async function build(nowMs = Date.now()) {
   const reads = await Promise.all(BOTS.flatMap(({ b, raw, X }) => {
@@ -39,12 +43,14 @@ async function build(nowMs = Date.now()) {
       const me = `${bot.b}|${key}`;
       if (seen.has(me)) { // a later run on the same setup: keep the strongest decision (taken > asked > held > skipped)
         const g = groups.get(key), row = g && g.bots.find((x) => x.b === bot.b);
-        if (row && RANK[act] > RANK[row.act]) Object.assign(row, { act, why: e.why || '' });
+        if (row && RANK[act] > RANK[row.act]) Object.assign(row, { act, why: e.why || '', logId: e.id, rawAct: e.act });
         continue;
       }
       seen.add(me);
-      if (!groups.has(key)) groups.set(key, { key, at: e.at, market: e.market || e.sym, side: e.side, tf: e.tf || null, ta: null, bots: [] });
+      if (!groups.has(key)) groups.set(key, { key, at: e.at, market: e.market || e.sym, side: e.side, tf: e.tf || null, y: yahooOf(e), entry: null, stop: null, ta: null, bots: [] });
       const g = groups.get(key);
+      if (g.entry == null && e.entry != null) g.entry = e.entry;
+      if (g.stop == null && e.stop != null) g.stop = e.stop;
       if (!g.ta && e.ta) g.ta = { trend: e.ta.trend, d1: e.ta.d1, h4: e.ta.h4, wave: e.ta.wave, rsi: e.ta.rsi, fibz: e.ta.fibz };
       if (!g.usd && e.usd) g.usd = { usd24: e.usd.usd24, agrees: e.usd.agrees };
       const p = open[e.id] || done[e.id] || Object.values(open).find((x) => baseId(x.id) === baseId(e.id)) || Object.values(done).find((x) => baseId(x.id) === baseId(e.id));
@@ -53,7 +59,7 @@ async function build(nowMs = Date.now()) {
         ...(done[p.id] ? { status: 'closed', pnl: r2(p.pnl), closed_at: p.closed_at, reason: p.reason || p.exit || null }
           : { status: 'open', mark: mk[p.id] ?? null, pnl: r2(mk[p.id] != null ? experiment.floatOrNull(p, mk[p.id]) : null) }),
       } : null;
-      g.bots.push({ b: bot.b, name: bot.name, group: bot.group, act, why: (e.why || '').replace(/^extra trade \(near miss[^)]*\): /, ''), extra: !!e.extra, asked: /-a$/.test(e.id), trade: t });
+      g.bots.push({ b: bot.b, logId: e.id, rawAct: e.act, name: bot.name, group: bot.group, act, why: (e.why || '').replace(/^extra trade \(near miss[^)]*\): /, ''), extra: !!e.extra, asked: /-a$/.test(e.id), trade: t });
     }
   });
   // every setup a bot took, asked about or was held back from; only the latest skipped ones (they are most of the log)
