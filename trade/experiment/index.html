@@ -482,6 +482,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section class="versonly xv-intro" id="versions" aria-label="The new versions"></section>
 
+    <section class="mainonly" id="v3main" aria-label="Chart reader 5 V3"></section>
     <div id="bots" class="mainonly"></div>
 
     <section class="card asst versonly" id="asst" aria-labelledby="asstTitle">
@@ -570,8 +571,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section class="mainonly" aria-labelledby="othersTitle">
       <div class="others-head">
-        <h2 id="othersTitle">The other test bots</h2>
-        <p class="sub">Smaller tests beside the two chart readers, for comparison. Open Details for how each one decides.</p>
+        <h2 id="othersTitle">The other bots</h2>
+        <p class="sub">Tradepedia V1, the scalper and the dollar bot. Open one for its trades and how it decides.</p>
       </div>
       <div class="others" id="others"></div>
     </section>
@@ -853,6 +854,34 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     </article>`;
   }
   // the other bots: balance and three numbers; the rest folds into Details
+  // Tradepedia V1 (13 Dec, user: "make tradepedia v1 small just like others"): the desk's own account, sent by the
+  // desk page around this frame (no extra reads); its full view (approvals, open trades, history) opens in the desk.
+  let V1 = null;
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !e.data || !e.data.v1) return;
+    V1 = e.data.v1; const box = $('v1card'); if (box) box.outerHTML = v1Card();
+  });
+  function v1Card() {
+    if (!EMBED) return '';
+    const d = V1, chg = d ? d.balance - d.start : 0;
+    return `<article class="card bot minor" id="v1card" style="--c:var(--blue)" aria-labelledby="h-v1">
+      <div>
+        <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h3 id="h-v1">Tradepedia · V1</h3>${d && d.pending ? `<span class="tag">${d.pending} need${d.pending === 1 ? 's' : ''} your OK</span>` : ''}</div>
+        <p class="sub">Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop${d ? `, ${d.risk}% risk` : ''}.</p>
+      </div>
+      ${d ? `<div>
+        <div class="big">${usd(d.balance)}</div>
+        <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> since the start (${usd(d.start)})</div>
+      </div>
+      <dl class="stats">
+        <div><dt>Closed</dt><dd>${d.closed.toLocaleString()}</dd></div>
+        <div><dt>Won</dt><dd>${d.closed ? Math.round(d.wins / d.closed * 100) + '%' : '–'}</dd></div>
+        <div><dt>Open</dt><dd>${d.open}</dd></div>
+      </dl>` : '<p class="sub">Loading…</p>'}
+      <button type="button" class="btn" data-openv1>${d && d.pending ? 'Review and approve' : 'Open Tradepedia V1'}</button>
+    </article>`;
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-openv1]')) window.parent.postMessage({ openTab: 'trades' }, location.origin); });
   function miniCard(b) {
     const f = botFacts(b);
     return `<article class="card bot minor" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
@@ -1504,7 +1533,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
   // ---- page ----
   function render() {
-    if (S.meta && VIEW === 'main') $('started').textContent = `Experiment started ${when(S.meta.started_at)}. Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
+    if (S.meta && VIEW === 'main') $('started').textContent = EMBED ? 'All paper money. Each bot has its own account; Tradepedia V1 is the desk (it can copy trades to MT5).' : `Experiment started ${when(S.meta.started_at)}. Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
     const last = S.snap && S.snap.at;
     const stale = last && Date.now() - Date.parse(last) > 45 * 60000;
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
@@ -1512,7 +1541,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
     $('bots').innerHTML = heroCard('ta') + heroCard('ta41');
     const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
-    $('others').innerHTML = OTHERS.map(miniCard).join('');
+    $('others').innerHTML = v1Card() + OTHERS.map(miniCard).join('');
     openMore.forEach((b) => { const x = document.querySelector(`#others details[data-more="${b}"]`); if (x) x.open = true; });
     drawHero('ta'); drawHero('ta41');
     drawChart();
@@ -2088,6 +2117,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
   function renderXV() {
     if (!XV) return;
+    if (VIEW === 'main') { $('v3main').innerHTML = v3Card(); drawV3(); return; }   // the bots home (13 Dec): V3 on top of the main bots
     $('versions').innerHTML = `${v3Card()}<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>
       ${XV_GROUPS.map(([g, bs]) => [g, bs.filter((b) => b !== 'c5v3')]).filter(([, bs]) => bs.length).map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
       <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
@@ -2121,6 +2151,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
   async function refresh() {
     if (VIEW === 'versions') { refreshAsst(); return refreshXV(); }
+    refreshXV();
     try { S = await api('state'); render(); }
     catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
   }
@@ -2154,7 +2185,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   onWake = () => refresh();
   function start() {
     $('login').hidden = true; $('app').hidden = false;
-    $('viewTag').textContent = VIEW === 'main' ? 'Main bots' : 'New versions';
+    $('viewTag').textContent = VIEW === 'main' ? (EMBED ? 'Your bots' : 'Main bots') : 'New versions';
     if (VIEW === 'versions') $('started').textContent = 'Paper money only. Separate from the desk and from the main bots: nothing here touches their accounts, settings or MT5.';
     refresh();
     clearInterval(timer);
