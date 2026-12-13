@@ -978,7 +978,16 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   async function v3Do(btn) {
     const act = btn.dataset.v3do, id = btn.dataset.id;
     let body = { bot: 'c5v3', id }, op = 'xv-manual', msg;
-    if (act === 'half') { if (!confirm('Chart reader 5 V3: close half of this trade now at today\'s price? The rest keeps running.')) return; body.act = 'half'; msg = (j) => `${j.all ? 'Closed' : `Half (${j.volume} lots) closed`}: ${signed(j.pnl)}`; }
+    if (act === 'half') {   // Take profit (13 Dec: "half/full"): the button becomes Half / Full / ✕
+      btn.outerHTML = `<span class="ms-acts tp-pick" role="group" aria-label="Take profit: how much"><button type="button" class="ms-see go" data-v3do="tp-half" data-id="${esc(id)}">Half</button><button type="button" class="ms-see go" data-v3do="tp-full" data-id="${esc(id)}">Full</button><button type="button" class="ms-see" data-v3do="tp-x" data-id="${esc(id)}" aria-label="Cancel">✕</button></span>`;
+      return;
+    }
+    if (act === 'tp-x') { btn.parentElement.outerHTML = `<button type="button" class="ms-see" data-v3do="half" data-id="${esc(id)}">Take profit</button>`; return; }
+    if (act === 'tp-half' || act === 'tp-full') {
+      const full = act === 'tp-full';
+      if (!confirm(`Chart reader 5 V3, take profit: close ${full ? 'the whole trade' : 'half of this trade'} now at today's price?${full ? '' : ' The rest keeps running.'}`)) return;
+      body.act = full ? 'full' : 'half'; msg = (j) => `${j.all ? `Profit taken on all ${j.volume} lots` : `Half (${j.volume} lots) taken`}: ${signed(j.pnl)}`;
+    }
     else if (act === 'stop') {
       const v = parseFloat(String(prompt('Chart reader 5 V3: new stop-loss price (the bot stops trailing it after this)', btn.dataset.sl || '') || '').replace(/,/g, ''));
       if (!(v > 0)) return; body.act = 'stop'; body.price = v; msg = (j) => `Stop moved to ${fmtP(j.sl)}`;

@@ -9,7 +9,7 @@
 //                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
 //                       The new versions (api/_lib/versions.js, 12 Dec): GET op=xv-state; POST op=xv-settings (Chart reader 5 V3's rules)
 //                       13 Dec: GET op=candles&y=&tf=&from=&to= (or &sym=&uid=): a trade's chart; POST op=xv-manual
-//                       { act: stop | half | activate, id, price } (Chart reader 5 V3 by hand)
+//                       { act: stop | half | full | activate, id, price } (Chart reader 5 V3 by hand)
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
@@ -66,7 +66,7 @@ module.exports = async (req, res) => {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
       const fc = versions.memoChart(require('./_lib/market').fetchChart), bot = String(b.bot || 'c5v3');
       const out = b.act === 'stop' ? await versions.moveStop(bot, b.id, b.price, { fetchChart: fc })
-        : b.act === 'half' ? await versions.takeHalf(bot, b.id, { fetchChart: fc })
+        : b.act === 'half' || b.act === 'full' ? await versions.takeProfit(bot, b.id, { fetchChart: fc, share: b.act === 'full' ? 1 : 0.5 })
         : b.act === 'activate' ? await versions.activate(bot, String(b.id || ''), { fetchChart: fc })
         : { error: 'unknown action' };
       metric('trade.xv.manual', 1, { op: `manual-${b.act}`, outcome: out.error ? 'refused' : 'ok' });

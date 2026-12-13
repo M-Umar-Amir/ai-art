@@ -797,28 +797,31 @@ async function moveStop(b, id, price, { fetchChart = require('./market').fetchCh
   });
 }
 
-// Take profit now: close half of one open trade at today's price (the rest keeps running on its plan).
-async function takeHalf(b, id, { fetchChart = require('./market').fetchChart, nowMs = Date.now() } = {}) {
+// Take profit now (user 13 Dec: "take profit option half/full"): close half (share 0.5, the rest keeps running on its plan) or
+// all (share 1) of one open trade at today's price.
+async function takeHalf(b, id, opts = {}) { return takeProfit(b, id, { ...opts, share: 0.5 }); }
+async function takeProfit(b, id, { fetchChart = require('./market').fetchChart, nowMs = Date.now(), share = 0.5 } = {}) {
+  const full = share >= 1;
   if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
   return withLock(async () => {
     const p = await readPos(b, String(id || ''));
     if (!p) return { error: 'That trade is no longer open.' };
     await registry.ready([p.symbol]);
-    const v = lotSplit(p.symbol, p.volume, 0.5, p.volume);
-    if (!v) return { error: `${p.volume} lots is the smallest size: it cannot be split. Use Close to take it all.` };
+    const v = full ? p.volume : lotSplit(p.symbol, p.volume, 0.5, p.volume);
+    if (!v) return { error: `${p.volume} lots is the smallest size: it cannot be split. Take all instead.` };
     let price;
     try { price = await livePrice(p, fetchChart); } catch (e) { return { error: e.message }; }
     const bal = await db().get(X.bal(b)), acct = { balance: bal == null ? V[b].start : Number(bal) };
     const all = v >= p.volume - 1e-9;
-    const r = book(p, v, price, all ? 'closed by you' : 'half taken by you', nowMs, acct);
+    const r = book(p, v, price, full ? 'profit taken by you' : all ? 'closed by you' : 'half taken by you', nowMs, acct);
     if (!r) return { error: 'could not price it' };
     if (all) { if (!(await db().hdel(X.pos(b), p.id))) return { error: 'That trade is no longer open.' }; }
     else { p.volume = Number((p.volume - v).toFixed(6)); await db().hset(X.pos(b), { [p.id]: p }); }
     await db().incrbyfloat(X.bal(b), r.profit);
     await db().lpush(X.closed(b), { ...r.rec, part: !all });
     await db().ltrim(X.closed(b), 0, KEEP_CLOSED - 1);
-    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: all ? 'closed' : 'half-taken',
-      why: `${all ? 'closed' : `half (${v} lots) taken`} by you at ${r.rec.exit}: ${r.profit >= 0 ? '+' : '-'}$${Math.abs(r.profit).toFixed(2)}` });
+    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: full ? 'profit-taken' : all ? 'closed' : 'half-taken',
+      why: `${full ? `profit taken on all ${v} lots` : all ? 'closed' : `half (${v} lots) taken`} by you at ${r.rec.exit}: ${r.profit >= 0 ? '+' : '-'}$${Math.abs(r.profit).toFixed(2)}` });
     return { ok: true, id: p.id, volume: v, left: all ? 0 : p.volume, exit: r.rec.exit, pnl: r.profit, all };
   });
 }
@@ -904,4 +907,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { moveStop, takeHalf, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

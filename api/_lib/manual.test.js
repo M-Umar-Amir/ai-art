@@ -131,3 +131,14 @@ test('trade chart candles: only the bots\' markets; 4-hour built from hourly; ol
   assert.equal(tradechart.plan('M5', now - 80 * 86400000, now).iv, '60m');
   assert.equal(tradechart.plan('M5', now - 86400000, now).iv, '5m');
 });
+
+test('take profit in full: every lot booked at today\'s price as profit taken by you; works on 0.01 lots', async () => {
+  mem.clear();
+  mem.set('xv:c5v3:pos', { 'c5v3-GOLD-H1-x': gold({ volume: 0.01, vol0: 0.01 }) });
+  const r = await versions.takeProfit('c5v3', 'c5v3-GOLD-H1-x', { fetchChart: priced(3830), nowMs: OPEN + HOUR, share: 1 });
+  assert.equal(r.ok, true); assert.equal(r.all, true); assert.equal(r.pnl, 30);
+  assert.equal(Object.keys(mem.get('xv:c5v3:pos')).length, 0);
+  const c = mem.get('xv:c5v3:closed')[0];
+  assert.equal(c.part, false); assert.equal(c.reason, 'profit taken by you');
+  assert.equal(mem.get('xv:c5v3:log')[0].act, 'profit-taken');
+});
