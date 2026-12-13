@@ -962,7 +962,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
   async function loadInsights(fresh) {
     try { INS = await call('insights', null, fresh ? '&fresh=1' : ''); renderInsights(); }
-    catch (e) { if (e.message !== 'locked') $('insights').innerHTML = `<div class="card"><p class="muted" style="margin:0">Insights unavailable: ${esc(e.message)}</p></div>`; }
+    catch (e) { if (e.message !== 'locked' && $('insights')) $('insights').innerHTML = `<div class="card"><p class="muted" style="margin:0">Insights unavailable: ${esc(e.message)}</p></div>`; }
   }
   setInterval(() => key && !document.hidden && !idle() && loadInsights(), 60 * 60000);   // hourly (server cache is an hour too)
 
@@ -979,6 +979,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       const WORD = { open: 'waiting for you', taken: 'you said yes, opened', no: 'you said no', expired: 'no answer, skipped', refused: 'you said yes, not opened' };
       $('askToday').innerHTML = j.questions.length ? `${j.total} of ${j.limit} today<ul class="ask-list">${j.questions.map((q) => `<li><b>${esc(q.botName)}</b>: ${q.side === 'BUY' ? 'buy' : 'sell'} ${esc(q.market)} · ${esc(WORD[q.status] || q.status)}${q.result && q.status === 'refused' ? ` (${esc(q.result)})` : ''}</li>`).join('')}</ul>` : 'None yet today.';
       const sub = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/trade/').then((r) => r && r.pushManager.getSubscription()).catch(() => null) : null;
+      // this phone is on but the server lost it (or it was turned on before the server was ready): register it again
+      if (sub && !j.phones.length) { await call('push-sub', { sub: sub.toJSON(), label: `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString()}` }); $('pushPhones').textContent = 'This phone'; }
       $('pushOn').textContent = sub ? 'On for this phone' : 'Turn on';
       $('pushOn').disabled = !!sub;
     } catch (e) { if (e.message !== 'locked') $('askToday').textContent = `Could not load: ${e.message}`; }
@@ -1004,7 +1006,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
   const TABS = ['trades', 'bots', 'experiment', 'settings', 'signals'];
-  const tabName = (t) => ({ desk: 'trades', history: 'trades', insights: 'rulebook' }[t] || (TABS.includes(t) ? t : 'trades'));
+  const tabName = (t) => ({ desk: 'trades', history: 'trades', insights: 'trades', rulebook: 'trades', performance: 'trades' }[t] || (TABS.includes(t) ? t : 'trades'));
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('tabs').addEventListener('keydown', (e) => {
     const k = { ArrowRight: 1, ArrowLeft: -1, Home: -9, End: 9 }[e.key]; if (!k) return;

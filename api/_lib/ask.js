@@ -181,15 +181,17 @@ async function phones() {
 async function sendAll(payload) {
   const v = vapid();
   if (!v) return { sent: 0, why: 'phone alerts are not set up on the server (VAPID keys missing)' };
-  const webpush = require('web-push');
+  // web-push 4 is an ES module: Vercel's Node can't require() it (the test button failed on 13 Dec), so import it
+  const m = await import('web-push'), webpush = m.default || m;
   webpush.setVapidDetails('https://www.epical.art/trade', v.pub, v.priv);
   const list = await phones();
-  let sent = 0;
+  if (!list.length) return { sent: 0, phones: 0, why: 'No phone has alerts on yet. Press Turn on first (on iPhone: from the Home Screen app).' };
+  let sent = 0, fail = '';
   await Promise.all(list.map(async (ph) => {
     try { await webpush.sendNotification(ph.sub, JSON.stringify(payload), { TTL: Math.round(TTL_MS / 1000), urgency: 'high' }); sent++; }
-    catch (e) { if (e.statusCode === 404 || e.statusCode === 410) await db().hdel(K.subs, ph.id); }   // phone turned alerts off
+    catch (e) { fail = e.statusCode ? `the phone's push service said ${e.statusCode}` : e.message; if (e.statusCode === 404 || e.statusCode === 410) await db().hdel(K.subs, ph.id); }   // 404/410: phone turned alerts off
   }));
-  return { sent, phones: list.length };
+  return { sent, phones: list.length, ...(sent ? {} : { why: `Not sent: ${fail}` }) };
 }
 
 // Recent questions for the page (the last day), newest first.
