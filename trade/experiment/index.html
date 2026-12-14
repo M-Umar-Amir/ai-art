@@ -627,7 +627,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="trades-head">
         <h2 id="tradesTitle">Trades and decisions</h2>
         <div class="seg" role="group" aria-label="Which bot">
-          <button type="button" data-bot="ta" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader 5</button>
+          <button type="button" data-bot="w500" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>$500 test</button>
+          <button type="button" data-bot="ta" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader 5</button>
           <button type="button" data-bot="ta41" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta41)"></span>Chart reader A+</button>
           <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
         </div>
@@ -781,7 +782,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (a < 0.1) return 'no link'; return `${a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong'}, ${r < 0 ? 'opposite' : 'same way'}`; };
   const leanChip = (side, pts) => `<span class="lean ${side === 'BUY' ? 'buy' : 'sell'}">${side === 'BUY' ? '↑ Buy' : '↓ Sell'}${pts != null ? ` · ${pctS(pts)}` : ''}</span>`;
   const whyShort = (w) => (/too weak/.test(w || '') ? 'link too weak' : /hardly moved/.test(w || '') ? 'dollar hardly moved' : w || 'no view');
-  let key = null, S = null, bot = 'ta', tab = 'open', shown = 25, timer = null;
+  let key = null, S = null, bot = 'w500', tab = 'open', shown = 25, timer = null;
 
   // ---- login (same key and storage as the desk) ----
   const k = new URLSearchParams(location.hash.slice(1)).get('k');
@@ -913,28 +914,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   let V1 = null;
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || !e.data || !e.data.v1) return;
-    V1 = e.data.v1; const box = $('v1card'); if (box) box.outerHTML = v1Card();
+    V1 = e.data.v1; if (VIEW === 'tp' && xvBot === 'tp1' && $('xvList')) { $('xvList').innerHTML = xvRows(); const h = $('v1head'); if (h) h.outerHTML = v1Head(); }
   });
-  function v1Card() {
-    if (!EMBED) return '';
-    const d = V1, chg = d ? d.balance - d.start : 0;
-    return `<article class="card bot minor" id="v1card" style="--c:var(--blue)" aria-labelledby="h-v1">
-      <div>
-        <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h3 id="h-v1">Tradepedia · V1</h3>${d && d.pending ? `<span class="tag">${d.pending} need${d.pending === 1 ? 's' : ''} your OK</span>` : ''}</div>
-        <p class="sub">Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop${d ? `, ${d.risk}% risk` : ''}.</p>
-      </div>
-      ${d ? `<div>
-        <div class="big">${usd(d.balance)}</div>
-        <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> since the start (${usd(d.start)})</div>
-      </div>
-      <dl class="stats">
-        <div><dt>Closed</dt><dd>${d.closed.toLocaleString()}</dd></div>
-        <div><dt>Won</dt><dd>${d.closed ? Math.round(d.wins / d.closed * 100) + '%' : '–'}</dd></div>
-        <div><dt>Open</dt><dd>${d.open}</dd></div>
-      </dl>` : '<p class="sub">Loading…</p>'}
-      <button type="button" class="btn" data-openv1>${d && d.pending ? 'Review and approve' : 'Open Tradepedia V1'}</button>
-    </article>`;
-  }
   document.addEventListener('click', (e) => { if (e.target.closest('[data-openv1]')) window.parent.postMessage({ openTab: 'trades' }, location.origin); });
   function miniCard(b) {
     const f = botFacts(b);
@@ -1274,6 +1255,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ---- lists ----
   const mkt = (sym, dir, tf) => `<td class="mkt"><b>${esc(sym)}</b><span>${[dir ? side(dir) : '', tf ? esc(tf) : ''].filter(Boolean).join(' · ')}</span></td>`;
   function listHTML() {
+    if (bot === 'w500') {   // the $500 wallet test (a version, xv:w500): the versions' list rows
+      if (!XV || !XV.bots.w500) return '<p class="empty">Loading…</p>';
+      const sb = xvBot, st = xvTab; xvBot = 'w500'; xvTab = tab; const h = xvRows(); xvBot = sb; xvTab = st; return h;
+    }
     const d = S.bots[bot];
     const more = (n) => (n > shown ? `<button class="btn more" type="button" id="moreBtn">Show more (${n - shown} left)</button>` : '');
     if (tab === 'open') {
@@ -2179,7 +2164,15 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   document.addEventListener('click', (e) => { const t = e.target.closest('[data-td]'); if (t) openTrade(t.dataset.td); });
 
   // ---- the new versions (12 Dec, client email; api/_lib/versions.js, xv:* keys) ----
-  let XV = null, xvBot = VIEW === 'tp' ? 'tp2' : 'c5v2', xvTab = 'open';
+  let XV = null, xvBot = VIEW === 'tp' ? (EMBED ? 'tp1' : 'tp2') : 'c5v2', xvTab = 'open';
+  // Tradepedia V1 in the Tradepedia tab's list (14 Dec): its trades come from the desk page (V1.lists); approvals open the desk
+  const v1Head = () => (xvBot === 'tp1' ? `<p class="sub" id="v1head" style="margin:0 0 8px">Tradepedia V1 is the desk: ${V1 ? `${usd(V1.balance)} (${usd(V1.balance - V1.start, true)} since the start), ${V1.risk}% risk.` : 'loading…'} <button type="button" class="btn sm" data-openv1>${V1 && V1.pending ? `Review and approve (${V1.pending})` : 'Open the desk'}</button></p>` : '<span id="v1head" hidden></span>');
+  function v1Rows() {
+    const L = V1 && V1.lists; if (!L) return '<p class="funnel">Loading Tradepedia V1…</p>';
+    if (xvTab === 'open') return L.open.length ? `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Lots</th><th class="n">Open profit</th></tr></thead><tbody>${L.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${esc(p.symbol)}</td><td>${side(p.direction)}</td><td class="n">${apx(p.entry)}</td><td class="n">${apx(p.sl)}</td><td class="n">${apx(p.tp)}</td><td class="n">${p.volume}</td><td class="n ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="funnel">No open trades.</p>';
+    if (xvTab === 'closed') return L.closed.length ? `<div class="xv-scroll"><table class="xv"><thead><tr><th>Closed</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Lots</th><th>Why</th><th class="n">Profit</th><th class="n">Balance</th></tr></thead><tbody>${L.closed.map((c) => `<tr><td>${when(c.closed_at)}</td><td>${esc(c.symbol)}</td><td>${side(c.direction)}</td><td class="n">${apx(c.entry)}</td><td class="n">${apx(c.exit)}</td><td class="n">${c.volume ?? '–'}</td><td>${esc(c.reason || '')}</td><td class="n ${tone(c.pnl)}">${usd(c.pnl, true)}</td><td class="n">${c.balance_after == null ? '–' : usd(c.balance_after)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="funnel">No closed trades yet.</p>';
+    return L.log.length ? `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${L.log.map((e) => `<tr><td>${when(e.at)}</td><td>${esc(e.symbol || '')}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${esc(e.status)}</td><td>${esc(e.why)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="funnel">No decisions yet.</p>';
+  }
   const XV_GROUPS = [['$500 wallet', ['w500'], 'var(--c-ta)'], ['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'],
     ['Dollar', ['usd2', 'usd3', 'usd4'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
   const XV_COLOR = Object.fromEntries(XV_GROUPS.flatMap(([, bs, c]) => bs.map((b) => [b, c])));
@@ -2229,6 +2222,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
   const xvWhy = (p) => `<button class="why-btn sm" type="button" data-td="${esc(`xv:${xvBot}:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>`;
   function xvRows() {
+    if (xvBot === 'tp1') return v1Rows();
     const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
@@ -2335,9 +2329,49 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       </section>
     </article>`;
   }
-  function drawV3() {
-    const box = $('v3Chart'); if (!box || !XV) return;
-    const B = XV.bots.c5v3, start = B.start, t0 = Date.parse(B.started_at || (XV.meta && XV.meta.started_at) || new Date().toISOString());
+  // the $500 wallet test (14 Dec, user: "expanded style like chart reader v3"): V3's layout without the per-market settings
+  function w500Card() {
+    const B = XV.bots.w500, closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
+    const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}</div>
+        <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
+        <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div><button class="why-btn sm" type="button" data-td="${esc(`xv:w500:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
+    const recent = (B.log || []).slice(0, 4);
+    return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-w500">
+      <div class="hero-main">
+        <div class="bot-head o1"><div>
+          <p class="eyebrow">Your bot · $500 wallet</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">$500 wallet test</h2></div>
+          <p class="sub">Chart reader 5 V2's rule on Oil, Bitcoin and Nasdaq: Elliott wave pullbacks on 1-hour and 4-hour charts, 2% risk, half the profit at the 2nd Fibonacci level, the rest on Wilder's exit. Its own trades only. Gold fits only about once every six months on $500 and silver never fits, so they are left out.</p>
+        </div></div>
+        <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
+          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
+        <dl class="stats o3">
+          <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
+          <div><dt>Won</dt><dd>${closed.length ? Math.round(won / closed.length * 100) + '%' : '–'}</dd></div>
+          <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
+          <div><dt>Risk a trade</dt><dd>${usd(B.balance * B.risk / 100)}</dd></div>
+        </dl>
+        ${B.test ? `<p class="xv-test o3">${xvTest('w500', B.test)}</p>` : ''}
+      </div>
+      <div class="hero-side">
+        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="hero-chart" id="w500Chart" role="img" aria-label="$500 wallet test: balance since it started"></div></div>
+        <section class="v3-sec o4" aria-labelledby="w5ot">
+          <div class="v3-head"><h3 class="mini" id="w5ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
+          ${B.open.length ? `<ul class="v3-trades">${B.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It checks its 6 charts every few minutes.</p>'}
+        </section>
+        <section class="v3-sec o5" aria-labelledby="w5ld">
+          <div class="v3-head"><h3 class="mini" id="w5ld">Latest decisions</h3></div>
+          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${e.act === 'took' ? 'took it' : e.act === 'blocked' ? 'held back' : 'passed'}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
+          <p class="sub" style="margin:0">Every trade and decision: "$500 test" in Trades and decisions below.</p>
+        </section>
+      </div>
+    </article>`;
+  }
+  function drawV3() { if (XV) drawBal('v3Chart', XV.bots.c5v3); }
+  function drawBal(id, B) {
+    const box = $(id); if (!box || !B) return;
+    const start = B.start, t0 = Date.parse(B.started_at || (XV.meta && XV.meta.started_at) || new Date().toISOString());
     const cl = B.closed.slice().sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at));
     const pts = [[t0, start]]; let bal = start;
     for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), bal]); }
@@ -2468,33 +2502,25 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   function renderXV() {
     if (!XV) return;
     if (VIEW === 'main') {   // the bots home: the $500 wallet test on top (14 Dec), then V3 (13 Dec), then the main bots
-      if (XV.bots.w500) {
-        xvBot = 'w500';
-        $('w500main').innerHTML = `<div class="xv-grid">${xvCard('w500')}</div>
-          <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
-            <div class="trades-head"><h2 id="xvListTitle">$500 wallet test · trades and decisions</h2></div>
-            <div class="seg tabs" role="tablist" aria-label="List">${[['open', 'Open'], ['closed', 'Closed'], ['log', 'Every decision']].map(([t, w]) => `<button type="button" role="tab" data-xvtab="${t}" aria-selected="${t === xvTab}">${w}</button>`).join('')}</div>
-            <div id="xvList" role="tabpanel">${xvRows()}</div>
-          </section>`;
-      }
+      if (XV.bots.w500) { $('w500main').innerHTML = w500Card(); drawBal('w500Chart', XV.bots.w500); }
+      if (bot === 'w500' && S) renderList();   // its trades are in the main "Trades and decisions" list (14 Dec)
       $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); return;
     }
     // 14 Dec: Chart reader 5 V3 shows on the Bots tab only; Tradepedia V2-V4 on the Tradepedia tab (with V1's card)
     const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'w500' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
-    const order = XV.order.filter(shownB);
+    const order = [...(VIEW === 'tp' && EMBED ? ['tp1'] : []), ...XV.order.filter(shownB)];   // tp1 = Tradepedia V1, the desk (14 Dec)
     if (!order.includes(xvBot)) xvBot = order[0];
     const groups = XV_GROUPS.map(([g, bs]) => [g, bs.filter(shownB)]).filter(([, bs]) => bs.length);
     const intro = VIEW === 'tp'
       ? ''
       : '<p class="sub" style="margin:0 0 12px">The new versions from the client\'s email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>; Chart reader 5 V3 is there too, and the Tradepedia versions have their own tab). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>';
     $('versions').innerHTML = `${intro}
-      ${VIEW === 'tp' && EMBED ? `<section class="xv-group" aria-label="Tradepedia V1"><h2>Tradepedia V1 · the desk</h2><div class="xv-grid">${v1Card()}</div></section>` : ''}
       ${groups.map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(VIEW === 'tp' ? 'Tradepedia V2–V4' : g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
       <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
         <div class="trades-head"><h2 id="xvListTitle">Trades and decisions</h2>
-          <div class="seg" role="group" aria-label="Which version">${order.map((b) => `<button type="button" data-xvbot="${b}" aria-pressed="${b === xvBot}">${esc(VIEW === 'tp' ? XV.bots[b].short.replace(/^Tradepedia /, '') : XV.bots[b].short)}</button>`).join('')}</div></div>
+          <div class="seg" role="group" aria-label="Which version">${order.map((b) => `<button type="button" data-xvbot="${b}" aria-pressed="${b === xvBot}">${esc(b === 'tp1' ? 'V1' : VIEW === 'tp' ? XV.bots[b].short.replace(/^Tradepedia /, '') : XV.bots[b].short)}</button>`).join('')}</div></div>
         <div class="seg tabs" role="tablist" aria-label="List">${[['open', 'Open'], ['closed', 'Closed'], ['log', 'Every decision']].map(([t, w]) => `<button type="button" role="tab" data-xvtab="${t}" aria-selected="${t === xvTab}">${w}</button>`).join('')}</div>
-        <div id="xvList" role="tabpanel">${xvRows()}</div>
+        ${VIEW === 'tp' ? v1Head() : ''}<div id="xvList" role="tabpanel">${xvRows()}</div>
       </section>`;
     const last = XV.snap && XV.snap.at, stale = last && Date.now() - Date.parse(last) > 45 * 60000;
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;

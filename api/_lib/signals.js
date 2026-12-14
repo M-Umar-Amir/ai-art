@@ -10,7 +10,7 @@ const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 100, KEEP = 200, SKIPPED_N = 50;
 const BOTS = [
   ...experiment.BOTS.map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' }[b], group: 'Main' })),   // the scalper removed 14 Dec
-  ...versions.BOTS.filter((b) => !/^tp/.test(b)).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: 'Experiment' })),
+  ...versions.BOTS.filter((b) => !/^tp/.test(b)).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: b === 'w500' ? 'Main' : 'Experiment' })),   // the $500 test is a main bot (14 Dec)
 ];
 // what the bot did, in four plain words
 const ACT = { took: 'taken', 'took-extra': 'taken', asked: 'asked', blocked: 'held', 'extra-blocked': 'held', passed: 'skipped' };

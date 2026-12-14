@@ -1071,8 +1071,13 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function v1Sum() {
     if (!S) return null;
     const a = S.account, every = closedAll();
+    // 14 Dec: also its trades and decisions, for the Tradepedia tab's list (from the state this page already has: no extra reads)
+    const why = (i) => [...(i.suspends || []), ...(i.rejects || [])].join(' · ') || i.skip_reason || '';
     return { balance: a.balance, start: a.start_balance, closed: every.length, wins: every.filter((c) => c.pnl > 0).length,
-      open: (a.positions || []).length, pending: S.items.filter((i) => i.status === 'pending').length, risk: S.settings.riskPct };
+      open: (a.positions || []).length, pending: S.items.filter((i) => i.status === 'pending').length, risk: S.settings.riskPct,
+      lists: { open: (a.positions || []).map((p) => ({ id: p.id, symbol: p.symbol, direction: p.direction, entry: p.entry, sl: p.sl, tp: p.tp, volume: p.volume, opened_at: p.opened_at, pnl: p.pnl })),
+        closed: (S.closed || []).slice(0, 150).map((c) => ({ id: c.id, symbol: c.symbol, direction: c.direction, entry: c.entry, exit: c.exit, volume: c.volume, reason: c.reason, pnl: c.pnl, closed_at: c.closed_at, balance_after: c.balance_after })),
+        log: S.items.slice(0, 80).map((i) => ({ at: i.created_at, symbol: i.broker_symbol || (i.signal && i.signal.symbol), side: i.signal && i.signal.direction, tf: i.tp && i.tp.timeframe, status: LABEL[i.status] || i.status, why: why(i) })) } };
   }
   // 14 Dec: Tradepedia V1's card lives on the Tradepedia tab
   function sendV1() { const f = $('tpFrame'), v = v1Sum(); if (f && f.contentWindow && f.getAttribute('src') && v) f.contentWindow.postMessage({ v1: v }, location.origin); }
