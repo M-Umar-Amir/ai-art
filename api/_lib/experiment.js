@@ -14,7 +14,8 @@
 //             of 8 Dec (user: "make chart reader 41 reduced to a+ class") only the 20 graded A+ (own.V2), currencies read only.
 //   - "sc"    the scalper ($5,000, added 10 Dec; user: "use best tuned version without xm spread"): the user's short-candle
 //             reversal plan in the version the tuning study picked with NO spread paid, on 5-minute candles of the 41
-//             markets (api/_lib/scalper.js). It pays no spread on purpose (with XM's spread the rule lost in every test).
+//             markets (api/_lib/scalper.js). It paid no spread on purpose until 14 Dec; since then (user: "update all bots to ensure
+//             xm spread is included") it pays XM's spread like every bot (with the spread the rule lost in every test).
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
 // signal detail (the shared tp:det cache, refreshed the same way the desk refreshes it), and it writes
@@ -125,6 +126,10 @@ async function loadAccounts() {
 }
 
 const marginOf = (p) => { try { return marginPerLot(p.symbol, p.entry) * p.volume; } catch (e) { return 0; } };
+// the scalper pays XM's spread since 14 Dec (user: "ensure xm spread is included"): the median XM quote of the market, or its
+// share of the price; a buy fills one spread higher (sizeCore), a sell closes one spread higher (scClose)
+const scSpread = (mk, price, dg) => { const a = own.ALL[mk] || {}; return a.spread != null ? a.spread : round((a.bp || 0) / 1e4 * price, dg); };
+const scClose = (p, price) => (p.direction === 'SELL' && p.spread > 0 ? round(price + p.spread, (INSTRUMENTS[p.symbol] || {}).digits ?? 5) : price);
 const spreadOfPos = (p) => (p.spread != null ? p.spread : (INSTRUMENTS[p.symbol] || {}).spread || 0);
 const floatOf = (p, mark) => {
   if (mark == null) return 0;
@@ -598,7 +603,7 @@ async function run(opts = {}) {
 // ---- the scalper (10 Dec) ---------------------------------------------------------------------------------------
 // One run: closes of its open trades and new setups on the 5-minute candles that closed since the last run (15 minutes
 // after their close, Yahoo is late), in time order, under the plan's account rules. Entries are at the next candle's
-// open, as a bot watching live would have filled; no spread is paid (see scalper.js).
+// open, as a bot watching live would have filled; XM's spread is paid since 14 Dec (scSpread, scClose).
 async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q = null }) {
   const R = scalper.RULE, M5 = scalper.M5;
   const [px, seen0, st0] = await Promise.all([scalper.load({ fetchChart, nowMs }), db().hgetall(X.scSeen), db().get(X.scState)]);
@@ -644,11 +649,12 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q
       if (at < 0) continue;
       acct.positions.splice(at, 1);
       let profit = 0;
-      try { profit = round(pnl(e.p.symbol, e.p.direction, e.p.volume, e.p.entry, e.ex.price), 2); } catch (err) { continue; }
+      const xp = scClose(e.p, e.ex.price);
+      try { profit = round(pnl(e.p.symbol, e.p.direction, e.p.volume, e.p.entry, xp), 2); } catch (err) { continue; }
       acct.balance = round(acct.balance + profit, 2);
       st.dayPnl = round(st.dayPnl + profit, 2);
       if (profit < 0) { st.run++; if (st.run >= R.lossRun) { st.pause = e.ex.at + R.pauseMin * 60000; st.run = 0; } } else st.run = 0;
-      writes.closes.push({ b: 'sc', id: e.p.id, profit, rec: { ...e.p, exit: e.ex.price, pnl: profit, reason: e.ex.reason,
+      writes.closes.push({ b: 'sc', id: e.p.id, profit, rec: { ...e.p, exit: xp, pnl: profit, reason: e.ex.reason,
         r: e.p.risk_amount > 0 ? round(profit / e.p.risk_amount, 2) : null, closed_at: isoOf(e.ex.at), balance_after: acct.balance } });
       delete marks[e.p.id];
       closed++;
@@ -664,10 +670,11 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q
     let sym = m.symbol;
     try { const r = await registry.ensure(m.symbol, { ref: j.en }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
     const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
-    const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread: 0, sellSpreadInRisk: false, rules: RULES_SC }, now);
+    const spread = scSpread(mk, j.en, dg);   // XM's spread (user 14 Dec: every bot pays it; the scalper paid none before)
+    const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread, sellSpreadInRisk: false, rules: RULES_SC }, now);
     if (!size.ok) { stats.blocked++; writes.logs.sc.push({ ...entry, act: 'blocked', why: size.why }); continue; }
-    const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(j.en, dg), sl: round(j.sl, dg), tp: j.tp == null ? null : round(j.tp, dg),
-      target: j.exit === 'dav' ? 'day average' : j.exit === 'colour' ? 'after 6 candles' : '1 ATR', exit: j.exit, ...(j.rule ? { rule: j.rule } : {}), risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread: 0, edge: null,
+    const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(size.fill, dg), sl: round(j.sl, dg), tp: j.tp == null ? null : round(j.tp, dg),
+      target: j.exit === 'dav' ? 'day average' : j.exit === 'colour' ? 'after 6 candles' : '1 ATR', exit: j.exit, ...(j.rule ? { rule: j.rule } : {}), risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread, edge: null,
       sc: { mk, yahoo: m.yahoo, c1: isoOf(k[j.i][0]), atr: Number(j.atr.toPrecision(8)) }, why: j.why };
     acct.positions.push(p);
     marks[p.id] = px[mk].price;
@@ -700,10 +707,11 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: j.en }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
-      const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread: 0, sellSpreadInRisk: false, rules: { ...RULES_EXTRA, maxOpenRiskPct: MAX_OPEN_RISK } }, now);
+      const spread = scSpread(mk, j.en, dg);
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: j.side, en: j.en, sl: j.sl, tp: j.tp, spread, sellSpreadInRisk: false, rules: { ...RULES_EXTRA, maxOpenRiskPct: MAX_OPEN_RISK } }, now);
       if (!size.ok) { if (shown++ < 3) writes.logs.sc.push({ ...entry, act: 'extra-blocked', why: size.why }); continue; }
-      const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(j.en, dg), sl: round(j.sl, dg), tp: round(j.tp, dg),
-        target: j.exit === 'dav' ? 'day average' : '1 ATR', exit: j.exit, risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread: 0, edge: null,
+      const p = { id, symbol: sym, market: m.name, direction: j.side, volume: size.volume, entry: round(size.fill, dg), sl: round(j.sl, dg), tp: round(j.tp, dg),
+        target: j.exit === 'dav' ? 'day average' : '1 ATR', exit: j.exit, risk_amount: round(size.riskAmount, 2), opened_at: isoOf(j.entryAt), tf: 'M5', spread, edge: null,
         extra: true, sc: { mk, yahoo: m.yahoo, c1: isoOf(k[j.i][0]), atr: Number(j.atr.toPrecision(8)) }, why: j.why };
       acct.positions.push(p);
       marks[p.id] = px[mk].price;
@@ -714,10 +722,11 @@ async function scalpStep({ acct, marks, stats, writes, now, nowMs, fetchChart, Q
       if (ex && ex.at <= nowMs) {                                   // it already ended on the candles we have
         acct.positions.splice(acct.positions.indexOf(p), 1);
         let profit = 0;
-        try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, ex.price), 2); } catch (err) { profit = 0; }
+        const xp = scClose(p, ex.price);
+        try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, xp), 2); } catch (err) { profit = 0; }
         acct.balance = round(acct.balance + profit, 2);
         st.dayPnl = round(st.dayPnl + profit, 2);
-        writes.closes.push({ b: 'sc', id: p.id, profit, rec: { ...p, exit: ex.price, pnl: profit, reason: ex.reason,
+        writes.closes.push({ b: 'sc', id: p.id, profit, rec: { ...p, exit: xp, pnl: profit, reason: ex.reason,
           r: p.risk_amount > 0 ? round(profit / p.risk_amount, 2) : null, closed_at: isoOf(ex.at), balance_after: acct.balance } });
         delete marks[p.id];
         closed++;

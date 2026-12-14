@@ -729,8 +729,9 @@ test('the scalper finds a short candle at a 12-candle low below the 200-candle a
   assert.equal(scalper.judge(late, scalper.indicators(late), i), null);
 });
 
-test('the scalper bot trades its 5-minute setups with no spread, closes them in time order and judges each candle once', async () => {
+test('the scalper bot trades its 5-minute setups paying XM\'s spread (since 14 Dec), closes them in time order and judges each candle once', async (tt) => {
   let s0;
+  const own = require('./ownsignals'), sp0 = own.ALL.GOLD.spread; own.ALL.GOLD.spread = 0.01; tt.after(() => { own.ALL.GOLD.spread = sp0; });   // the series is priced ~100: a spread to scale
   for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
   const k = scalpSeries(), last = k[k.length - 1][0];
   const chart = async (sym, interval) => {
@@ -748,7 +749,8 @@ test('the scalper bot trades its 5-minute setups with no spread, closes them in 
   assert.equal(sc.closed.length, 1);
   const c = sc.closed[0];
   assert.equal(c.reason, 'target');
-  assert.equal(c.spread, 0);
+  assert.equal(c.spread, 0.01, "XM's spread is paid");
+  assert.ok(Math.abs(c.entry - (k.find((q) => q[0] === Date.parse(c.opened_at))[1] + 0.01)) < 1e-9, 'a buy fills one spread above the open');
   assert.ok(c.pnl > 0 && c.exit > c.entry && Math.abs(c.r - (c.exit - c.entry) / (c.entry - c.sl)) < 0.05, 'closed at the day\'s average: R = move / stop distance');
   assert.equal(c.target, 'day average');
   assert.ok(Math.abs(c.risk_amount - 5000 * 0.005) <= 5000 * 0.005 * 0.2 + 0.01, '0.5% of $5,000 within a lot step');
@@ -791,7 +793,8 @@ test('the colour fade: a tiny green candle after a rise is sold, stop 0.5 ATR, o
   const late = k.map((b) => [b[0] + 11 * 3600000, ...b.slice(1)]);
   assert.equal(scalper.judgeB(late, scalper.indicators(late), i), null, 'not in the rollover hours');
 });
-test('the scalper bot trades the colour fade in the same account, labelled, with no target', async () => {
+test('the scalper bot trades the colour fade in the same account, labelled, with no target', async (tt) => {
+  const own = require('./ownsignals'), sp0 = own.ALL.GOLD.spread; own.ALL.GOLD.spread = 0.01; tt.after(() => { own.ALL.GOLD.spread = sp0; });
   for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
   const k = colourSeries(), last = k[k.length - 1][0];
   const chart = async (sym, interval) => {
@@ -808,6 +811,9 @@ test('the scalper bot trades the colour fade in the same account, labelled, with
   assert.equal(c[0].tp, null);
   assert.equal(c[0].reason, 'time-limit');
   assert.ok(c[0].pnl > 0 && c[0].exit < c[0].entry, 'a sell that fell');
+  assert.equal(c[0].spread, 0.01);
+  const last6 = k.find((q) => q[0] + 300000 === Date.parse(c[0].closed_at));
+  assert.ok(last6 && Math.abs(c[0].exit - (last6[4] + 0.01)) < 1e-9, 'a sell closes one spread above the price');
   assert.ok(Math.abs(c[0].risk_amount - 25) <= 5.01, '0.5% of $5,000 within a lot step');
   assert.ok(s.scalper.study.colour && s.scalper.study.colour.rule.hold === 6);
 });

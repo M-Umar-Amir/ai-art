@@ -39,6 +39,9 @@ const ask = require('./ask');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
+// XM's spread for a market of the 41 (user 14 Dec: "ensure XM spread is included" on every bot): the median XM quote, or its share
+// of the price; a buy fills one spread higher, a sell closes one spread higher (walkX).
+const scSpread = (mk, price, dg) => { const a = own.ALL[mk] || {}; return a.spread != null ? a.spread : round((a.bp || 0) / 1e4 * price, dg); };
 const TF_M5_H1 = ['M5', 'M10', 'M12', 'M15', 'M20', 'M30', 'H1'];
 const OIL = ['OILCash', 'BRENTCash', 'OIL', 'BRENT'];   // user 14 Dec: Tradepedia V2 no longer trades oil (its losses came from oil sells)
 // the Dollar versions wait for a smaller dollar move than V1 (user 14 Dec: their own rule had not fired since 12 Dec; gold and
@@ -71,8 +74,8 @@ const V = {
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1." },
   apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibC',
     about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
-  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 0.5, exit: 'fibC', nospread: true,
-    about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). No spread, like Scalper V1.' },
+  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 0.5, exit: 'fibC',
+    about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
     about: "The dollar's lean (its 24-hour move and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. Double risk (2%, Dollar V1 risks 1%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
   usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
@@ -542,12 +545,13 @@ async function run(opts = {}) {
         let sym = m.symbol;
         try { const r = await registry.ensure(m.symbol, { ref: en }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeIt says so */ }
         const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
-        const size = sizeIt('sc2', sym, m.name, J.side, en, J.stop, 0);
+        const spread = scSpread(mk, en, dg);                 // XM's spread (user 14 Dec: every bot pays it; Scalper V2 paid none before)
+        const size = sizeIt('sc2', sym, m.name, J.side, en, J.stop, spread);
         if (!size.ok) { writes.logs.sc2.push({ ...e, act: 'blocked', why: size.why }); continue; }
         const F = fibElliott(w, J, en), pl = planOf(V.sc2.exit, F);
-        const p = { id: e.id, symbol: sym, market: m.name, direction: J.side, volume: size.volume, vol0: size.volume, entry: round(en, dg), sl: round(J.stop, dg), tp: null,
-          target: EXIT_NAMES.fibA, risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nb[0]), tf: 'M15', spread: 0,
-          x: { mk, yahoo: m.yahoo, tf: 15, candle: isoOf(close), exit: 'fibA', runner: pl.runner, be: pl.be, sl0: round(J.stop, dg), atr: Number(J.atr.toPrecision(8)),
+        const p = { id: e.id, symbol: sym, market: m.name, direction: J.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(J.stop, dg), tp: null,
+          target: EXIT_NAMES[V.sc2.exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nb[0]), tf: 'M15', spread,
+          x: { mk, yahoo: m.yahoo, tf: 15, candle: isoOf(close), exit: V.sc2.exit, runner: pl.runner, be: pl.be, sl0: round(J.stop, dg), atr: Number(J.atr.toPrecision(8)),
             takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nb[0] + 48 * M15, fib: F.map((v) => round(v, dg)) },
           ta: J.info, why: `1-hour and 4-hour ${side > 0 ? 'up' : 'down'}trends, ${J.why}` };
         open('sc2', p, { ...e, why: p.why });
@@ -620,7 +624,7 @@ async function run(opts = {}) {
       if (c.kind === 'sc2') {
         const nb = c.f.k.find((q) => q[0] >= c.close);
         if (!nb) return { why: 'no next candle yet' };
-        en = nb[1]; stop = c.J.stop; spread = 0; tf = 15; tfName = 'M15'; ex = V.sc2.exit; F = fibElliott(c.w, c.J, en); deadline = nb[0] + 48 * M15; openedAt = nb[0]; candle = c.close; atr = c.J.atr;
+        en = nb[1]; stop = c.J.stop; spread = scSpread(c.mk, en, (INSTRUMENTS[sym] || {}).digits ?? 5); tf = 15; tfName = 'M15'; ex = V.sc2.exit; F = fibElliott(c.w, c.J, en); deadline = nb[0] + 48 * M15; openedAt = nb[0]; candle = c.close; atr = c.J.atr;
         if (s * (en - stop) <= 0) return { why: 'the price opened beyond the stop' };
       } else {
         try { const r = await registry.ensure(c.m.symbol, { ref: c.d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
@@ -635,7 +639,7 @@ async function run(opts = {}) {
       const size = experiment.sizeCore(acct, marks, { sym, label: c.m.name, direction: c.side, en, sl: stop, tp: null, spread, sellSpreadInRisk: false, rules: rx }, now);
       if (!size.ok) return { why: size.why };
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, pl = planOf(ex, F);
-      return { p: { id, symbol: sym, market: c.m.name, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(c.kind === 'sc2' ? en : size.fill, dg), sl: round(stop, dg), tp: null,
+      return { p: { id, symbol: sym, market: c.m.name, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
         target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(openedAt), tf: tfName, spread, extra: true,
         x: { mk: c.mk, yahoo: c.m.yahoo, tf, off, candle: isoOf(candle), exit: ex, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
           takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline, fib: F.map((v) => round(v, dg)) }, why: c.why } };
