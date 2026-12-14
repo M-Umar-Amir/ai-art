@@ -443,6 +443,18 @@ async function fullDetail(uid) {
   });
 }
 
+// Several markets in one call (14 Dec, api/_lib/xmlive.js): { symbol: { bid, ask } }.
+async function currentPrices(symbols) {
+  const list = symbols.filter((s) => /^[A-Za-z0-9._#-]{2,30}$/.test(String(s)));
+  if (!list.length) return {};
+  const res = await fetch(`${ANALYZER}data/current`, { method: 'POST', headers: { ...analyzerHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(list), signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`current prices HTTP ${res.status}`);
+  const got = await res.json(), out = {};
+  for (const q of Array.isArray(got) ? got : []) if (q && list.includes(q.name)) out[q.name] = { bid: parseFloat(q.bid), ask: parseFloat(q.ask) };
+  return out;
+}
+
 // Current bid/ask for the panel's "Current" level (Tradepedia's data/current, as its app polls every 3 s).
 async function currentPrice(symbol) {
   if (!/^[A-Za-z0-9._#-]{2,30}$/.test(String(symbol))) throw new Error('bad symbol');
@@ -456,6 +468,6 @@ async function currentPrice(symbol) {
   });
 }
 
-module.exports = { configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile, activeProfiles,
+module.exports = { currentPrices, configured, poll, login, call, detail, fetchDetail, toSignal, catalog, catalogEntry, syncProfile, activeProfiles,
   pageNotes, isActivation, eventOf, serverToUtc, utcToServer, serverOffsetHours, dirOf, priceAt, compactRaw, listSignals, searchSignals, mySignalsProfile, fullDetail, currentPrice,
   POLL_KEY, PROFILE_KEY };

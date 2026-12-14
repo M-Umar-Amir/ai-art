@@ -298,7 +298,7 @@ function near(jd, c, hourly, at, off, price) {
 // Yahoo prices: closed hourly bars (six months: the daily chart needs 120 days) for every market; five-minute bars (five days) for the
 // markets with an open trade, to see exactly when a stop or target was reached. markets: MARKETS (version 1) or ALL
 // (version 2: 41 markets, read 8 at a time so Yahoo is not asked for everything at once). off: see offsetOf.
-async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKETS, limit = 8 } = {}) {
+async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKETS, limit = 8, xm = true } = {}) {
   const fc = fetchChart || require('./market').fetchChart;
   const keys = Object.keys(markets), out = {};
   let next = 0;
@@ -315,6 +315,9 @@ async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKE
     } catch (e) { out[mk] = null; }
   };
   await Promise.all(Array.from({ length: Math.min(limit, keys.length) }, async () => { while (next < keys.length) await one(keys[next++]); }));
+  // XM's live prices (14 Dec, api/_lib/xmlive.js): the hourly bar that just closed, finished with XM's prices, may be judged
+  // 2 minutes after the close instead of 15; the live price is XM's now (both on Yahoo's scale)
+  if (xm) Object.defineProperty(out, '_xm', { value: await require('./xmlive').patch(out, nowMs), enumerable: false });
   return out;
 }
 

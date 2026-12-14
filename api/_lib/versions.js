@@ -29,6 +29,7 @@ const deskRules = require('./rules');
 const registry = require('./registry');
 const experiment = require('./experiment');
 const own = require('./ownsignals');
+const xmlive = require('./xmlive');
 const chartread = require('./chartread');
 const dollar = require('./dollar');
 const learn = require('./learn');
@@ -438,7 +439,7 @@ async function run(opts = {}) {
       if (!d || !m) continue;
       for (const [tfName, tf] of Object.entries(own.TFS)) {
         const cand = own.latestCandle(d.hourly, tf, nowMs, d.off || 0);
-        if (!cand || nowMs - cand.t < own.SETTLE_MS) continue;
+        if (!cand || !xmlive.ready(cand, d, nowMs, own.SETTLE_MS)) continue;
         const want = chartBots.filter((b) => {
           const mkts = b === 'c5v3' ? manual.markets : V[b].markets === 'aplus' ? Object.keys(own.V2) : V[b].markets;
           const tfs = b === 'c5v3' ? (manual.per[mk] || manual).tfs : V[b].tfs;
@@ -486,7 +487,7 @@ async function run(opts = {}) {
         const d = px[mk], m = own.MARKETS[mk];
         if (!d || !m) continue;
         const cand = own.latestCandle(d.hourly, tf, nowMs, d.off || 0);
-        if (!cand || nowMs - cand.t < own.SETTLE_MS || Number(seen[`${b}:${mk}`] || 0) >= cand.t) continue;
+        if (!cand || !xmlive.ready(cand, d, nowMs, own.SETTLE_MS) || Number(seen[`${b}:${mk}`] || 0) >= cand.t) continue;
         seenW[`${b}:${mk}`] = cand.t;
         if (nowMs - cand.t > own.FRESH_MS || cand.none) continue;
         const L = usdSnap ? dollar.leanAt(usdSnap, key, cand.t, USD_RULE) : null;

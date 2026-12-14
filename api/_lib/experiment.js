@@ -34,6 +34,7 @@ const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const dollar = require('./dollar');
 const own = require('./ownsignals');
+const xmlive = require('./xmlive');
 const scalper = require('./scalper');
 const quota = require('./quota');
 const ask = require('./ask');
@@ -508,7 +509,7 @@ async function run(opts = {}) {
         const cand = own.latestCandle(px.hourly, tf, nowMs, px.off || 0);
         if (!cand) continue;
         const sk = `${mk}:${tfName}`;
-        if (nowMs - cand.t < own.SETTLE_MS) continue;        // not complete at Yahoo yet: the next run
+        if (!xmlive.ready(cand, px, nowMs, own.SETTLE_MS)) continue;   // not complete at Yahoo yet (and not finished with XM's prices): the next run
         if (v1 && Number(ownSeen[sk] || 0) < cand.t) {
           ownSeenW[sk] = cand.t;
           if (nowMs - cand.t <= own.FRESH_MS) { ownChecked++; await judgeOwn('ta', mk, own.MARKETS[mk], tfName, tf, cand, px); }

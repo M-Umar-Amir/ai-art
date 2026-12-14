@@ -24,6 +24,8 @@ async function runExp(trigger, tag = '') {
   const experiment = require('./experiment'), assistant = require('./assistant'), versions = require('./versions');
   const market = require('./market'), notify = require('./notify');
   const started = Date.now();
+  // XM's live prices for the five main markets (14 Dec, xmlive.js): sampled first, so this run can use them
+  try { const xm = await require('./xmlive').sample(); console.log('[xm-live]', JSON.stringify(xm)); } catch (e) { console.error('[xm-live]', e.message); }
   try {
     // one price memo per run: the new versions (12 Dec) read the same Yahoo charts the main bots just read
     const fc = versions.memoChart(market.fetchChart);
