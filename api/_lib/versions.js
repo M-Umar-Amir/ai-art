@@ -10,7 +10,8 @@
 //         golden zone; half at the 1st Fibonacci level, rest Wilder (15-minute chart), break-even after. No spread (as Scalper V1).
 //   usd2  Dollar V2: the dollar lean at each closed 4-hour candle, 2% risk, Wilder + half at the 1st Fibonacci level
 //   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec)
-//   Double risk (user 14 Dec): the half-half profit bots (c5v2, apv3, sc2) risk twice their V1 so the lot is big enough to
+//   Double risk (user 14 Dec): the half-half profit bots (c5v2, apv3) risk twice their V1 (sc2 was doubled, then put back to
+//         0.5% the same day with its half moved to the 2nd Fibonacci level: at the 1st a win paid half of what a loss cost) so the lot is big enough to
 //         split in half (Dollar V2/V3 were already at 2%, double Dollar V1's 1%).
 //   usd4  Dollar V4 (user 12 Dec: "max 20 dollar loss on 1000"): V1's own dollar rule on 1-hour candles, trailing stop + break-even,
 //         each trade sized so its stop loses at most $20 (whatever the balance); since 13 Dec (user: "v4 + 20 trades a day") also the
@@ -37,8 +38,12 @@ const quota = require('./quota');
 const ask = require('./ask');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
-const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'OILCash', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
+const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
 const TF_M5_H1 = ['M5', 'M10', 'M12', 'M15', 'M20', 'M30', 'H1'];
+const OIL = ['OILCash', 'BRENTCash', 'OIL', 'BRENT'];   // user 14 Dec: Tradepedia V2 no longer trades oil (its losses came from oil sells)
+// the Dollar versions wait for a smaller dollar move than V1 (user 14 Dec: their own rule had not fired since 12 Dec; gold and
+// silver had a clear link but the dollar moved under 0.1%). The link stays at 0.2: Nasdaq, oil and Bitcoin had none (0.07-0.1).
+const USD_RULE = { minMovePct: 0.05 };
 const C5 = Object.keys(own.MARKETS);
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
@@ -66,20 +71,20 @@ const V = {
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1." },
   apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibC',
     about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
-  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 1st Fibonacci level; double risk (1%)", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 1, exit: 'fibA', nospread: true,
-    about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 1st Fibonacci level, the rest on Wilder\'s exit, break-even after. No spread, like Scalper V1. Double risk (1% a trade, Scalper V1 risks 0.5%), so the lot size doubles and can be split in half.' },
+  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 0.5, exit: 'fibC', nospread: true,
+    about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). No spread, like Scalper V1.' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
     about: "The dollar's lean (its 24-hour move and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. Double risk (2%, Dollar V1 risks 1%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
   usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
     about: "The same as V2 on 1-hour candles: double risk (2%, Dollar V1 risks 1%), Wilder's exit with half at the 1st Fibonacci level." },
   usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
     about: "Dollar V1's own rule: the dollar's 24-hour move (0.1% or more) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
-  tp2: { kind: 'tp', brief: "Tradepedia's new profile: 10 markets, strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
-    about: 'The new profile: Gold, Silver, BTC, Oil, US30, US100, US500, EURUSD, GBPUSD, USDJPY; every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },
+  tp2: { kind: 'tp', brief: "Tradepedia's new profile: 9 markets (oil dropped 14 Dec), strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
+    about: 'The new profile: Gold, Silver, BTC, US30, US100, US500, EURUSD, GBPUSD, USDJPY (oil dropped on 14 Dec: its oil sells lost); every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },
   tp3: { kind: 'tp', brief: "Only Tradepedia's 5 best market + strategy + timeframe combinations of the last 5 trading days", name: 'Tradepedia · V3 (top 5)', short: 'Tradepedia V3', start: 1000, risk: 2,
     about: 'Only the 5 best market + strategy + timeframe combinations of the last 5 trading days (after XM\'s spread, at least 3 finished signals each), picked again every day. The desk\'s rulebook; closes on Tradepedia\'s record.' },
-  tp4: { kind: 'tp', brief: "Every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2,
-    about: 'Every market, timeframes M5 to H1 only. The desk\'s rulebook; closes on Tradepedia\'s record.' },
+  tp4: { kind: 'tp', brief: "PAUSED 14 Dec (down to $183): every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2, paused: '2026-12-14',
+    about: 'PAUSED on 14 Dec: $1,000 had fallen to $183 (2 of 20 won that morning). It takes no new trades, extras included; open trades still close on Tradepedia\'s record. Rule: every market, timeframes M5 to H1 only, the desk\'s rulebook.' },
 };
 const BOTS = Object.keys(V);
 // the main bots on epical.art/trade (user, 12 Dec: "for every bot write its one line brief explanation in brackets")
@@ -481,7 +486,7 @@ async function run(opts = {}) {
         if (!cand || nowMs - cand.t < own.SETTLE_MS || Number(seen[`${b}:${mk}`] || 0) >= cand.t) continue;
         seenW[`${b}:${mk}`] = cand.t;
         if (nowMs - cand.t > own.FRESH_MS || cand.none) continue;
-        const L = usdSnap ? dollar.leanAt(usdSnap, key, cand.t) : null;
+        const L = usdSnap ? dollar.leanAt(usdSnap, key, cand.t, USD_RULE) : null;
         const e = { id: `${b}-${mk}-${tfName}-${cand.t}`, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: L && L.side, tf: tfName,
           ...(L ? { usd: { side: L.side, points: L.points, usd24: L.usd24, r30: L.r30 } } : {}) };
         if (!L) { writes.logs[b].push({ ...e, act: 'no-score', why: 'the dollar prices could not be read' }); continue; }
@@ -550,7 +555,7 @@ async function run(opts = {}) {
     }
 
     // 5. Tradepedia V2-V4: the desk's new Activated cards
-    const tpBots = BOTS.filter((b) => V[b].kind === 'tp');
+    const tpBots = BOTS.filter((b) => V[b].kind === 'tp' && !V[b].paused);   // a paused version opens nothing (14 Dec: tp4)
     const { cards, skip } = await experiment.newCards(Date.parse(meta.started_at), nowMs, { done: X.done, lookbackMs: LOOKBACK_MS });
     let pick = null;
     if (cards.length) {
@@ -565,6 +570,7 @@ async function run(opts = {}) {
         let why = null;
         // a signal outside the version's filter is a near miss for its extra trades (strongest first)
         const nearT = (w) => { if (sym && rr > 0) cands[b].push({ kind: 'tp', b, it, e, sym, en, sl, t1, rr, tf, strat, score: score + (rr >= 2 ? 5 : 0), t: it._act, side: it.signal.direction, why: `extra trade (near miss): strength ${score}, ${strat || 'Tradepedia'} ${tf}, but ${w}` }); };
+        if (b === 'tp2' && (OIL.includes(raw.symbol) || OIL.includes(sym))) continue;   // no oil, not even as an extra trade
         if (b === 'tp2' && !(P2.includes(raw.symbol) || P2.includes(sym))) { nearT('not one of its 10 markets'); continue; }            // not its market: not logged
         if (b === 'tp2' && !(score >= 7 && score <= 10)) why = `strength ${score} (it takes 7-10)`;
         if (b === 'tp3') {

@@ -82,12 +82,13 @@ const changePct = (series, t, back) => {
 
 // What the dollar's move points to for one market, from its link (r30, r7, beta) and the dollar's
 // 24-hour change. side: 'BUY' | 'SELL' | null, with the reason when null.
-function lean(link, usd24) {
+function lean(link, usd24, over) {
+  const RULE_ = over ? { ...RULE, ...over } : RULE;
   if (!link || link.r30 == null || link.r7 == null || link.beta == null) return { side: null, points: null, why: 'not enough prices yet' };
   const points = usd24 == null ? null : link.beta * usd24;
-  const clear = Math.abs(link.r30) >= RULE.minR30 && Math.abs(link.r7) >= RULE.minR7 && Math.sign(link.r7) === Math.sign(link.r30);
+  const clear = Math.abs(link.r30) >= RULE_.minR30 && Math.abs(link.r7) >= RULE_.minR7 && Math.sign(link.r7) === Math.sign(link.r30);
   if (!clear) return { side: null, points: round(points, 2), why: 'its link with the dollar is too weak lately' };
-  if (usd24 == null || Math.abs(usd24) < RULE.minMovePct) return { side: null, points: round(points, 2), why: 'the dollar has hardly moved in 24 hours' };
+  if (usd24 == null || Math.abs(usd24) < RULE_.minMovePct) return { side: null, points: round(points, 2), why: 'the dollar has hardly moved in 24 hours' };
   return { side: points > 0 ? 'BUY' : 'SELL', points: round(points, 2), why: null };
 }
 
@@ -124,10 +125,10 @@ function analyse(px, at = Date.now(), { days = 60 } = {}) {
 // The same judgement for a signal that activated at `t`: the dollar's 24-hour change as of then,
 // with the market's 30/7-day link from the latest reading (at most 30 minutes old; a few hours more of
 // prices barely move a 30-day figure).
-function leanAt(snap, key, t) {
+function leanAt(snap, key, t, over) {
   if (!snap || !snap.markets || !snap.markets[key]) return null;
   const usd24 = changePct(snap.recent || [], t, DAY);
-  return { ...lean(snap.markets[key], usd24), usd24: round(usd24, 2), r30: snap.markets[key].r30, r7: snap.markets[key].r7 };
+  return { ...lean(snap.markets[key], usd24, over), usd24: round(usd24, 2), r30: snap.markets[key].r30, r7: snap.markets[key].r7 };
 }
 
 async function fetchAll(fetchChart) {

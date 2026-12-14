@@ -103,7 +103,8 @@ function card(id, { symbol = 'GOLD', broker = 'GOLD', tf = 'H1', score = 8, stra
   return it;
 }
 
-test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, the 1:2 rule, then Tradepedia closes it', async () => {
+test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, the 1:2 rule, then Tradepedia closes it', async (t) => {
+  const was = versions.V.tp4.paused; versions.V.tp4.paused = false; t.after(() => { versions.V.tp4.paused = was; });   // V4's rule, as if not paused
   mem.clear();
   mem.set('xv:meta', { started_at: new Date(U(11, 9)).toISOString(), bots_started: {} });
   mem.set('xv:tp3:pick', { day: '2026-12-11', list: [{ symbol: 'GOLD', strategy: 'Breakout', tf: 'M15', n: 4, r: 3.2 }] });
@@ -204,4 +205,17 @@ test('Dollar V4 (12 Dec): a trade loses at most $20 whatever the balance; extra 
   assert.equal(risk.sizePosition({ equity: 1000, entry: 4000, stopLoss: 3975, spec, rules: R(1000) }).ok, false);
   // other versions are unchanged
   assert.deepEqual(versions.capUsd(versions.rulesFor(2), null, 1000), versions.rulesFor(2));
+});
+
+test('14 Dec: Tradepedia V4 paused takes nothing (extras included); Tradepedia V2 skips oil, also as an extra trade', async () => {
+  mem.clear();
+  mem.set('xv:meta', { started_at: new Date(U(11, 9)).toISOString(), bots_started: {} });
+  card('o', { symbol: 'OILCash', broker: 'OILCash', tf: 'H1', score: 8, en: 78, s2: 77, t1: 81 });
+  card('g', { tf: 'H1', score: 8 });
+  await run({ now: new Date(U(11, 10, 20)), fetchDetail: async () => { throw new Error('none'); } });
+  assert.deepEqual(Object.keys(mem.get('xv:tp4:pos') || {}), []);
+  const tp2 = Object.keys(mem.get('xv:tp2:pos') || {});
+  assert.ok(tp2.includes('tp2-tp-g'));
+  assert.ok(!tp2.some((id) => id.includes('tp-o')), 'no oil trade on V2: ' + tp2.join(','));
+  assert.ok(!(mem.get('xv:tp2:log') || []).some((e) => e.id === 'tp-o'));
 });

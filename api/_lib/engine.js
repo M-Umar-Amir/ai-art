@@ -1,6 +1,7 @@
 // Cloud trading engine: assesses signals, executes approvals on the paper
 // account, runs the 15-minute job. No PC needed. When the MT5 bridge is on,
 // every paper fill is also queued for the MT5 Expert Advisor (demo account).
+const NO_OIL = ['OILCash', 'BRENTCash', 'OIL', 'BRENT'];   // user 14 Dec: Tradepedia V1 does not trade oil
 const crypto = require('crypto');
 const { K, db, getItem, putItem, addItem, newId, recentItems } = require('./store');
 const { INSTRUMENTS, spec, marginPerLot } = require('./instruments');
@@ -211,6 +212,15 @@ async function assess(item, opts = {}) {
     item.status = 'skipped';
     item.skip_by = 'view';
     item.skip_reason = viewNote(view);
+    item.status_at = now.toISOString();
+    await addItem(item);
+    return item;
+  }
+  // No oil (user 14 Dec): the desk's Tradepedia oil trades kept losing (oil sells), so oil signals are not traded.
+  if (d.action !== 'SUSPEND' && item.source === 'tradepedia' && NO_OIL.includes(symbol || (item.signal && item.signal.symbol))) {
+    item.status = 'skipped';
+    item.skip_by = 'market';
+    item.skip_reason = 'the desk does not trade oil (since 14 Dec: its oil trades kept losing)';
     item.status_at = now.toISOString();
     await addItem(item);
     return item;

@@ -74,3 +74,11 @@ test('crude oil (WTI) is the fifth market: the desk\'s oil symbols map to it, Br
   for (const s of ['OILCash', 'WTI', 'USOIL', 'XTIUSD']) assert.equal(dollar.marketOf(s), 'oil', s);
   assert.equal(dollar.marketOf('BRENTCash'), null);
 });
+
+test('lean: the Dollar versions can wait for a smaller dollar move (14 Dec), V1 unchanged', () => {
+  const d = require('./dollar');
+  const link = { r30: -0.25, r7: -0.3, beta: -1.5 };
+  assert.equal(d.lean(link, 0.07).side, null);                          // V1: 0.07% is under 0.1%
+  assert.equal(d.lean(link, 0.07, { minMovePct: 0.05 }).side, 'SELL');  // versions: dollar up 0.07%, gold down
+  assert.equal(d.lean({ r30: 0.1, r7: 0.08, beta: 0.7 }, 0.3, { minMovePct: 0.05 }).side, null);   // a weak link still says no
+});
