@@ -10,6 +10,8 @@
 //         golden zone; half at the 1st Fibonacci level, rest Wilder (15-minute chart), break-even after. No spread (as Scalper V1).
 //   usd2  Dollar V2: the dollar lean at each closed 4-hour candle, 2% risk, Wilder + half at the 1st Fibonacci level
 //   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec)
+//   Double risk (user 14 Dec): the half-half profit bots (c5v2, apv3, sc2) risk twice their V1 so the lot is big enough to
+//         split in half (Dollar V2/V3 were already at 2%, double Dollar V1's 1%).
 //   usd4  Dollar V4 (user 12 Dec: "max 20 dollar loss on 1000"): V1's own dollar rule on 1-hour candles, trailing stop + break-even,
 //         each trade sized so its stop loses at most $20 (whatever the balance); since 13 Dec (user: "v4 + 20 trades a day") also the
 //         daily target of 20 trades like the others (extras at 0.25% risk)
@@ -56,20 +58,20 @@ const TESTS = {
   tp4: { week: -698, weekN: 137, won: 29, v1: { week: -864, weekN: 146, won: 27 } },
 };
 const V = {
-  c5v2: { kind: 'chart', brief: "Chart reader 5's entries; half the profit taken at the 2nd Fibonacci level, the rest rides Wilder's exit", name: 'Chart reader 5 · V2', short: '5 V2', start: 5000, risk: 1, markets: C5, tfs: ['H1', 'H4'], exit: 'fibC',
-    about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take." },
+  c5v2: { kind: 'chart', brief: "Chart reader 5's entries; half the profit taken at the 2nd Fibonacci level, the rest rides Wilder's exit; double risk (2%)", name: 'Chart reader 5 · V2', short: '5 V2', start: 5000, risk: 2, markets: C5, tfs: ['H1', 'H4'], exit: 'fibC',
+    about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
   c5v3: { kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 1, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
   apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'vol',
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1." },
-  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibC',
-    about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after." },
-  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 1st Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 0.5, exit: 'fibA', nospread: true,
-    about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 1st Fibonacci level, the rest on Wilder\'s exit, break-even after. No spread, like Scalper V1.' },
-  usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; 2% risk (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
-    about: "The dollar's lean (its 24-hour move and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. 2% risk, stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
-  usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; 2% risk, Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
-    about: "The same as V2 on 1-hour candles: 2% risk, Wilder's exit with half at the 1st Fibonacci level." },
+  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibC',
+    about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
+  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 1st Fibonacci level; double risk (1%)", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 1, exit: 'fibA', nospread: true,
+    about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 1st Fibonacci level, the rest on Wilder\'s exit, break-even after. No spread, like Scalper V1. Double risk (1% a trade, Scalper V1 risks 0.5%), so the lot size doubles and can be split in half.' },
+  usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
+    about: "The dollar's lean (its 24-hour move and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. Double risk (2%, Dollar V1 risks 1%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
+  usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
+    about: "The same as V2 on 1-hour candles: double risk (2%, Dollar V1 risks 1%), Wilder's exit with half at the 1st Fibonacci level." },
   usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
     about: "Dollar V1's own rule: the dollar's 24-hour move (0.1% or more) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
   tp2: { kind: 'tp', brief: "Tradepedia's new profile: 10 markets, strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
