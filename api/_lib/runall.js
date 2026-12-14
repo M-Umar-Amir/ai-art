@@ -7,7 +7,7 @@ async function runDesk(trigger, tag = '') {
   const engine = require('./engine');
   const started = Date.now();
   try {
-    const summary = await engine.hourly({ now: new Date() });
+    const summary = await engine.hourly({ now: new Date(), slotMin: trigger === 'tradingview' ? 2 : 15 });
     console.log('[trade-poll]', trigger, tag, JSON.stringify(summary));
     metric('trade.poll', 1, { trigger, outcome: summary.skipped && !summary.at ? 'duplicate' : summary.proposed ? 'proposed' : 'none' });
     return summary;

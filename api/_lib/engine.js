@@ -640,12 +640,16 @@ async function upkeep({ budgetMs = 90000 } = {}) {
 }
 
 // The 15-minute run: settle stops/targets, follow the profile, read new signals, learn.
-async function hourly({ manual = false, now = new Date() } = {}) {
+async function hourly({ manual = false, now = new Date(), slotMin = 15 } = {}) {
   const closed = await settle();
   if (!manual) {
-    const slot = `${now.toISOString().slice(0, 13)}:${Math.floor(now.getUTCMinutes() / 15)}`;
+    // one scan per slot: 15 minutes for the schedule; 2 minutes for the TradingView webhook (14 Dec), which has its own
+    // gap too (api/tv-hook.js). The two use separate slot keys, so the backup schedule never blocks the webhook.
+    const m = slotMin === 15 ? 15 : Math.max(1, Math.min(15, slotMin));
+    const slot = m === 15 ? `${now.toISOString().slice(0, 13)}:${Math.floor(now.getUTCMinutes() / 15)}`
+      : `${now.toISOString().slice(0, 13)}:m${m}:${Math.floor(now.getUTCMinutes() / m)}`;
     const fresh = await db().set(K.scanLock(slot), 1, { nx: true, ex: 7200 });
-    if (!fresh) return { skipped: 'already ran in this 15-minute slot', closed: closed.length };
+    if (!fresh) return { skipped: `already ran in this ${m}-minute slot`, closed: closed.length };
   }
   const summary = { at: now.toISOString(), manual, closed: closed.length, proposed: null, symbol: null, skipped: [] };
   if (tradepedia.configured()) {
