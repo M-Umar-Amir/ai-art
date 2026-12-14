@@ -134,7 +134,7 @@ body.on-signals .layout{max-width:none;padding:0}
 .st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
 @media (max-width:767px){.ms-stats{grid-template-columns:repeat(2,1fr)}.ms-bot{grid-template-columns:1fr auto}.ms-bot .ms-why{grid-column:1/-1;order:3}.sig-head h2{font-size:20px}}
 #expFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
-#botsFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
+#botsFrame,#tpFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
 .brief{font-size:13px;color:var(--text-2);margin:0 0 10px;max-width:60ch}.brief b{color:var(--text);font-weight:650}
 
 /* ---------- surfaces ---------- */
@@ -621,8 +621,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
       </div>
       <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
-        <button role="tab" type="button" aria-selected="true" aria-controls="p-bots" tabindex="0" data-tab="bots" id="t-bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span class="tl">Bots</span><span class="badge" id="pendingBadge" hidden></span></button>
+        <button role="tab" type="button" aria-selected="true" aria-controls="p-bots" tabindex="0" data-tab="bots" id="t-bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span class="tl">Bots</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-experiment" tabindex="-1" data-tab="experiment" id="t-experiment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-tradepedia" tabindex="-1" data-tab="tradepedia" id="t-tradepedia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M5 15l4-5 4 3 6-7"/><path d="M15 6h4v4"/></svg><span class="tl">Tradepedia</span><span class="badge" id="tpBadge" hidden></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
       </nav>
@@ -811,11 +812,15 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     </section>
 
     <section class="tabpanel" id="p-bots" role="tabpanel" aria-labelledby="t-bots">
-      <iframe id="botsFrame" class="tabframe" title="Your bots: Chart reader 5 V3, Chart reader 5, Chart reader A+, Tradepedia V1, Scalper and Dollar"></iframe>
+      <iframe id="botsFrame" class="tabframe" title="Your bots: the $500 wallet test, Chart reader 5 V3, Chart reader 5, Chart reader A+ and Dollar"></iframe>
     </section>
 
     <section class="tabpanel" id="p-experiment" role="tabpanel" aria-labelledby="t-experiment" hidden>
       <iframe id="expFrame" title="The experiment: the new versions of every bot and the Trading assistant"></iframe>
+    </section>
+
+    <section class="tabpanel" id="p-tradepedia" role="tabpanel" aria-labelledby="t-tradepedia" hidden>
+      <iframe id="tpFrame" class="tabframe" title="Tradepedia: V1 (the desk) and versions 2 to 4"></iframe>
     </section>
 
     <section class="tabpanel" id="p-signals" role="tabpanel" aria-labelledby="t-signals" hidden>
@@ -862,6 +867,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const API = '/api/trade';
   const CHART_LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/lightweight-charts.standalone.production.js';
   const $ = (id) => document.getElementById(id);
+  // the tabs that are pages in a frame (14 Dec: + Tradepedia, V1's card and versions 2-4)
+  const FRAME = { bots: 'botsFrame', experiment: 'expFrame', tradepedia: 'tpFrame' };
+  const FRAME_SRC = { bots: '/trade/experiment?view=main&embed=1', experiment: '/trade/experiment?embed=1', tradepedia: '/trade/experiment?view=tp&embed=1' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const show = (v) => (v === null || v === undefined || v === '' ? '–' : String(v));
   const usd = (v) => (typeof v === 'number' ? v.toLocaleString(undefined, {style:'currency', currency:'USD'}) : '–');
@@ -1023,9 +1031,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // the frame opens the trade (on load from ?open=, or by message when it is already there).
   function openTrade(ref) {
     const b = String(ref).split(':').slice(0, -1).join(':') || String(ref).split(':')[0];
-    const t = /^xv:/.test(b) && b !== 'xv:c5v3' ? 'experiment' : 'bots';
-    const fr = $(t === 'bots' ? 'botsFrame' : 'expFrame'), base = t === 'bots' ? '/trade/experiment?view=main&embed=1' : '/trade/experiment?embed=1';
-    if (!fr.getAttribute('src')) { if (t === 'bots') fr.addEventListener('load', () => setTimeout(sendV1, 300), { once: true }); fr.src = `${base}&open=${encodeURIComponent(ref)}`; }
+    const t = /^xv:tp/.test(b) ? 'tradepedia' : /^xv:/.test(b) && !['xv:c5v3', 'xv:w500'].includes(b) ? 'experiment' : 'bots';
+    const fr = $(FRAME[t]), base = FRAME_SRC[t];
+    if (!fr.getAttribute('src')) { if (t === 'tradepedia') fr.addEventListener('load', () => setTimeout(sendV1, 300), { once: true }); fr.src = `${base}&open=${encodeURIComponent(ref)}`; }
     else fr.contentWindow.postMessage({ openTrade: ref }, location.origin);
     setTab(t);
   }
@@ -1066,12 +1074,13 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     return { balance: a.balance, start: a.start_balance, closed: every.length, wins: every.filter((c) => c.pnl > 0).length,
       open: (a.positions || []).length, pending: S.items.filter((i) => i.status === 'pending').length, risk: S.settings.riskPct };
   }
-  function sendV1() { const f = $('botsFrame'), v = v1Sum(); if (f && f.contentWindow && v) f.contentWindow.postMessage({ v1: v }, location.origin); }
+  // 14 Dec: Tradepedia V1's card lives on the Tradepedia tab
+  function sendV1() { const f = $('tpFrame'), v = v1Sum(); if (f && f.contentWindow && f.getAttribute('src') && v) f.contentWindow.postMessage({ v1: v }, location.origin); }
   window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.openTab) setTab(e.data.openTab); });
-  $('backBots').addEventListener('click', () => setTab('bots'));
+  $('backBots').addEventListener('click', () => setTab('tradepedia'));
   function tellFrames() {
     lastTell = Date.now();
-    for (const [id, t] of [['botsFrame', 'bots'], ['expFrame', 'experiment']]) {
+    for (const [t, id] of Object.entries(FRAME)) {
       const fr = $(id); if (!fr || !fr.contentWindow || !fr.getAttribute('src')) continue;
       fr.contentWindow.postMessage({ deskActive: tab === t && !document.hidden && !idle() }, location.origin);
     }
@@ -1175,8 +1184,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   });
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
-  const TABS = ['bots', 'experiment', 'settings', 'signals'];
-  const PANELS = ['trades', ...TABS];   // Tradepedia V1's full view has no tab of its own (13 Dec): it opens from its card on Bots
+  const TABS = ['bots', 'experiment', 'tradepedia', 'settings', 'signals'];
+  const PANELS = ['trades', ...TABS];   // Tradepedia V1's full view has no tab of its own: it opens from its card on the Tradepedia tab (14 Dec)
   const tabName = (t) => ({ desk: 'trades', history: 'trades', v1: 'trades', insights: 'bots', rulebook: 'bots', performance: 'bots' }[t] || (PANELS.includes(t) ? t : 'bots'));
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('tabs').addEventListener('keydown', (e) => {
@@ -1188,7 +1197,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   function setTab(t, { quiet } = {}) {
     t = tabName(t); const changed = t !== tab; tab = t; document.body.dataset.tab = t;
     for (const x of PANELS) {
-      const b = $('t-' + x), on = x === t || (t === 'trades' && x === 'bots');
+      const b = $('t-' + x), on = x === t || (t === 'trades' && x === 'tradepedia');
       if (b) { b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
       $('p-' + x).hidden = x !== t;
     }
@@ -1197,17 +1206,17 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (t === 'signals') loadMine();
     // the main bots (12 Dec): the experiment page's main view, in a frame (same key in localStorage)
     // the experiment (12 Dec, user: "embed the experiment page into main page"): the new versions, in a frame
-    if (t === 'experiment') { const fr = $('expFrame'); if (!fr.getAttribute('src')) fr.src = '/trade/experiment?embed=1'; sizeFrame(); }
-    if (t === 'bots') { const fr = $('botsFrame'); if (!fr.getAttribute('src')) { fr.addEventListener('load', () => setTimeout(sendV1, 300)); fr.src = '/trade/experiment?view=main&embed=1'; } sizeFrame(); setTimeout(sendV1, 0); }
+    // Tradepedia (14 Dec): V1's card + versions 2-4, in a frame (?view=tp); V1's numbers come from this page (sendV1)
+    if (FRAME[t]) { const fr = $(FRAME[t]); if (!fr.getAttribute('src')) { if (t === 'tradepedia') fr.addEventListener('load', () => setTimeout(sendV1, 300)); fr.src = FRAME_SRC[t]; } sizeFrame(); if (t === 'tradepedia') setTimeout(sendV1, 0); }
     setTimeout(tellFrames, 0);
     history.replaceState(null, '', t === 'bots' ? location.pathname : `${location.pathname}?tab=${t === 'trades' ? 'v1' : t}`);
     if (changed && !quiet) window.scrollTo(0, 0);
   }
   // The Signals page fills the window under the bar (and above the tab bar on phones).
   function sizeFrame() {
-    if (!['bots', 'experiment'].includes(tab)) return;
+    if (!FRAME[tab]) return;
     const nav = $('tabs'), fixed = getComputedStyle(nav).position === 'fixed';
-    $({ bots: 'botsFrame', experiment: 'expFrame' }[tab]).style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
+    $(FRAME[tab]).style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
   }
   window.addEventListener('resize', sizeFrame);
   // Desk links inside the Signals page switch tabs here instead of loading the desk inside the frame.
@@ -1244,7 +1253,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     // in the queue of activation times, oldest first (cards no longer jump around)
     const pending = s.items.filter((i) => i.status === 'pending').sort((x, y) => actAt(x) - actAt(y));
     $('pendingCount').textContent = pending.length || '';
-    $('pendingBadge').hidden = !pending.length; $('pendingBadge').textContent = pending.length;
+    $('tpBadge').hidden = !pending.length; $('tpBadge').textContent = pending.length;   // the approvals are Tradepedia V1's (14 Dec)
     document.title = pending.length ? `(${pending.length}) Trade Desk` : 'Trade Desk';
     sendV1();
     if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);

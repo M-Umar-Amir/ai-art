@@ -9,7 +9,7 @@ const versions = require('./versions');
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 100, KEEP = 200, SKIPPED_N = 50;
 const BOTS = [
-  ...['ta', 'ta41', 'usd', 'sc'].map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot', sc: 'Scalper' }[b], group: 'Main' })),
+  ...experiment.BOTS.map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' }[b], group: 'Main' })),   // the scalper removed 14 Dec
   ...versions.BOTS.filter((b) => !/^tp/.test(b)).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: 'Experiment' })),
 ];
 // what the bot did, in four plain words

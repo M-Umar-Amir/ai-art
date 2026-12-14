@@ -6,7 +6,9 @@
 //   c5v3  Chart reader 5 V3 "manual driven": V1's entries with the rules the user sets on the page (risk, exit, markets, charts)
 //   apv2  Chart reader A+ V2: A+'s entries, Wilder's volatility exit (as Chart reader 5 V1)
 //   apv3  Chart reader A+ V3: A+'s entries, Wilder + half at the 2nd Fibonacci level, break-even after
-//   sc2   Scalper V2: the Elliott rule on 15-minute candles with the 1-hour and 4-hour trends agreeing and RSI divergence or the
+//   sc2   REMOVED 14 Dec (user: "remove both scalper bots"; V.sc2.removed): its open trades closed at the last price seen
+//         on the first run after (meta.removed.sc2); its xv:sc2:* records are kept, nothing trades or shows it any more.
+//         Scalper V2 was: the Elliott rule on 15-minute candles with the 1-hour and 4-hour trends agreeing and RSI divergence or the
 //         golden zone; half at the 1st Fibonacci level, rest Wilder (15-minute chart), break-even after. No spread (as Scalper V1).
 //   usd2  Dollar V2: the dollar lean at each closed 4-hour candle, 2% risk, Wilder + half at the 1st Fibonacci level
 //   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec)
@@ -62,6 +64,7 @@ const TESTS = {
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1311, trades: 512, won: 51, days20: '23 of 27', own: 1228, ownTrades: 26, ownWon: 58, week: 0, weekN: 0 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
+  w500: { w500: true, unseen: 39, unseenN: 75, unseenWon: 44, unseenDrop: 23, unseenWorst: -5, twoY: 79, twoYDrop: 32, pickedOn: 'Dec 2024-May 2026' },
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
   tp4: { week: -698, weekN: 137, won: 29, v1: { week: -864, weekN: 146, won: 27 } },
@@ -75,7 +78,13 @@ const V = {
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1." },
   apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibC',
     about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
-  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', start: 5000, risk: 0.5, exit: 'fibC',
+  // w500 (user 14 Dec: "$500 wallet test - model suited for this is chart reader 5 v2 - relevant markets are oil btc and nasdaq"):
+  // Chart reader 5 V2's rule on $500, Oil + Bitcoin + Nasdaq only, own rule only (no extra trades, no phone questions), shown on
+  // top of the Bots tab. Gold fits about once in six months on $500 and silver never (0.01 lot too big), so they are left out.
+  // Lab (ml-lab scripts/w500.js): unseen Jun-11 Dec 2026 +39% (75 trades, 44% won, drop 23%); two years +79% (drop 32%).
+  w500: { kind: 'chart', brief: "Chart reader 5 V2 on Oil, Bitcoin and Nasdaq with $500; its own rule only (no extra trades)", name: '$500 wallet test', short: '$500 test', start: 500, risk: 2, markets: ['OIL', 'BTC', 'NASDAQ'], tfs: ['H1', 'H4'], exit: 'fibC', noExtras: true,
+    about: "Chart reader 5 V2's rule (Elliott wave pullbacks on 1-hour and 4-hour charts; half the profit at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take; 2% risk) on a $500 wallet. Only Oil, Bitcoin and Nasdaq: on $500 gold fits only about once every six months and silver never fits (even 0.01 lot loses too much at the stop). Its own trades only: no extra trades, no phone questions." },
+  sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
     about: "The dollar's lean (its 24-hour move of 0.05% or more since 14 Dec, and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. Double risk (2%, Dollar V1 risks 1%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
@@ -90,13 +99,13 @@ const V = {
   tp4: { kind: 'tp', brief: "PAUSED 14 Dec (down to $183): every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2, paused: '2026-12-14',
     about: 'PAUSED on 14 Dec: $1,000 had fallen to $183 (2 of 20 won that morning). It takes no new trades, extras included; open trades still close on Tradepedia\'s record. Rule: every market, timeframes M5 to H1 only, the desk\'s rulebook.' },
 };
-const BOTS = Object.keys(V);
+const BOTS = Object.keys(V).filter((b) => !V[b].removed);
+const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalper V2
 // the main bots on epical.art/trade (user, 12 Dec: "for every bot write its one line brief explanation in brackets")
 const MAIN_BRIEF = {
   desk: "Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop, 2% risk",
   ta: 'Its own Elliott wave trades on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour); Wilder\'s volatility exit',
   ta41: 'The same Elliott rule on the A+ markets (currencies not traded); trailing stop with a break-even lock',
-  sc: '5-minute short-candle reversals and colour fades on 41 markets; pays no spread',
   usd: "Trades gold, silver, Nasdaq, oil and Bitcoin when the US dollar's move points the same way; trailing stop",
 };
 const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * HOUR;
@@ -332,6 +341,25 @@ async function run(opts = {}) {
     let meta = (await db().get(X.meta)) || { started_at: isoOf(nowMs), bots_started: {} };
     const fresh = BOTS.filter((b) => !(meta.bots_started || {})[b]);
     if (fresh.length) { meta = { ...meta, bots_started: { ...(meta.bots_started || {}), ...Object.fromEntries(fresh.map((b) => [b, isoOf(nowMs)])) } }; await db().set(X.meta, meta); }
+    // removed versions (14 Dec: Scalper V2): their open trades close once, at the last price the previous run saw
+    for (const b of REMOVED_V.filter((x) => !(meta.removed || {})[x])) {
+      const pm = ((await db().get(X.snap)) || {}).marks || {}, h = (await db().hgetall(X.pos(b))) || {};
+      const ps = Object.values(h).map(parse);
+      try { await registry.ready(ps.map((p) => p.symbol)); } catch (e) { /* priced as they can be */ }
+      let bal = Number((await db().get(X.bal(b))) ?? V[b].start), n = 0;
+      for (const p of ps) {
+        const inst = INSTRUMENTS[p.symbol] || {}, mark = pm[p.id] ?? p.entry;
+        const price = p.direction === 'SELL' ? round(mark + (p.spread != null ? p.spread : inst.spread || 0), inst.digits ?? 5) : mark;
+        let profit = 0;
+        try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, price), 2); } catch (e) { profit = 0; }
+        if (!(await db().hdel(X.pos(b), p.id))) continue;
+        await db().incrbyfloat(X.bal(b), profit);
+        bal = round(bal + profit, 2); n++;
+        await db().lpush(X.closed(b), { ...p, exit: price, pnl: profit, reason: 'bot removed', r: p.risk0 > 0 ? round(profit / p.risk0, 2) : null, closed_at: isoOf(nowMs), balance_after: bal });
+      }
+      meta = { ...meta, removed: { ...(meta.removed || {}), [b]: { at: isoOf(nowMs), closed: n, balance: bal } } };
+      await db().set(X.meta, meta);
+    }
     const accts = await loadAccounts();
     const manual = cleanSettings(await db().get(X.settings));
     const seen = (await db().hgetall(X.seen)) || {}, seenW = {};
@@ -352,7 +380,8 @@ async function run(opts = {}) {
     try { px = await own.load({ fetchChart: fc, nowMs, markets: chartMkts, fine: [...new Set(openChart)] }); } catch (e) { px = {}; }
     // the scalper's 15-minute world: 5-minute bars (5 days) and hourly (1 month) of the 41
     let five = {}, hour1 = {};
-    const scMkts = Object.keys(own.ALL);
+    const SC_ON = BOTS.some((b) => V[b].kind === 'm15');   // 14 Dec: Scalper V2 removed -> no 41-market 5-minute reads
+    const scMkts = SC_ON ? Object.keys(own.ALL) : [];
     await Promise.all(Array.from({ length: 8 }, async (_, w) => {
       for (let i = w; i < scMkts.length; i += 8) {
         const mk = scMkts[i], m = own.ALL[mk];
@@ -517,7 +546,7 @@ async function run(opts = {}) {
 
     // 4. scalper V2: 15-minute candles closed 10-40 minutes ago, entered at the next 5-minute open (no spread), then replayed
     let scChecked = 0;
-    for (const mk of scMkts) {
+    for (const mk of (SC_ON ? scMkts : [])) {
       const f = five[mk], h = hour1[mk], m = own.ALL[mk];
       if (!f || !h || !m || f.k.length < 200) continue;
       const cs = own.resample(f.k, 15, 0), ends = new Set(f.k.map((q) => q[0] + M5));
@@ -650,7 +679,7 @@ async function run(opts = {}) {
     // just missed the rule is asked on the phone instead of skipped; yes = the bot's normal risk (ask.js). Not the scalper.
     const asked = {}, asks = new Map();
     if (!opts.noAsk) for (const b of BOTS) {
-      if (!['chart', 'usd'].includes(V[b].kind)) continue;
+      if (!['chart', 'usd'].includes(V[b].kind) || V[b].noExtras) continue;   // own-rule-only bots ask nothing (14 Dec: $500 test)
       const c = quota.rank(cands[b]).find((x) => ask.closeCall(x, V[b].kind) && !accts[b].positions.some((p) => p.id === `${x.e.id}-x` || p.id === `${x.e.id}-a`)
         && !(b === 'c5v3' && againstView(manual, x.mk, x.side, nowMs)));
       if (!c) continue;
@@ -969,4 +998,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

@@ -95,7 +95,7 @@ test('a run: three bots (the model and learned-points bots were removed 8 Dec ni
   assert.equal(r.opened, 1);
 
   const s = await experiment.state();
-  assert.deepEqual(Object.keys(s.bots).sort(), ['sc', 'ta', 'ta41', 'usd']);
+  assert.deepEqual(Object.keys(s.bots).sort(), ['ta', 'ta41', 'usd']);
   assert.equal(s.learners, undefined);
   const p = s.bots.usd.open[0];
   assert.equal(p.opened_at, new Date(U(10)).toISOString());   // at activation
@@ -175,7 +175,7 @@ test('the model bot and the learned-points bot were removed: their open paper tr
   assert.equal(r2.removed, undefined);
   assert.ok(![...new Set(writes)].some((k) => /^exp:(lp|model):/.test(k)), 'nothing of theirs is written again');
   const st = await experiment.state();
-  assert.deepEqual(Object.keys(st.bots).sort(), ['sc', 'ta', 'ta41', 'usd']);
+  assert.deepEqual(Object.keys(st.bots).sort(), ['ta', 'ta41', 'usd']);
   assert.equal(st.starts.model, undefined);
 });
 
@@ -729,40 +729,27 @@ test('the scalper finds a short candle at a 12-candle low below the 200-candle a
   assert.equal(scalper.judge(late, scalper.indicators(late), i), null);
 });
 
-test('the scalper bot trades its 5-minute setups paying XM\'s spread (since 14 Dec), closes them in time order and judges each candle once', async (tt) => {
-  let s0;
-  const own = require('./ownsignals'), sp0 = own.ALL.GOLD.spread; own.ALL.GOLD.spread = 0.01; tt.after(() => { own.ALL.GOLD.spread = sp0; });   // the series is priced ~100: a spread to scale
+test('14 Dec: the scalper is removed: its open trades close once at the last price seen, it takes no new trades', async () => {
   for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
-  const k = scalpSeries(), last = k[k.length - 1][0];
-  const chart = async (sym, interval) => {
-    if (sym !== 'GC=F' || interval !== '5m') throw new Error('offline');
-    return { price: k[k.length - 1][4], candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) };
-  };
-  const now = new Date(last + 300000 + 16 * 60000);
-  const r = await experiment.run({ now, fetchDetail, scalpChart: chart });
-  assert.equal(r.scalper.opened, 1);
-  // Monday 10:xx UTC: the daily target (quota.js) also takes extra trades from the near misses; the rule's own trade is apart
-  assert.equal(r.scalper.closed - (s0 = (await experiment.state()).bots.sc.closed.filter((x) => x.extra).length), 1, 'it reached its target inside this run');
-  const s = await experiment.state();
-  const sc = { ...s.bots.sc, open: s.bots.sc.open.filter((x) => !x.extra), closed: s.bots.sc.closed.filter((x) => !x.extra) };
-  assert.equal(sc.open.length, 0, 'not left open');
-  assert.equal(sc.closed.length, 1);
-  const c = sc.closed[0];
-  assert.equal(c.reason, 'target');
-  assert.equal(c.spread, 0.01, "XM's spread is paid");
-  assert.ok(Math.abs(c.entry - (k.find((q) => q[0] === Date.parse(c.opened_at))[1] + 0.01)) < 1e-9, 'a buy fills one spread above the open');
-  assert.ok(c.pnl > 0 && c.exit > c.entry && Math.abs(c.r - (c.exit - c.entry) / (c.entry - c.sl)) < 0.05, 'closed at the day\'s average: R = move / stop distance');
-  assert.equal(c.target, 'day average');
-  assert.ok(Math.abs(c.risk_amount - 5000 * 0.005) <= 5000 * 0.005 * 0.2 + 0.01, '0.5% of $5,000 within a lot step');
-  const all = s.bots.sc.closed.reduce((a, x) => a + x.pnl, 0);
-  assert.ok(Math.abs(sc.balance - (5000 + all)) < 0.05, 'balance = start + every closed trade');
-  assert.ok(s.bots.sc.closed.filter((x) => x.extra).every((x) => x.risk_amount <= 5000 * 0.005 + 0.01), 'extra trades risk 0.1-0.5%');
-  assert.equal(sc.stats.taken, 1);
-  assert.ok(s.scalper && s.scalper.study.spread === 'none');
-  // the next run: nothing judged again
-  const r2 = await experiment.run({ now: new Date(now.getTime() + 15 * 60000), fetchDetail, scalpChart: chart });
-  assert.equal(r2.scalper.opened, 0);
-  assert.equal((await experiment.state()).bots.sc.closed.filter((x) => !x.extra).length, 1);
+  const meta = { started_at: '2026-12-06T14:30:38.000Z', bots_removed: { at: '2026-12-08T22:00:00.000Z', bots: ['lp', 'model'] }, bots_started: { usd: '2026-12-07T05:47:46.940Z', ta: '2026-12-07T05:59:47.904Z', ta41: '2026-12-08T07:40:38.000Z', sc: '2026-12-10T10:00:00.000Z' } };
+  mem.set(experiment.X.meta, meta);
+  mem.set(experiment.X.bal('sc'), 4583);
+  const p = { id: 'sc-GOLD-1', symbol: 'GOLD', direction: 'BUY', volume: 0.01, entry: 4000, sl: 3990, spread: 0.3, risk_amount: 10, opened_at: '2026-12-14T09:00:00.000Z', sc: { mk: 'GOLD' } };
+  mem.set(experiment.X.pos('sc'), { [p.id]: p });
+  mem.set(experiment.X.snap, { at: '2026-12-14T09:58:00.000Z', marks: { [p.id]: 4005 } });
+  const r = await experiment.run({ now: new Date('2026-12-14T10:00:00.000Z'), fetchDetail });
+  assert.ok(!r.scalper, 'no scalper step');
+  assert.deepEqual(r.removed, { sc: { closed: 1, balance: 4588 } });
+  assert.equal(mem.get(experiment.X.bal('sc')), 4588);   // +$5: 0.01 lot of gold x $5
+  const c = mem.get(experiment.X.closed('sc'))[0];
+  assert.equal(c.reason, 'bot removed'); assert.equal(c.exit, 4005); assert.equal(c.pnl, 5);
+  assert.ok(!Object.keys(mem.get(experiment.X.pos('sc')) || {}).length, 'nothing open');
+  assert.ok(mem.get(experiment.X.meta).sc_removed, 'done once');
+  const r2 = await experiment.run({ now: new Date('2026-12-14T10:15:00.000Z'), fetchDetail });
+  assert.ok(!r2.removed, 'not again');
+  assert.equal(mem.get(experiment.X.closed('sc')).length, 1);
+  const st = await experiment.state();
+  assert.deepEqual(Object.keys(st.bots).sort(), ['ta', 'ta41', 'usd']);
 });
 
 // ---- the scalper's second rule, the colour fade (11 Dec) ---------------------------------------------------------
@@ -793,30 +780,6 @@ test('the colour fade: a tiny green candle after a rise is sold, stop 0.5 ATR, o
   const late = k.map((b) => [b[0] + 11 * 3600000, ...b.slice(1)]);
   assert.equal(scalper.judgeB(late, scalper.indicators(late), i), null, 'not in the rollover hours');
 });
-test('the scalper bot trades the colour fade in the same account, labelled, with no target', async (tt) => {
-  const own = require('./ownsignals'), sp0 = own.ALL.GOLD.spread; own.ALL.GOLD.spread = 0.01; tt.after(() => { own.ALL.GOLD.spread = sp0; });
-  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
-  const k = colourSeries(), last = k[k.length - 1][0];
-  const chart = async (sym, interval) => {
-    if (sym !== 'GC=F' || interval !== '5m') throw new Error('offline');
-    return { price: k[k.length - 1][4], candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) };
-  };
-  const r = await experiment.run({ now: new Date(last + 300000 + 16 * 60000), fetchDetail, scalpChart: chart });
-  assert.equal(r.scalper.opened, 1);
-  const s = await experiment.state();
-  const c = s.bots.sc.closed.filter((x) => !x.extra);
-  assert.equal(c.length, 1);
-  assert.equal(c[0].rule, 'colour');
-  assert.equal(c[0].target, 'after 6 candles');
-  assert.equal(c[0].tp, null);
-  assert.equal(c[0].reason, 'time-limit');
-  assert.ok(c[0].pnl > 0 && c[0].exit < c[0].entry, 'a sell that fell');
-  assert.equal(c[0].spread, 0.01);
-  const last6 = k.find((q) => q[0] + 300000 === Date.parse(c[0].closed_at));
-  assert.ok(last6 && Math.abs(c[0].exit - (last6[4] + 0.01)) < 1e-9, 'a sell closes one spread above the price');
-  assert.ok(Math.abs(c[0].risk_amount - 25) <= 5.01, '0.5% of $5,000 within a lot step');
-  assert.ok(s.scalper.study.colour && s.scalper.study.colour.rule.hold === 6);
-});
 
 // ---- the daily target (10 Dec, user: "make it take 20 a day ... check before day close their trades = 20") ----------
 const quota = require('./quota');
@@ -838,35 +801,4 @@ test('the daily target: 20 trades by 20:30 UTC, on schedule through the day, wee
   assert.deepEqual(quota.rank([{ score: 1, t: 1, mk: 'A' }, { score: 5, t: 2, mk: 'B' }, { score: 5, t: 1, mk: 'C' }]).map((c) => c.mk), ['C', 'B', 'A']);
 });
 
-test('the scalper keeps to the daily target: extras only when behind, counted apart, none at the weekend', async () => {
-  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
-  const k = scalpSeries(), last = k[k.length - 1][0];
-  const chart = async (sym, interval) => {
-    if (interval !== '5m' || !['GC=F', 'SI=F', 'CL=F'].includes(sym)) throw new Error('offline');
-    return { price: k[k.length - 1][4], candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) };
-  };
-  const now = new Date(last + 300000 + 16 * 60000);
-  const r = await experiment.run({ now, fetchDetail, scalpChart: chart });
-  const want = quota.need(0, now.getTime());
-  assert.ok(r.scalper.extra > 0 && r.scalper.extra <= want - r.scalper.opened, `up to what the schedule asks: ${JSON.stringify(r.scalper)} want ${want} at ${now.toISOString()}`);
-  const q = mem.get('exp:quota').sc;
-  assert.equal(q.own, r.scalper.opened);
-  assert.equal(q.extra, r.scalper.extra);
-  const log = (await experiment.state()).bots.sc.log;
-  assert.ok(log.some((x) => x.act === 'took-extra' && x.extra && /^extra trade/.test(x.why)));
-  // on schedule: the next run (no new candles) takes none
-  const r2 = await experiment.run({ now: new Date(now.getTime() + 15 * 60000), fetchDetail, scalpChart: chart });
-  assert.equal(r2.scalper.extra, 0);
-});
 
-test('the scalper keeps to the plan\'s daily stop', async () => {
-  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
-  const day = Math.floor(Date.UTC(2026, 11, 7, 10) / 86400000);
-  mem.set(experiment.X.scState, { run: 0, pause: 0, day, dayStart: 5000, dayPnl: -150 });
-  const k = scalpSeries(), last = k[k.length - 1][0];
-  const chart = async (sym) => { if (sym !== 'GC=F') throw new Error('offline'); return { price: 1, candles: k.map(([t, o, h, l, c]) => ({ t, o, h, l, c })) }; };
-  const r = await experiment.run({ now: new Date(last + 300000 + 16 * 60000), fetchDetail, scalpChart: chart });
-  assert.equal(r.scalper.opened, 0);
-  const log = (await experiment.state()).bots.sc.log;
-  assert.match(log[0].why, /lost 3% of the day's starting balance/);
-});

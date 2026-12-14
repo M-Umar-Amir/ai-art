@@ -167,8 +167,12 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.bots.c5v3.risk, 1.5);
   assert.equal(st.bots.c5v3.exit, 'fibB');
   assert.equal(st.bots.tp2.balance, 1000);
-  assert.equal(st.bots.sc2.balance, 5000);
-  assert.equal(st.order.length, 11);
+  assert.equal(st.bots.sc2, undefined);   // Scalper V2 removed 14 Dec
+  assert.equal(st.order.length, 11);   // - Scalper V2, + the $500 wallet test (14 Dec)
+  assert.equal(st.bots.w500.balance, 500);
+  assert.equal(st.bots.w500.noExtras, true);
+  assert.deepEqual(versions.V.w500.markets, ['OIL', 'BTC', 'NASDAQ']);
+  assert.equal(versions.V.w500.exit, 'fibC'); assert.equal(versions.V.w500.risk, 2);
   assert.equal(st.bots.usd4.balance, 1000);
   assert.equal(st.bots.usd4.maxUsd, 20);
 });

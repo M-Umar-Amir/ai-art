@@ -68,12 +68,13 @@ a{color:var(--blue-text)}
 .brand{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}
 .bar h1{margin:0;line-height:1;font-size:inherit}
 /* the two views (12 Dec): ?view=main = the main bots (shown inside epical.art/trade), default = the new versions */
-body.v-main .versonly,body.v-versions .mainonly{display:none!important}
+body.v-main .versonly,body.v-versions .mainonly,body.v-tp .mainonly,body.v-tp .versonly:not(#versions){display:none!important}
 body.embed .bar h1,body.embed .bar-actions a.ghost{display:none}
 body.embed .bar{position:static}
 .bot-name:has(.brief-h){align-items:flex-start}.bot-name:has(.brief-h) .swatch{margin-top:.55em}
 .brief-h{font-weight:500;color:var(--text-2);font-size:max(13px,.5em);letter-spacing:0;display:block;margin-top:4px;line-height:1.35}
-.xv-intro{margin:0 0 4px}.xv-group{display:grid;gap:12px}.xv-group>h2{margin:8px 0 0;font-size:22px;letter-spacing:-.01em}
+.xv-intro{margin:0 0 4px;min-width:0}#versions>*,#w500main>*,.xv-group,.xv-grid>*{min-width:0}   /* 14 Dec: the trades table no longer widens the page on phones */
+.xv-group{display:grid;gap:12px}.xv-group>h2{margin:8px 0 0;font-size:22px;letter-spacing:-.01em}
 .xv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
 .xv-card{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;border-top:4px solid var(--xc,var(--blue))}
 .xv-name{margin:0;font-size:18px;line-height:1.3}.xv-brief{display:block;font-size:13.5px;font-weight:500;color:var(--text-2);margin-top:4px;line-height:1.4}
@@ -85,7 +86,7 @@ body.embed .bar{position:static}
 .xv-form{min-width:0;display:grid;gap:10px;background:var(--fill-2);border-radius:12px;padding:12px}.xv-form .row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.xv-form label{font-size:14px;display:inline-flex;gap:6px;align-items:center;min-height:32px}.xv-form select{min-height:36px;border-radius:10px;border:1px solid var(--sep);background:var(--surface);color:var(--text);padding:0 8px;font:inherit;max-width:100%;min-width:0}
 .xv-pick{margin:0;padding-left:18px;font-size:13.5px}.xv-pick li{margin:2px 0}
 table.xv{width:100%;border-collapse:collapse;font-size:13.5px}table.xv th{text-align:left;font-size:12px;color:var(--text-2);font-weight:600;border-bottom:1px solid var(--sep);padding:8px 6px}table.xv td{border-bottom:1px solid var(--sep);padding:8px 6px;vertical-align:top}table.xv td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.xv-scroll{overflow-x:auto}
+.xv-scroll{overflow-x:auto;position:relative}   /* relative: its hidden .sr labels no longer stretch the page (14 Dec) */
 .tag{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:999px;background:var(--amber-soft);color:var(--amber)}
 .status{font-size:13px;color:var(--text-2);margin-top:6px;display:flex;align-items:center;gap:6px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--text-2);flex:none}
@@ -510,6 +511,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section class="versonly xv-intro" id="versions" aria-label="The new versions"></section>
 
+    <section class="mainonly xv-intro" id="w500main" aria-label="$500 wallet test"></section>
     <section class="mainonly" id="v3main" aria-label="Chart reader 5 V3"></section>
     <div id="bots" class="mainonly"></div>
 
@@ -600,7 +602,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     <section class="mainonly" aria-labelledby="othersTitle">
       <div class="others-head">
         <h2 id="othersTitle">The other bots</h2>
-        <p class="sub">Tradepedia V1, the scalper and the dollar bot. Open one for its trades and how it decides.</p>
+        <p class="sub">The dollar bot. Open it for its trades and how it decides. Tradepedia V1 is on the Tradepedia tab.</p>
       </div>
       <div class="others" id="others"></div>
     </section>
@@ -609,13 +611,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="chart-head">
         <div>
           <h2 id="chartTitle">Every bot, side by side</h2>
-          <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 bots and the $1,000 dollar bot compare fairly. Every bot pays XM's spread (the scalper since 14 Dec; before that it paid none). Each step is a closed trade; open trades count once they close.</p>
+          <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 bots and the $1,000 dollar bot compare fairly. Every bot pays XM's spread. Each step is a closed trade; open trades count once they close.</p>
         </div>
         <div class="legend" id="legend">
           <span style="--c:var(--c-ta)"><i style="height:4px"></i><b style="color:var(--text);font-weight:600">Chart reader · 5 markets</b></span>
           <span style="--c:var(--c-ta41)"><i style="height:3px"></i><b style="color:var(--text);font-weight:600">Chart reader · A+ markets</b></span>
           <span style="--c:var(--c-usd)"><i></i>Dollar bot</span>
-          <span style="--c:var(--c-sc)"><i></i>Scalper</span>
           <span><i class="dash"></i>Start (0%)</span>
         </div>
       </div>
@@ -629,7 +630,6 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <button type="button" data-bot="ta" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader 5</button>
           <button type="button" data-bot="ta41" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta41)"></span>Chart reader A+</button>
           <button type="button" data-bot="usd" aria-pressed="false"><span class="swatch" style="--c:var(--c-usd)"></span>Dollar</button>
-          <button type="button" data-bot="sc" aria-pressed="false"><span class="swatch" style="--c:var(--c-sc)"></span>Scalper</button>
         </div>
       </div>
       <div class="seg tabs" role="tablist" aria-label="List">
@@ -736,7 +736,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const API = '/api/trade-exp';
   // the two views (12 Dec, client email: main bots on epical.art/trade, the new versions here)
   const QS = new URLSearchParams(location.search);
-  const VIEW = QS.get('view') === 'main' ? 'main' : 'versions';
+  // ?view=tp (14 Dec, user: "make a new panel at right of experiments named tradepedia"): Tradepedia V1 (the desk's card) + V2-V4
+  const VIEW = QS.get('view') === 'main' ? 'main' : QS.get('view') === 'tp' ? 'tp' : 'versions';
   document.body.classList.add(`v-${VIEW}`);
   const EMBED = !!QS.get('embed') && window.parent !== window;
   if (EMBED) document.body.classList.add('embed');
@@ -755,8 +756,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const titleOf = (b) => `${NAMES[b]} · V1<span class="brief-h">- (${BRIEF[b]})</span>`;
   const $ = (id) => document.getElementById(id);
   // the model bot and the learned points bot were removed (user, 8 Dec night); the API no longer sends them
-  const BOTS = ['ta', 'ta41', 'usd', 'sc'];   // the chart readers first: the main bot, version 1 and version 2
-  const OTHERS = ['sc', 'usd'];        // small cards under them (the scalper: 10 Dec)
+  const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first; the scalper was removed 14 Dec (user: "remove both scalper bots")
+  const OTHERS = ['usd'];              // small cards under them (Tradepedia V1 moved to the Tradepedia tab, 14 Dec)
   const NAMES = { lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
   const SHORT = { lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: "Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree; since 9 Dec it exits on Wilder's volatility stop",
@@ -1596,7 +1597,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
     $('bots').innerHTML = heroCard('ta') + heroCard('ta41');
     const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
-    $('others').innerHTML = v1Card() + OTHERS.map(miniCard).join('');
+    $('others').innerHTML = OTHERS.map(miniCard).join('');
     openMore.forEach((b) => { const x = document.querySelector(`#others details[data-more="${b}"]`); if (x) x.open = true; });
     drawHero('ta'); drawHero('ta41');
     drawChart();
@@ -2178,13 +2179,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   document.addEventListener('click', (e) => { const t = e.target.closest('[data-td]'); if (t) openTrade(t.dataset.td); });
 
   // ---- the new versions (12 Dec, client email; api/_lib/versions.js, xv:* keys) ----
-  let XV = null, xvBot = 'c5v2', xvTab = 'open';
-  const XV_GROUPS = [['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'], ['Scalper', ['sc2'], 'var(--c-sc)'],
+  let XV = null, xvBot = VIEW === 'tp' ? 'tp2' : 'c5v2', xvTab = 'open';
+  const XV_GROUPS = [['$500 wallet', ['w500'], 'var(--c-ta)'], ['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'],
     ['Dollar', ['usd2', 'usd3', 'usd4'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
   const XV_COLOR = Object.fromEntries(XV_GROUPS.flatMap(([, bs, c]) => bs.map((b) => [b, c])));
   const per10 = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`);
   function xvTest(b, t) {
     if (!t) return '';
+    if (t.w500) return `<b>Lab test</b> ($500, XM lot sizes and spread, its own rule only): on the months after the markets were picked (Jun–11 Dec 2026) <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%, worst month ${t.unseenWorst}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%. Markets picked on ${esc(t.pickedOn)}; Nasdaq lost on the later months, Oil and Bitcoin carried it.`;
     if (t.lab) return `<b>Lab test</b> (${esc(t.from)}–${esc(t.to)}, $1,000, Dollar V1's rule at $20 max loss a trade, plus extra trades up to 20 a day): <b class="${tone(t.end - 1000)}">${usd(t.end)}</b> after ${t.trades} trades, ${t.won}% won, 20 trades reached on ${esc(t.days20)} weekdays. Its own rule alone: ${usd(t.own)} after ${t.ownTrades} trades, ${t.ownWon}% won; the extras add little (about 16 cents a trade). Its own trades skip when even the smallest gold or silver lot would lose more than $20.`;
     if (/^tp/.test(b)) {
       const v1 = t.v1 ? ` Version 1 the same week: ${t.v1.weekN} trades, ${t.v1.won}% won, ${usd(t.v1.week, true)}.` : '';
@@ -2465,12 +2467,32 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
   function renderXV() {
     if (!XV) return;
-    if (VIEW === 'main') { $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); return; }   // the bots home (13 Dec): V3 on top of the main bots
-    $('versions').innerHTML = `${v3Card()}<p class="sub" style="margin:0 0 12px">The new versions from the client's email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>
-      ${XV_GROUPS.map(([g, bs]) => [g, bs.filter((b) => b !== 'c5v3')]).filter(([, bs]) => bs.length).map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
+    if (VIEW === 'main') {   // the bots home: the $500 wallet test on top (14 Dec), then V3 (13 Dec), then the main bots
+      if (XV.bots.w500) {
+        xvBot = 'w500';
+        $('w500main').innerHTML = `<div class="xv-grid">${xvCard('w500')}</div>
+          <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
+            <div class="trades-head"><h2 id="xvListTitle">$500 wallet test · trades and decisions</h2></div>
+            <div class="seg tabs" role="tablist" aria-label="List">${[['open', 'Open'], ['closed', 'Closed'], ['log', 'Every decision']].map(([t, w]) => `<button type="button" role="tab" data-xvtab="${t}" aria-selected="${t === xvTab}">${w}</button>`).join('')}</div>
+            <div id="xvList" role="tabpanel">${xvRows()}</div>
+          </section>`;
+      }
+      $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); return;
+    }
+    // 14 Dec: Chart reader 5 V3 shows on the Bots tab only; Tradepedia V2-V4 on the Tradepedia tab (with V1's card)
+    const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'w500' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
+    const order = XV.order.filter(shownB);
+    if (!order.includes(xvBot)) xvBot = order[0];
+    const groups = XV_GROUPS.map(([g, bs]) => [g, bs.filter(shownB)]).filter(([, bs]) => bs.length);
+    const intro = VIEW === 'tp'
+      ? ''
+      : '<p class="sub" style="margin:0 0 12px">The new versions from the client\'s email of 12 Dec, each on its own paper account beside the main bots (now on <a href="/trade?tab=bots">epical.art/trade</a>; Chart reader 5 V3 is there too, and the Tradepedia versions have their own tab). Every version below was tested before it started; the test is on its card. Since 12 Dec each one also aims for 20 trades a day, like the main bots: its own rule first, then extra trades at 0.25% risk (tagged “extra”).</p>';
+    $('versions').innerHTML = `${intro}
+      ${VIEW === 'tp' && EMBED ? `<section class="xv-group" aria-label="Tradepedia V1"><h2>Tradepedia V1 · the desk</h2><div class="xv-grid">${v1Card()}</div></section>` : ''}
+      ${groups.map(([g, bs]) => `<section class="xv-group" aria-label="${esc(g)}"><h2>${esc(VIEW === 'tp' ? 'Tradepedia V2–V4' : g)}</h2><div class="xv-grid">${bs.map(xvCard).join('')}</div></section>`).join('')}
       <section class="card" aria-labelledby="xvListTitle" style="margin-top:16px">
         <div class="trades-head"><h2 id="xvListTitle">Trades and decisions</h2>
-          <div class="seg" role="group" aria-label="Which version">${XV.order.map((b) => `<button type="button" data-xvbot="${b}" aria-pressed="${b === xvBot}">${esc(XV.bots[b].short)}</button>`).join('')}</div></div>
+          <div class="seg" role="group" aria-label="Which version">${order.map((b) => `<button type="button" data-xvbot="${b}" aria-pressed="${b === xvBot}">${esc(VIEW === 'tp' ? XV.bots[b].short.replace(/^Tradepedia /, '') : XV.bots[b].short)}</button>`).join('')}</div></div>
         <div class="seg tabs" role="tablist" aria-label="List">${[['open', 'Open'], ['closed', 'Closed'], ['log', 'Every decision']].map(([t, w]) => `<button type="button" role="tab" data-xvtab="${t}" aria-selected="${t === xvTab}">${w}</button>`).join('')}</div>
         <div id="xvList" role="tabpanel">${xvRows()}</div>
       </section>`;
@@ -2500,6 +2522,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
   async function refresh() {
     if (VIEW === 'versions') { refreshAsst(); return refreshXV(); }
+    if (VIEW === 'tp') return refreshXV();
     refreshXV();
     try { S = await api('state'); render(); tryOpen(); }
     catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
@@ -2509,7 +2532,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     try {
       const j = await api('run', 'POST');
       S = j.state;
-      if (VIEW === 'main') render(); else { refreshAsst(); await refreshXV(); }
+      if (VIEW === 'main') render(); else { if (VIEW === 'versions') refreshAsst(); await refreshXV(); }
       const r = VIEW === 'main' ? j.run || {} : j.xv || {};
       toast(r.skipped ? 'A check is already running. Try again in a minute.' : r.error ? `The new versions could not check: ${r.error}` : `Checked: ${r.signals || 0} new signals, ${r.opened || 0} trades opened, ${r.closed || 0} closed`);
     } catch (e) { if (e.message !== 'locked') toast(`Check failed: ${e.message}`); }
@@ -2534,8 +2557,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   onWake = () => refresh();
   function start() {
     $('login').hidden = true; $('app').hidden = false;
-    $('viewTag').textContent = VIEW === 'main' ? (EMBED ? 'Your bots' : 'Main bots') : 'New versions';
-    if (VIEW === 'versions') $('started').textContent = 'Paper money only. Separate from the desk and from the main bots: nothing here touches their accounts, settings or MT5.';
+    $('viewTag').textContent = VIEW === 'main' ? (EMBED ? 'Your bots' : 'Main bots') : VIEW === 'tp' ? 'Tradepedia' : 'New versions';
+    if (VIEW === 'tp') $('started').textContent = 'Tradepedia V1 is the desk (its own account; it can copy trades to MT5). Versions 2–4 are paper money only and touch nothing else.';
+    else if (VIEW !== 'main') $('started').textContent = 'Paper money only. Separate from the desk and from the main bots: nothing here touches their accounts, settings or MT5.';
     refresh();
     clearInterval(timer);
     timer = setInterval(() => { if (live()) refresh(); }, 60000);

@@ -16,6 +16,8 @@
 //             reversal plan in the version the tuning study picked with NO spread paid, on 5-minute candles of the 41
 //             markets (api/_lib/scalper.js). It paid no spread on purpose until 14 Dec; since then (user: "update all bots to ensure
 //             xm spread is included") it pays XM's spread like every bot (with the spread the rule lost in every test).
+//             REMOVED 14 Dec (user: "remove both scalper bots"): on the first run after, its open trades close at the last
+//             price seen (meta.sc_removed); its exp:sc:* records are kept, nothing trades on them any more.
 //
 // Kept apart from the desk: it only READS the desk's cards (trade:item:*, trade:index) and Tradepedia's
 // signal detail (the shared tp:det cache, refreshed the same way the desk refreshes it), and it writes
@@ -42,12 +44,13 @@ const NAMES_EXP = { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar 
 const chartread = require('./chartread');
 const { explainTrade } = require('./explaintrade');
 
-const BOTS = ['usd', 'ta', 'ta41', 'sc'];
+const BOTS = ['usd', 'ta', 'ta41'];
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
+const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
 const START_BALANCE = 1000;
 const START = { lp: 1000, model: 5000, usd: 1000, ta: 5000, ta41: 5000, sc: scalper.START };   // the chart readers have $5,000 (user, 7 Dec)
 const startOf = (b) => START[b] || START_BALANCE;
-const LATE_BOTS = ['usd', 'ta', 'ta41', 'sc'];                          // added after the start: own start time
+const LATE_BOTS = ['usd', 'ta', 'ta41'];                          // added after the start: own start time
 const CHART_READERS = ['ta', 'ta41'];                             // version 1 (5 markets) and version 2 (all 41)
 // Platinum (version 2): XM files XPTUSD under "Derivatives", which the desk's spec builder does not model. The experiment
 // adds the spec in its own memory only (never written to inst:dyn), so the desk is unchanged.
@@ -272,9 +275,10 @@ async function run(opts = {}) {
     // the model bot and the learned-points bot are removed (user, 8 Dec night): on this first run after, their open paper
     // trades close at the last price the experiment saw (exp:snap marks; a sell pays one spread to close), and they stop
     let removedNow = null;
-    if (!meta.bots_removed) {
+    for (const [flag, list] of [['bots_removed', REMOVED], ['sc_removed', REMOVED_SC]]) {
+      if (meta[flag]) continue;
       const prev = (await db().get(X.snap)) || {}, pm = prev.marks || {}, out = {};
-      for (const b of REMOVED) {
+      for (const b of list) {
         const h = (await db().hgetall(X.pos(b))) || {};
         const ps = Object.values(h).map(parse);
         try { await registry.ready(ps.map((p) => p.symbol)); } catch (e) { /* priced as they can be */ }
@@ -292,9 +296,9 @@ async function run(opts = {}) {
         }
         out[b] = { closed: n, balance: bal };
       }
-      meta = { ...meta, bots_removed: { at: isoOf(nowMs), bots: REMOVED, ...out } };
+      meta = { ...meta, [flag]: { at: isoOf(nowMs), bots: list, ...out } };
       await db().set(X.meta, meta);
-      removedNow = out;
+      removedNow = { ...(removedNow || {}), ...out };
     }
     const accts = await loadAccounts();
     const stats = (await db().get(X.stats)) || {};
@@ -309,7 +313,7 @@ async function run(opts = {}) {
     try { usdSnap = await (opts.dollarLoad || dollar.load)(); } catch (e) { usdSnap = null; }
 
     // 1. Tradepedia's record for every open trade (one read per signal, shared by both bots)
-    const open = BOTS.filter((b) => b !== 'sc').flatMap((b) => accts[b].positions.map((p) => ({ b, p })));   // the scalper: step 4b
+    const open = BOTS.flatMap((b) => accts[b].positions.map((p) => ({ b, p })));   // the scalper: step 4b
     const tpOpen = open.filter((x) => !x.p.own), ownOpen = open.filter((x) => x.p.own);
     const det = await details(tpOpen.map((x) => x.p.uid), { fetchDetail });
     const marks = {};
@@ -366,7 +370,7 @@ async function run(opts = {}) {
       // what the dollar said, on every bot's record of a signal on its five markets (for later study)
       const usdTag = dj.info ? { usd: { ...dj.info, agrees: dj.info.side ? dj.info.side === it.signal.direction : null } } : {};
       for (const b of BOTS) {
-        if (CHART_READERS.includes(b) || b === 'sc') continue;   // they find their own trades (steps 4 and 4b)
+        if (CHART_READERS.includes(b)) continue;   // they find their own trades (step 4)
         const acct = accts[b];
         if (b === 'usd' && !dj.mk) { stats[b].other = (stats[b].other || 0) + 1; continue; }
         const j = { edge: null };
@@ -559,13 +563,8 @@ async function run(opts = {}) {
       } catch (err) { console.error('[trade-exp] ask', b, err.message); }
     }
 
-    // 4b. the scalper (10 Dec): its 5-minute candles since the last run, replayed in time order (scalpStep below)
-    let sc = null;
-    const scFetch = opts.scalpChart || (opts.fetchChart ? null : require('./market').fetchChart);   // tests without scalpChart: off
-    if (scFetch) {
-      try { sc = await scalpStep({ acct: accts.sc, marks, stats: stats.sc, writes, now, nowMs, fetchChart: scFetch, Q: Q.sc }); }
-      catch (e) { console.error('[trade-exp] scalper', e.message); sc = { error: e.message }; }
-    }
+    // 4b. the scalper (10 Dec) was removed 14 Dec (REMOVED_SC); scalpStep below is no longer called
+    const sc = null;
 
     // 5. save (each close is decided once: HDEL says whether this run removed it)
     let closed = 0;
@@ -805,4 +804,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { floatOrNull, BOTS, REMOVED, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };
+module.exports = { floatOrNull, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };

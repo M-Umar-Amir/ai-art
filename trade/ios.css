@@ -97,7 +97,7 @@ dialog.dragging{animation:none!important;transition:none!important}
 /* ---------- desk shell (/trade) ---------- */
 #tabs{--tab-h:49px}
 /* Check now only where it does something for the view (Tradepedia V1 and Settings); the bot pages have their own */
-body[data-tab="bots"] #scanBtn,body[data-tab="experiment"] #scanBtn,body[data-tab="signals"] #scanBtn{display:none}
+body[data-tab="bots"] #scanBtn,body[data-tab="experiment"] #scanBtn,body[data-tab="tradepedia"] #scanBtn,body[data-tab="signals"] #scanBtn{display:none}
 .ios-title{margin:4px 0 16px 4px;font-size:34px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
 .back-link{display:inline-flex;align-items:center;gap:2px;font-size:17px;font-weight:400;padding:8px 8px 8px 0}
 .back-link .chev-l{width:12px;height:20px}
@@ -124,8 +124,8 @@ h2.group .pill{text-transform:none;letter-spacing:0}
   #tabs button:active{opacity:.6}
   #tabs .badge{top:3px;left:calc(50% + 8px)}
   /* the bot pages fill the space between the bars: no second scroll around the frame */
-  body[data-tab="bots"] .layout,body[data-tab="experiment"] .layout{padding:0}
-  body[data-tab="bots"],body[data-tab="experiment"]{overflow:hidden;height:100dvh}
+  body[data-tab="bots"] .layout,body[data-tab="experiment"] .layout,body[data-tab="tradepedia"] .layout{padding:0}
+  body[data-tab="bots"],body[data-tab="experiment"],body[data-tab="tradepedia"]{overflow:hidden;height:100dvh}
   .ios-title,.sig-head h2{font-size:30px}
   .layout{padding-top:12px;gap:16px}
   .sig-head{flex-wrap:wrap}
@@ -208,3 +208,24 @@ details.box[open]>summary::after{transform:none!important}
 /* a big card's name gets the full width; "Started with" sits under it */
 .hero .bot-head{flex-direction:column;gap:8px}
 .hero .bot-head>div:first-child{flex:none;width:100%}
+
+/* ---------- gradients (14 Dec, user: "add some gradient styles like apple does so there's some charm") ----------
+   Accents only: large titles, the bots' colour strips, primary buttons and a soft glow at the top of the page.
+   Numbers, tables and body text stay plain. Light stops stay >= 3:1 on the page for 30-34px bold titles. */
+:root{
+  --g1:#0071E3; --g2:#7A3FF2; --g3:#D6336C;
+  --grad:linear-gradient(90deg,var(--g1) 0%,var(--g2) 55%,var(--g3) 100%);
+  --glow:color-mix(in srgb,var(--g2) 9%,transparent); --glow2:color-mix(in srgb,var(--g1) 7%,transparent);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --g1:#2997FF; --g2:#BF5AF2; --g3:#FF6482; --glow:color-mix(in srgb,var(--g2) 16%,transparent); --glow2:color-mix(in srgb,var(--g1) 12%,transparent); }
+}
+body{background:radial-gradient(900px 420px at 15% -160px,var(--glow2),transparent 70%),radial-gradient(900px 420px at 85% -200px,var(--glow),transparent 70%),var(--bg);background-repeat:no-repeat}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+  .ios-title,body.embed .brand .tag{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;width:fit-content;padding-bottom:2px}
+}
+/* the bot's strip fades from its colour into violet */
+.bot,.xv-card,.asst{background-image:linear-gradient(90deg,var(--c,var(--xc,var(--blue))) 0%,color-mix(in srgb,var(--c,var(--xc,var(--blue))) 45%,var(--g2)) 100%)}
+.bot.hero{background-image:linear-gradient(90deg,var(--c) 0%,color-mix(in srgb,var(--c) 45%,var(--g2)) 100%),linear-gradient(180deg,color-mix(in srgb,var(--c) 7%,var(--surface)) 0,var(--surface) 200px)}
+.btn.primary{background:linear-gradient(135deg,var(--blue) 0%,#5E5CE6 100%);color:#fff}
+body.embed{background:transparent}   /* inside the desk the desk page draws the glow once */

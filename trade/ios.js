@@ -106,7 +106,7 @@
     nav.addEventListener('click', (e) => {
       const b = e.target.closest('[role=tab]');
       if (!b || b.getAttribute('aria-selected') !== 'true') return;
-      const fr = { bots: 'botsFrame', experiment: 'expFrame' }[b.dataset.tab];
+      const fr = { bots: 'botsFrame', experiment: 'expFrame', tradepedia: 'tpFrame' }[b.dataset.tab];
       const w = fr ? document.getElementById(fr).contentWindow : window;
       try { w.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } catch (err) { /* frame not loaded */ }
     }, true);
