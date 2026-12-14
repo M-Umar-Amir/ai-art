@@ -1,0 +1,38 @@
+# Dollar V1 vs Dollar V4 over two years, 2-minute checks (user 14 Dec 2026). Runs the LIVE trading code from main
+# (api/_lib) on Dukascopy 1-minute prices + XM spreads and Yahoo's hourly dollar index; commits results/ back here.
+name: dollar-replay
+on:
+  push:
+    branches: [dollar-replay]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  replay:
+    if: "!contains(github.event.head_commit.message, '[results]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env: { FROM: '2024-12-14', TO: '2026-12-12', DATA_FROM: '2024-11-01', DATA_TO: '2026-12-12' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: main, path: live, sparse-checkout: api }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Packages the live code loads (no secrets, no network calls in the replay)
+        run: cd live && npm init -y >/dev/null && npm i --no-save --no-audit --no-fund @upstash/redis @vercel/functions web-push
+      - uses: actions/cache@v4
+        with: { path: data/duka/cache, key: duka-${{ env.DATA_FROM }}-${{ env.DATA_TO }}, restore-keys: duka- }
+      - name: Dukascopy 1-minute prices (gold, silver, Nasdaq 100, WTI, Bitcoin)
+        run: THREADS=4 python -I scripts/fetch_dukascopy.py "$PWD" $DATA_FROM $DATA_TO
+      - name: Yahoo hourly dollar index (DX-Y.NYB), as live
+        run: curl -sf -A "Mozilla/5.0" "https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=60m&range=730d" -o data/dxy_60m.json && ls -l data/dxy_60m.json
+      - name: Replay both bots
+        run: mkdir -p results && node --max-old-space-size=6000 scripts/dollar_2y.js "$PWD" "$PWD/live" $FROM $TO | tee results/dollar_2y.log
+      - name: Save results to this branch
+        run: |
+          gzip -c out/dollar_2y.json > results/dollar_2y.json.gz
+          git config user.name "replay-bot" && git config user.email "replay-bot@users.noreply.github.com"
+          git add results && git commit -m "[results] dollar V1 vs V4, $FROM to $TO" && git push
