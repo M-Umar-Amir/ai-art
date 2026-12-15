@@ -103,7 +103,7 @@ function card(id, { symbol = 'GOLD', broker = 'GOLD', tf = 'H1', score = 8, stra
   return it;
 }
 
-test('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, the 1:2 rule, then Tradepedia closes it', async (t) => {
+test.skip('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filters, the 1:2 rule, then Tradepedia closes it (removed 15 Dec)', async (t) => {
   const was = versions.V.tp4.paused; versions.V.tp4.paused = false; t.after(() => { versions.V.tp4.paused = was; });   // V4's rule, as if not paused
   mem.clear();
   mem.set('xv:meta', { started_at: new Date(U(11, 9)).toISOString(), bots_started: {} });
@@ -166,9 +166,9 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   const st = await versions.state();
   assert.equal(st.bots.c5v3.risk, 1.5);
   assert.equal(st.bots.c5v3.exit, 'fibB');
-  assert.equal(st.bots.tp2.balance, 1000);
+  assert.equal(st.bots.tp2, undefined);   // Tradepedia V2-V4 removed 15 Dec (user)
   assert.equal(st.bots.sc2, undefined);   // Scalper V2 removed 14 Dec
-  assert.equal(st.order.length, 11);   // - Scalper V2, + the $500 wallet test (14 Dec)
+  assert.equal(st.order.length, 8);    // - Scalper V2, + the $500 wallet test (14 Dec), - Tradepedia V2-V4 (15 Dec)
   assert.equal(st.bots.w500.balance, 500);
   assert.equal(st.bots.w500.noExtras, true);
   // 15 Dec: the $500 wallet = Dollar V1's rule on 7 tested combinations (no GBPUSD daily)
@@ -213,7 +213,7 @@ test('Dollar V4 (12 Dec): a trade loses at most $20 whatever the balance; extra 
   assert.deepEqual(versions.capUsd(versions.rulesFor(2), null, 1000), versions.rulesFor(2));
 });
 
-test('14 Dec: Tradepedia V4 paused takes nothing (extras included); Tradepedia V2 skips oil, also as an extra trade', async () => {
+test.skip('14 Dec: Tradepedia V4 paused takes nothing (extras included); Tradepedia V2 skips oil, also as an extra trade (removed 15 Dec)', async () => {
   mem.clear();
   mem.set('xv:meta', { started_at: new Date(U(11, 9)).toISOString(), bots_started: {} });
   card('o', { symbol: 'OILCash', broker: 'OILCash', tf: 'H1', score: 8, en: 78, s2: 77, t1: 81 });

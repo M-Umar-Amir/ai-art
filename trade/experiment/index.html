@@ -739,7 +739,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the two views (12 Dec, client email: main bots on epical.art/trade, the new versions here)
   const QS = new URLSearchParams(location.search);
   // ?view=tp (14 Dec, user: "make a new panel at right of experiments named tradepedia"): Tradepedia V1 (the desk's card) + V2-V4
-  const VIEW = QS.get('view') === 'main' ? 'main' : QS.get('view') === 'tp' ? 'tp' : 'versions';
+  const VIEW = QS.get('view') === 'main' || QS.get('view') === 'tp' ? 'main' : 'versions';   // 15 Dec: Tradepedia view removed (user); old links show the bots
   document.body.classList.add(`v-${VIEW}`);
   const EMBED = !!QS.get('embed') && window.parent !== window;
   if (EMBED) document.body.classList.add('embed');
@@ -1645,7 +1645,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
   // ---- page ----
   function render() {
-    if (S.meta && VIEW === 'main') $('started').textContent = EMBED ? 'All paper money. Each bot has its own account; Tradepedia V1 is the desk (it can copy trades to MT5).' : `Experiment started ${when(S.meta.started_at)}. Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
+    if (S.meta && VIEW === 'main') $('started').textContent = EMBED ? 'All paper money on XM\'s live prices and spreads. Each bot has its own account.' : `Experiment started ${when(S.meta.started_at)}. Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
     const last = S.snap && S.snap.at;
     const stale = last && Date.now() - Date.parse(last) > 45 * 60000;
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
@@ -2481,12 +2481,19 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <text x="${pad.l}" y="${H - 6}" font-size="12" fill="var(--text-2)">${when(new Date(t0).toISOString())}</text><text x="${W - pad.r}" y="${H - 6}" text-anchor="end" font-size="12" fill="var(--text-2)">Now</text></svg>`;
   }
   // take profit on a V3 trade: half (the rest keeps running) or full; asks first, says so when the trade is losing
-  function v3Take(id, full, btn) {
+  // 15 Dec (user: "$3 profit shown, a loss booked"): asks the server what it would book now at XM's live bid/ask, spread
+  // included, and shows that amount before you confirm. Cancel cancels (it did not before).
+  async function v3Quote(p, share) {
+    try { return await api(`xv-quote&bot=c5v3&id=${encodeURIComponent(p.id)}&share=${share}`); }
+    catch (err) { if (err.message !== 'locked') toast(`No live XM price right now: ${err.message}`); return null; }
+  }
+  const quoteLine = (p, q) => `at ${apx(q.price)} (${q.src === 'XM' ? `XM's ${p.direction === 'BUY' ? 'bid' : 'ask'}` : 'last price; XM had none'}${q.spreadUsd != null ? `, spread ${usd(q.spreadUsd)} included` : ''}): ${usd(q.pnl, true)}${q.pnl < 0 ? ' — a LOSS' : ''}`;
+  async function v3Take(id, full, btn) {
     const p = XV.bots.c5v3.open.find((x) => x.id === id);
     if (!p) return;
-    const loss = p.floating != null && p.floating < 0 ? ` Note: it is losing right now (${usd(p.floating, true)}).` : '';
-    if (!confirm(`Take profit on this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol}: close ${full ? `all ${p.volume} lots` : 'half'} now at today's price?${full ? '' : ' The rest keeps running.'}${p.floating != null && !loss ? ` (open profit ${usd(p.floating, true)})` : ''}${loss}`)) return;
     if (btn) btn.disabled = true;
+    const q = await v3Quote(p, full ? 1 : 0.5);
+    if (!q || !confirm(`Take profit on this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol}: close ${full ? `all ${q.volume} lots` : `half (${q.volume} lots)`} now ${quoteLine(p, q)}?${full ? '' : ' The rest keeps running.'}`)) { if (btn) btn.disabled = false; return; }
     v3Do('xv-manual', { bot: 'c5v3', act: full ? 'full' : 'half', id: p.id }, (j) => `${j.all ? `Profit taken on all ${j.volume} lots` : `Half (${j.volume} lots) taken`} at ${apx(j.exit)}: ${usd(j.pnl, true)}`);
   }
   async function v3Do(op, body, done) {
@@ -2573,14 +2580,18 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const c = e.target.closest('[data-v3close]');
     if (c && XV) {
       const p = XV.bots.c5v3.open.find((x) => x.id === c.dataset.v3close);
-      if (!p || !confirm(`Close this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol} now at today's price?${p.floating != null ? ` (open profit ${usd(p.floating, true)})` : ''}`)) return;
-      c.disabled = true; c.textContent = 'Closing…';
-      v3Do('xv-close', { bot: 'c5v3', id: p.id }, (j) => (j.closed && j.closed[0] ? `Closed: ${usd(j.closed[0].pnl, true)}` : (j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done')));
+      if (!p) return;
+      c.disabled = true;
+      v3Quote(p, 1).then((q) => {
+        if (!q || !confirm(`Close this ${side(p.direction).toLowerCase()} on ${p.market || p.symbol} now ${quoteLine(p, q)}?`)) { c.disabled = false; return; }
+        c.textContent = 'Closing…';
+        v3Do('xv-close', { bot: 'c5v3', id: p.id }, (j) => (j.closed && j.closed[0] ? `Closed: ${usd(j.closed[0].pnl, true)}` : (j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done')));
+      });
       return;
     }
     if (e.target.id === 'v3CloseAll' && XV) {
       const n = XV.bots.c5v3.open.length, fl = XV.bots.c5v3.floating;
-      if (!confirm(`Close all ${n} open trades of Chart reader 5 V3 now at today's prices? (open profit ${usd(fl, true)})`)) return;
+      if (!confirm(`Close all ${n} open trades of Chart reader 5 V3 now at XM's live prices (spread included)? (open profit at the last check ${usd(fl, true)})`)) return;
       e.target.disabled = true; e.target.textContent = 'Closing…';
       v3Do('xv-close', { bot: 'c5v3', all: true }, (j) => `Closed ${j.closed.length}: ${usd(j.closed.reduce((a, x) => a + x.pnl, 0), true)}${j.failed && j.failed.length ? ` · ${j.failed.length} could not be priced` : ''}`);
     }

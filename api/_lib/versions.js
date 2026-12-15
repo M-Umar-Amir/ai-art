@@ -32,6 +32,7 @@ const registry = require('./registry');
 const experiment = require('./experiment');
 const own = require('./ownsignals');
 const xmlive = require('./xmlive');
+const xmspread = require('./xmspread');
 const chartread = require('./chartread');
 const dollar = require('./dollar');
 const learn = require('./learn');
@@ -103,11 +104,11 @@ const V = {
     about: "The same as V2 on 1-hour candles: double risk (2%, Dollar V1 risks 1%), Wilder's exit with half at the 1st Fibonacci level." },
   usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
     about: "Dollar V1's own rule with a smaller move: the dollar's 24-hour move (0.05% or more since 14 Dec; V1 waits for 0.1%) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
-  tp2: { kind: 'tp', brief: "Tradepedia's new profile: 9 markets (oil dropped 14 Dec), strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
+  tp2: { kind: 'tp', removed: true, brief: "Tradepedia's new profile: 9 markets (oil dropped 14 Dec), strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
     about: 'The new profile: Gold, Silver, BTC, US30, US100, US500, EURUSD, GBPUSD, USDJPY (oil dropped on 14 Dec: its oil sells lost); every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },
-  tp3: { kind: 'tp', brief: "Only Tradepedia's 5 best market + strategy + timeframe combinations of the last 5 trading days", name: 'Tradepedia · V3 (top 5)', short: 'Tradepedia V3', start: 1000, risk: 2,
+  tp3: { kind: 'tp', removed: true, brief: "Only Tradepedia's 5 best market + strategy + timeframe combinations of the last 5 trading days", name: 'Tradepedia · V3 (top 5)', short: 'Tradepedia V3', start: 1000, risk: 2,
     about: 'Only the 5 best market + strategy + timeframe combinations of the last 5 trading days (after XM\'s spread, at least 3 finished signals each), picked again every day. The desk\'s rulebook; closes on Tradepedia\'s record.' },
-  tp4: { kind: 'tp', brief: "PAUSED 14 Dec (down to $183): every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2, paused: '2026-12-14',
+  tp4: { kind: 'tp', removed: true, brief: "PAUSED 14 Dec (down to $183): every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2, paused: '2026-12-14',
     about: 'PAUSED on 14 Dec: $1,000 had fallen to $183 (2 of 20 won that morning). It takes no new trades, extras included; open trades still close on Tradepedia\'s record. Rule: every market, timeframes M5 to H1 only, the desk\'s rulebook.' },
 };
 const BOTS = Object.keys(V).filter((b) => !V[b].removed);
@@ -317,9 +318,10 @@ function lotSplit(sym, v0, share, have) {
   if (have - v < min - 1e-9) return Number(have.toFixed(6));       // what would be left is too small: close it all
   return v;
 }
-function book(p, volume, level, reason, at, acct) {
+// exact: level is already the price the trade closes at (XM's bid for a buy, XM's ask for a sell), no spread added
+function book(p, volume, level, reason, at, acct, exact = false) {
   const inst = INSTRUMENTS[p.symbol] || {};
-  const price = p.direction === 'SELL' && p.spread ? Number((level + p.spread).toFixed(inst.digits ?? 5)) : level;
+  const price = !exact && p.direction === 'SELL' && p.spread ? Number((level + p.spread).toFixed(inst.digits ?? 5)) : Number(Number(level).toFixed(inst.digits ?? 5));
   let profit = 0;
   try { profit = round(pnl(p.symbol, p.direction, volume, p.entry, price), 2); } catch (e) { return null; }
   acct.balance = round(acct.balance + profit, 2);
@@ -418,6 +420,11 @@ async function run(opts = {}) {
     const chartMkts = { ...own.V2, ...own.MARKETS, ...Object.fromEntries([...openChart, ...comboMkts].map((mk) => [mk, own.ALL[mk]]).filter(([, m]) => m)) };
     let px = {};
     try { px = await own.load({ fetchChart: fc, nowMs, markets: chartMkts, fine: [...new Set(openChart)] }); } catch (e) { px = {}; }
+    // XM's live spread (user 15 Dec): new trades open with it, sells close with it, the page shows open profit with it
+    const openSyms = BOTS.flatMap((b) => accts[b].positions.map((p) => p.symbol));
+    const LS = await xmspread.load([...openSyms, ...Object.values(chartMkts).map((m) => m && m.symbol)], { nowMs, fetchPrices: opts.fetchPrices });
+    for (const b of BOTS) xmspread.refreshSells(accts[b].positions, LS);
+    const liveSp = (sym, fallback) => (LS[sym] != null ? LS[sym] : fallback);
     // the scalper's 15-minute world: 5-minute bars (5 days) and hourly (1 month) of the 41
     let five = {}, hour1 = {};
     const SC_ON = BOTS.some((b) => V[b].kind === 'm15');   // 14 Dec: Scalper V2 removed -> no 41-market 5-minute reads
@@ -532,7 +539,7 @@ async function run(opts = {}) {
           let sym = m.symbol;
           try { const r = await registry.ensure(m.symbol, { ref: d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeIt says so */ }
           const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
-          const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg);
+          const spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg));
           why = own.spreadCheck(jd, d.price, spread);
           if (why) { pass(b, e, why); nearC(); continue; }
           const size = sizeIt(b, sym, m.name, jd.side, d.price, jd.stop, spread, mk);
@@ -572,12 +579,12 @@ async function run(opts = {}) {
         if (accts[b].positions.some((p) => p.x.mk === mk && !p.extra)) { pass(b, e, `a trade on ${m.name} is still open`); nearU(`a trade on ${m.name} is still open`); continue; }
         if (!(atr > 0)) { pass(b, e, 'the candles have no range'); continue; }
         const s = L.side === 'BUY' ? 1 : -1, stop = d.price - s * 1.5 * atr, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5;
-        const size = sizeIt(b, m.symbol, m.name, L.side, d.price, stop, m.spread);
+        const size = sizeIt(b, m.symbol, m.name, L.side, d.price, stop, liveSp(m.symbol, m.spread));
         if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); nearU(size.why); continue; }
         const F = fibSwing(cand.window, s, atr, d.price), pl = planOf(V[b].exit, F);
         const why = `the dollar's 24-hour move (${L.usd24 > 0 ? '+' : ''}${L.usd24}%) points ${L.side === 'BUY' ? 'up' : 'down'} for ${m.name} (link ${L.r30})`;
         const p = { id: e.id, symbol: m.symbol, market: m.name, direction: L.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
-          target: EXIT_NAMES[V[b].exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread: m.spread,
+          target: EXIT_NAMES[V[b].exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread: liveSp(m.symbol, m.spread),
           x: { mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(cand.t), exit: V[b].exit, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
             takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nowMs + 48 * tf * 60000, fib: F.map((v) => round(v, dg)) }, why };
         open(b, p, { ...e, why });
@@ -613,7 +620,7 @@ async function run(opts = {}) {
         if (!(atr > 0)) { pass(b, e, 'the candles have no range'); continue; }
         let sym = m.symbol;
         try { const r = await registry.ensure(m.symbol, { ref: d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeIt says so */ }
-        const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg);
+        const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg));
         const s = L.side === 'BUY' ? 1 : -1, sd = 1.5 * atr, stop = d.price - s * sd;
         const size = sizeIt(b, sym, m.name, L.side, d.price, stop, spread, c.mk);
         if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); continue; }
@@ -838,7 +845,7 @@ async function run(opts = {}) {
     if (Object.keys(seenW).length) await db().hset(X.seen, seenW);
     await db().hset(X.quota, Q);
     const summary = { at: isoOf(nowMs), opened: writes.opens.length, closed, signals: cards.length, sc_checked: scChecked, extra: extraTaken, asked, quota: Object.fromEntries(BOTS.map((b) => [b, Q[b].own + Q[b].extra])), prices: Object.values(px).filter(Boolean).length };
-    await db().set(X.snap, { ...summary, marks });
+    await db().set(X.snap, { ...summary, marks, spreads: Object.fromEntries(Object.entries(LS).filter(([k]) => BOTS.some((b) => accts[b].positions.some((p) => p.symbol === k)))) });
     return summary;
   } finally {
     await db().del(X.lock);
@@ -856,12 +863,58 @@ async function withLock(fn, { tries = 6, waitMs = 2500 } = {}) {
   }
   return { error: 'The bot is checking the markets right now. Try again in a minute.' };
 }
+const HOOKS = {};   // tests: HOOKS.xmFeed = async (sym) => ({ bid, ask })
+// XM's live bid and ask right now (Tradepedia's data/current), put on the bots' price scale (Yahoo's: entries, stops and
+// marks are on it) with the same XM-minus-Yahoo gap xmlive uses. User 15 Dec: "$3 profit shown, a loss booked" - the page's
+// open profit came from XM's price but Close / Take profit booked Yahoo's ~10-minute-late futures price. null = no XM price.
+async function xmQuote(p, fetchChart, nowMs = Date.now()) {
+  const mk = p.x && p.x.mk, sym = mk && xmlive.SYMBOLS[mk], y = p.x && p.x.yahoo;
+  if (!sym || !y || (p.x.off || 0) !== 0) return null;
+  const feed = HOOKS.xmFeed || (tradepedia.configured && tradepedia.configured() ? tradepedia.currentPrice : null);
+  if (!feed) return null;                                            // tests and local runs: Yahoo as before
+  try {
+    const q = await feed(sym);
+    if (!q || !(q.bid > 0) || !(q.ask >= q.bid)) return null;
+    const r = await fetchChart(y, '60m', '5d');
+    const hourly = ((r && r.candles) || []).filter((b) => b.t % HOUR === 0 && b.t + HOUR <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
+    const samples = ((await xmlive.read([mk]))[mk] || []).concat([[nowMs, (q.bid + q.ask) / 2]]);
+    const gap = xmlive.gapOf(hourly, samples, nowMs);
+    if (gap == null) return null;
+    return { bid: q.bid - gap, ask: q.ask - gap, spread: q.ask - q.bid, gap, xm: { bid: q.bid, ask: q.ask } };
+  } catch (e) { return null; }
+}
+// the price a trade would close at now: { price, exact, src, quote }. exact = XM's own bid (buy) / ask (sell), spread
+// included; otherwise Yahoo's last price, and book() adds the spread to a sell as before.
+async function closePrice(p, fetchChart, nowMs = Date.now()) {
+  const q = await xmQuote(p, fetchChart, nowMs);
+  if (q) return { price: p.direction === 'BUY' ? q.bid : q.ask, exact: true, src: 'XM', quote: q };
+  return { price: await livePrice(p, fetchChart), exact: false, src: 'Yahoo' };
+}
 async function livePrice(p, fetchChart) {
   const y = p.x && p.x.yahoo;
   if (!y) throw new Error('this trade closes with its Tradepedia signal');
+  const q = await xmQuote(p, fetchChart);
+  if (q) return (q.bid + q.ask) / 2;
   const r = await fetchChart(y, '60m', '1d');
   if (!(r && r.price > 0)) throw new Error('no price right now');
   return r.price;
+}
+// What closing (share 1) or taking half (0.5) of an open trade would book right now, for the page's confirm box.
+async function quoteClose(b, id, { fetchChart = require('./market').fetchChart, share = 1, nowMs = Date.now() } = {}) {
+  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+  const p = await readPos(b, String(id || ''));
+  if (!p) return { error: 'That trade is no longer open.' };
+  await registry.ready([p.symbol]);
+  const v = share >= 1 ? p.volume : lotSplit(p.symbol, p.volume, 0.5, p.volume);
+  if (!v) return { error: `${p.volume} lots is the smallest size: it cannot be split. Take all instead.` };
+  let c;
+  try { c = await closePrice(p, fetchChart, nowMs); } catch (e) { return { error: e.message }; }
+  const r = book(p, v, c.price, 'quote', nowMs, { balance: 0 }, c.exact);
+  if (!r) return { error: 'could not price it' };
+  let spreadUsd = null;
+  const sp = c.exact ? c.quote.spread : p.spread || 0;
+  try { spreadUsd = round(Math.abs(pnl(p.symbol, 'BUY', v, p.entry, p.entry + sp)), 2); } catch (e) { /* shown without */ }
+  return { ok: true, id: p.id, volume: v, price: r.rec.exit, pnl: r.profit, src: c.src, spread: sp, spreadUsd, xm: c.exact ? c.quote.xm : null };
 }
 // Close one trade (id), every trade (all), or every trade the other way on a market (market + notSide). Returns what closed.
 async function closeManual(b, { id = null, all = false, market = null, notSide = null } = {}, { fetchChart = require('./market').fetchChart, nowMs = Date.now() } = {}) {
@@ -875,9 +928,10 @@ async function closeManual(b, { id = null, all = false, market = null, notSide =
     const acct = { balance: bal == null ? V[b].start : Number(bal) };
     const closed = [], failed = [];
     for (const p of list) {
-      let price;
-      try { price = await livePrice(p, fetchChart); } catch (e) { failed.push({ id: p.id, market: p.market, why: e.message }); continue; }
-      const r = book(p, p.volume, price, 'closed by you', nowMs, acct);
+      let c;
+      try { c = await closePrice(p, fetchChart, nowMs); } catch (e) { failed.push({ id: p.id, market: p.market, why: e.message }); continue; }
+      const r = book(p, p.volume, c.price, 'closed by you', nowMs, acct, c.exact);
+      if (r) r.rec.src = c.src;
       if (!r) { failed.push({ id: p.id, market: p.market, why: 'could not price it' }); continue; }
       if (!(await db().hdel(X.pos(b), p.id))) { acct.balance = round(acct.balance - r.profit, 2); continue; }
       await db().incrbyfloat(X.bal(b), r.profit);
@@ -1004,12 +1058,13 @@ async function takeProfit(b, id, { fetchChart = require('./market').fetchChart, 
     await registry.ready([p.symbol]);
     const v = full ? p.volume : lotSplit(p.symbol, p.volume, 0.5, p.volume);
     if (!v) return { error: `${p.volume} lots is the smallest size: it cannot be split. Take all instead.` };
-    let price;
-    try { price = await livePrice(p, fetchChart); } catch (e) { return { error: e.message }; }
+    let c;
+    try { c = await closePrice(p, fetchChart, nowMs); } catch (e) { return { error: e.message }; }
     const bal = await db().get(X.bal(b)), acct = { balance: bal == null ? V[b].start : Number(bal) };
     const all = v >= p.volume - 1e-9;
-    const r = book(p, v, price, full ? 'profit taken by you' : all ? 'closed by you' : 'half taken by you', nowMs, acct);
+    const r = book(p, v, c.price, full ? 'profit taken by you' : all ? 'closed by you' : 'half taken by you', nowMs, acct, c.exact);
     if (!r) return { error: 'could not price it' };
+    r.rec.src = c.src;
     if (all) { if (!(await db().hdel(X.pos(b), p.id))) return { error: 'That trade is no longer open.' }; }
     else { p.volume = Number((p.volume - v).toFixed(6)); await db().hset(X.pos(b), { [p.id]: p }); }
     await db().incrbyfloat(X.bal(b), r.profit);
@@ -1090,7 +1145,9 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     const openList = pos[i].map((p) => {
       const mk = marks[p.id];
       let f = null;
-      if (mk != null) { try { f = round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)), 2); } catch (e) { f = null; } }
+      // a sell closes at XM's ask: the live spread of the last check (snap.spreads), else the one it opened with
+      const sp = p.direction === 'SELL' && snap && snap.spreads && snap.spreads[p.symbol] != null ? snap.spreads[p.symbol] : p.spread || 0;
+      if (mk != null) { try { f = round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + sp), 2); } catch (e) { f = null; } }
       if (f != null) floating += f;
       return { ...p, mark: mk ?? null, floating: f };
     }).sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
@@ -1104,4 +1161,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

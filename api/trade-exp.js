@@ -43,6 +43,12 @@ module.exports = async (req, res) => {
       metric('trade.xv.settings', 1, { outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 400 : 200).json(out);
     }
+    // what Close / Take profit would book right now at XM's live bid/ask (user 15 Dec: shown before you confirm)
+    if (req.method === 'GET' && op === 'xv-quote') {
+      const fc = versions.memoChart(require('./_lib/market').fetchChart);
+      const out = await versions.quoteClose(String(req.query.bot || 'c5v3'), String(req.query.id || ''), { fetchChart: fc, share: Number(req.query.share) >= 1 ? 1 : 0.5 });
+      return res.status(out.error ? 409 : 200).json(out);
+    }
     // Chart reader 5 V3 by hand (13 Dec): close one / all trades, consider buying / selling per market
     if (req.method === 'POST' && (op === 'xv-close' || op === 'xv-view')) {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};

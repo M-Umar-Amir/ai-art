@@ -603,7 +603,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 <section class="login" id="login" hidden>
   <div class="login-card">
   <h1><span class="sr">Trade Desk</span><span class="wordmark" aria-hidden="true"><span class="wm-slash" aria-hidden="true"><i></i><i></i></span><span class="wm-t">Trade</span><span class="wm-d">Desk</span></span></h1>
-  <p>Practice desk for Tradepedia's signals. Enter the approver key to continue.</p>
+  <p>Practice desk for your trading bots. Enter the approver key to continue.</p>
   <form id="loginForm">
     <label for="key" class="label">Approver key</label>
     <input type="password" id="key" autocomplete="current-password" required>
@@ -623,7 +623,6 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
         <button role="tab" type="button" aria-selected="true" aria-controls="p-bots" tabindex="0" data-tab="bots" id="t-bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span class="tl">Bots</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-experiment" tabindex="-1" data-tab="experiment" id="t-experiment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span></button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="p-tradepedia" tabindex="-1" data-tab="tradepedia" id="t-tradepedia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M5 15l4-5 4 3 6-7"/><path d="M15 6h4v4"/></svg><span class="tl">Tradepedia</span><span class="badge" id="tpBadge" hidden></span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
       </nav>
@@ -753,6 +752,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
               <button type="button" class="btn" id="notifLatest">Send latest 5</button></div>
             <div class="set-row ask-today"><div><div class="t">Signal alerts sent</div><div class="d" id="notifFeed">–</div></div></div>
           </div>
+          <div class="tp-gone" hidden><!-- 15 Dec: the desk (Tradepedia V1) is removed; its settings with it -->
           <h2 class="group">Autopilot</h2>
           <div class="set-group">
             <div class="set-row"><div><div class="t">Take signals automatically</div><div class="d" id="autoNote">Takes every Activated signal that passes the rulebook.</div></div>
@@ -777,8 +777,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
                 <input id="sGoalBy" type="date" style="min-height:36px;border:0;border-radius:8px;background:var(--fill-2);padding:0 8px"></div></div>
           </div>
           <p class="set-note" id="setMsg" role="status"></p>
+          </div>
         </div>
-        <div class="set-col">
+        <div class="set-col tp-gone" hidden>
           <h2 class="group">MetaTrader 5 <span class="pill" id="eaPill">Not connected</span></h2>
           <div class="set-group">
             <div class="set-row"><div><div class="t">Copy trades to MT5</div><div class="d">Every trade the desk opens is also placed on your MT5 demo account, by the TradeDesk add-on running inside MT5 (MT5 calls these "Expert Advisors").</div></div>
@@ -817,10 +818,6 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
     <section class="tabpanel" id="p-experiment" role="tabpanel" aria-labelledby="t-experiment" hidden>
       <iframe id="expFrame" title="The experiment: the new versions of every bot and the Trading assistant"></iframe>
-    </section>
-
-    <section class="tabpanel" id="p-tradepedia" role="tabpanel" aria-labelledby="t-tradepedia" hidden>
-      <iframe id="tpFrame" class="tabframe" title="Tradepedia: V1 (the desk) and versions 2 to 4"></iframe>
     </section>
 
     <section class="tabpanel" id="p-signals" role="tabpanel" aria-labelledby="t-signals" hidden>
@@ -868,8 +865,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const CHART_LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/lightweight-charts.standalone.production.js';
   const $ = (id) => document.getElementById(id);
   // the tabs that are pages in a frame (14 Dec: + Tradepedia, V1's card and versions 2-4)
-  const FRAME = { bots: 'botsFrame', experiment: 'expFrame', tradepedia: 'tpFrame' };
-  const FRAME_SRC = { bots: '/trade/experiment?view=main&embed=1', experiment: '/trade/experiment?embed=1', tradepedia: '/trade/experiment?view=tp&embed=1' };
+  const FRAME = { bots: 'botsFrame', experiment: 'expFrame' };   // 15 Dec: Tradepedia tab removed (user)
+  const FRAME_SRC = { bots: '/trade/experiment?view=main&embed=1', experiment: '/trade/experiment?embed=1' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const show = (v) => (v === null || v === undefined || v === '' ? '–' : String(v));
   const usd = (v) => (typeof v === 'number' ? v.toLocaleString(undefined, {style:'currency', currency:'USD'}) : '–');
@@ -1031,7 +1028,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // the frame opens the trade (on load from ?open=, or by message when it is already there).
   function openTrade(ref) {
     const b = String(ref).split(':').slice(0, -1).join(':') || String(ref).split(':')[0];
-    const t = /^xv:tp/.test(b) ? 'tradepedia' : /^xv:/.test(b) && !['xv:c5v3', 'xv:w500'].includes(b) ? 'experiment' : 'bots';
+    const t = /^xv:tp/.test(b) ? 'bots' : /^xv:/.test(b) && !['xv:c5v3', 'xv:w500'].includes(b) ? 'experiment' : 'bots';
     const fr = $(FRAME[t]), base = FRAME_SRC[t];
     if (!fr.getAttribute('src')) { if (t === 'tradepedia') fr.addEventListener('load', () => setTimeout(sendV1, 300), { once: true }); fr.src = `${base}&open=${encodeURIComponent(ref)}`; }
     else fr.contentWindow.postMessage({ openTrade: ref }, location.origin);
@@ -1189,9 +1186,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   });
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
-  const TABS = ['bots', 'experiment', 'tradepedia', 'settings', 'signals'];
+  const TABS = ['bots', 'experiment', 'settings', 'signals'];
   const PANELS = ['trades', ...TABS];   // Tradepedia V1's full view has no tab of its own: it opens from its card on the Tradepedia tab (14 Dec)
-  const tabName = (t) => ({ desk: 'trades', history: 'trades', v1: 'trades', insights: 'bots', rulebook: 'bots', performance: 'bots' }[t] || (PANELS.includes(t) ? t : 'bots'));
+  const tabName = (t) => ({ desk: 'bots', history: 'bots', v1: 'bots', trades: 'bots', tradepedia: 'bots', insights: 'bots', rulebook: 'bots', performance: 'bots' }[t] || (PANELS.includes(t) ? t : 'bots'));
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('tabs').addEventListener('keydown', (e) => {
     const k = { ArrowRight: 1, ArrowLeft: -1, Home: -9, End: 9 }[e.key]; if (!k) return;

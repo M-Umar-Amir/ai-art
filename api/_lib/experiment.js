@@ -30,6 +30,7 @@
 // (target, stop or early close), at the moment Tradepedia records, like the desk's own paper account.
 const { K, db } = require('./store');
 const { INSTRUMENTS, spec, marginPerLot, pnl, round, register } = require('./instruments');
+const xmspread = require('./xmspread');
 const { RULES, evaluate } = require('./risk');
 const deskRules = require('./rules');
 const paper = require('./paper');
@@ -147,8 +148,8 @@ const floatOf = (p, mark) => {
   try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mark : mark + spread); } catch (e) { return 0; }
 };
 // For the page: the open profit, or null when it can't be worked out (no currency rate), never a false $0.
-const floatOrNull = (p, mark) => {
-  const spread = spreadOfPos(p);
+const floatOrNull = (p, mark, live) => {
+  const spread = p.direction === 'SELL' && live && live[p.symbol] != null ? live[p.symbol] : spreadOfPos(p);
   try { return round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mark : mark + spread), 2); } catch (e) { return null; }
 };
 function accountNow(acct, marks) {
@@ -307,6 +308,11 @@ async function run(opts = {}) {
       if (flag !== 'usd_tp_off') removedNow = { ...(removedNow || {}), ...out };
     }
     const accts = await loadAccounts();
+    // XM's live spread (user 15 Dec): new trades open with it, sells close with it, the page shows open profit with it
+    const LS = await xmspread.load([...BOTS.flatMap((b) => accts[b].positions.map((p) => p.symbol)), ...Object.values(own.ALL).map((m) => m.symbol),
+      ...Object.values(own.MARKETS).map((m) => m.symbol)], { nowMs, fetchPrices: opts.fetchPrices });
+    for (const b of BOTS) xmspread.refreshSells(accts[b].positions, LS);
+    const liveSp = (sym, fallback) => (LS[sym] != null ? LS[sym] : fallback);
     const followsTp = opts.followsTp || FOLLOWS_TP;   // tests of the old Tradepedia path pass ['usd']
     const stats = (await db().get(X.stats)) || {};
     if (taReset) delete stats.ta;
@@ -425,7 +431,7 @@ async function run(opts = {}) {
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: px.price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
-      const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg);
+      const spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg));
       why = own.spreadCheck(jd, px.price, spread);                        // the fix (8 Dec evening): spread <= 10% of the stop
       if (why) return pass(why);
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false }, now);
@@ -451,10 +457,10 @@ async function run(opts = {}) {
     const usdTrade = (mk, m, cand, px, side, atr, { extra = false, why, rules = RULES_X, dry = false } = {}) => {
       const acct = accts.usd, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, s = side === 'BUY' ? 1 : -1;
       const stop = px.price - s * USD_STOP_ATR * atr, id = `usd-${mk}-H1-${cand.t}${extra ? '-x' : ''}`;
-      const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: m.spread, sellSpreadInRisk: false, rules }, now);
+      const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: liveSp(m.symbol, m.spread), sellSpreadInRisk: false, rules }, now);
       if (!size.ok) return { why: size.why };
       const p = { id, symbol: m.symbol, market: m.name, direction: side, volume: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
-        target: 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: 'H1', spread: m.spread, edge: null,
+        target: 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: 'H1', spread: liveSp(m.symbol, m.spread), edge: null,
         own: { mk, yahoo: m.yahoo, tf: 60, candle: isoOf(cand.t), trail: { ...own.TRAIL, atr: Number(atr.toPrecision(8)), sl0: round(stop, dg), be: true } },
         why, ...(extra ? { extra: true } : {}) };
       if (dry) return { p };
@@ -492,7 +498,7 @@ async function run(opts = {}) {
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: px.price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
-      const spread = m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg);
+      const spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg));
       const sd = Math.abs(px.price - c.stop);
       if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: c.side, en: px.price, sl: c.stop, tp: null, spread, sellSpreadInRisk: false, rules }, now);
@@ -600,7 +606,7 @@ async function run(opts = {}) {
     const summary = { at: isoOf(nowMs), signals: cards.length, opened: writes.opens.length, closed, open_checked: det.size + ownOpen.length, open_total: open.length,
       own_checked: ownChecked, own41_checked: own41Checked, usd_checked: usdChecked, extra: extraTaken,
       quota: Object.fromEntries(BOTS.map((b) => [b, Q[b].own + Q[b].extra])), own_prices: ownPx ? Object.keys(ownPx).filter((k) => ownPx[k]).length : 0, ...(sc ? { scalper: sc } : {}), ...(removedNow ? { removed: removedNow } : {}) };
-    await db().set(X.snap, { ...summary, marks });
+    await db().set(X.snap, { ...summary, marks, spreads: Object.fromEntries(Object.entries(LS).filter(([k]) => BOTS.some((b) => accts[b].positions.some((p) => p.symbol === k)))) });
     return summary;
   } finally {
     await db().del(X.lock);
@@ -773,7 +779,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     const balance = bal == null ? startOf(b) : Number(bal);
     const positions = posBy[i];
     let floating = 0;
-    const open = positions.map((p) => { const f = marks[p.id] != null ? floatOrNull(p, marks[p.id]) : null; floating += f || 0; return { ...p, mark: marks[p.id] ?? null, pnl: f }; })
+    const open = positions.map((p) => { const f = marks[p.id] != null ? floatOrNull(p, marks[p.id], snap && snap.spreads) : null; floating += f || 0; return { ...p, mark: marks[p.id] ?? null, pnl: f }; })
       .sort((x, y) => Date.parse(y.opened_at) - Date.parse(x.opened_at));
     const closedL = (closed || []).map(parse);
     bots[b] = { balance: round(balance, 2), equity: round(balance + floating, 2), floating: round(floating, 2), open,
