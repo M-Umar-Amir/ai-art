@@ -1231,7 +1231,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('dot').className = 'dot ' + (s.kill ? 'off' : 'on');
     const sc = s.lastscan;
     const last = sc ? ` · checked ${ago(sc.at)}` : '';
-    $('statusText').textContent = (s.kill ? 'Stopped' : st.autopilot ? `Autopilot on · ${st.autoBy === 'model' ? 'Model' : 'Rulebook'}` : 'Running') + last;
+    $('statusText').textContent = 'Bots running on XM prices' + last;   // 15 Dec: the desk's autopilot is gone with Tradepedia
     // MT5 counts as part of the account only while the TradeDesk add-on is actually connected.
     const ea = s.mt5 && s.mt5.status, eaOn = !!(ea && Date.now() - Date.parse(ea.seen_at) < 5 * 60000);
     $('modePill').textContent = !st.mt5 ? 'Paper' : eaOn ? 'Paper + MT5' : 'Paper · MT5 offline';
@@ -1255,8 +1255,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     // in the queue of activation times, oldest first (cards no longer jump around)
     const pending = s.items.filter((i) => i.status === 'pending').sort((x, y) => actAt(x) - actAt(y));
     $('pendingCount').textContent = pending.length || '';
-    $('tpBadge').hidden = !pending.length; $('tpBadge').textContent = pending.length;   // the approvals are Tradepedia V1's (14 Dec)
-    document.title = pending.length ? `(${pending.length}) Trade Desk` : 'Trade Desk';
+    // 15 Dec: the Tradepedia tab (and its approvals badge) is removed with the desk
+    const tpB = $('tpBadge'); if (tpB) { tpB.hidden = !pending.length; tpB.textContent = pending.length; }
+    document.title = 'Trade Desk';
     sendV1();
     if (seen && pending.some((i) => !seen.has(i.id)) && navigator.vibrate) navigator.vibrate([120, 60, 120]);
     seen = new Set(pending.map((i) => i.id));
