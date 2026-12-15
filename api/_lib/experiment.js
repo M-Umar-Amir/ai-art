@@ -3,7 +3,8 @@
 // desk's Tradepedia signals) and "model" (its own model picked among wave setups). On the first run after, their open
 // paper trades closed at the last price the experiment saw (meta.bots_removed); their exp:lp:* / exp:model:* records
 // are kept as they are, nothing reads or writes them any more.
-//   - "usd"   follows the US dollar (api/_lib/dollar.js, added 7 Dec): only gold, silver, Bitcoin and
+//   - "usd"   follows the US dollar (api/_lib/dollar.js, added 7 Dec); since 15 Dec its own hourly dollar rule only (no
+//             Tradepedia signals, see TP_OFF). Before: it took gold, silver, Bitcoin and
 //             Nasdaq 100 and WTI crude oil signals, and only when the dollar's move points the same way
 //   - "ta"    the chart reader ($5,000, added 7 Dec): since the evening of 7 Dec it no longer looks at
 //             Tradepedia at all. It finds its own trades (api/_lib/ownsignals.js): the textbook Elliott
@@ -47,6 +48,11 @@ const { explainTrade } = require('./explaintrade');
 const BOTS = ['usd', 'ta', 'ta41'];
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
+// Tradepedia off for every experiment bot (user 15 Dec: "make sure tradepedia doesnt influence any bots except tradepedia
+// v1-v4"): the dollar bot no longer takes Tradepedia signals the dollar agrees with (step 2 is skipped). On the first run
+// after, its open Tradepedia trades close at the last price seen (meta.usd_tp_off, reason 'Tradepedia removed').
+const FOLLOWS_TP = [];                                             // experiment bots that may read Tradepedia signals: none
+const TP_OFF = ['usd'];
 const START_BALANCE = 1000;
 const START = { lp: 1000, model: 5000, usd: 1000, ta: 5000, ta41: 5000, sc: scalper.START };   // the chart readers have $5,000 (user, 7 Dec)
 const startOf = (b) => START[b] || START_BALANCE;
@@ -275,12 +281,12 @@ async function run(opts = {}) {
     // the model bot and the learned-points bot are removed (user, 8 Dec night): on this first run after, their open paper
     // trades close at the last price the experiment saw (exp:snap marks; a sell pays one spread to close), and they stop
     let removedNow = null;
-    for (const [flag, list] of [['bots_removed', REMOVED], ['sc_removed', REMOVED_SC]]) {
+    for (const [flag, list, which, reason] of [['bots_removed', REMOVED], ['sc_removed', REMOVED_SC], ['usd_tp_off', TP_OFF, (p) => !p.own, 'Tradepedia removed']]) {
       if (meta[flag]) continue;
       const prev = (await db().get(X.snap)) || {}, pm = prev.marks || {}, out = {};
       for (const b of list) {
         const h = (await db().hgetall(X.pos(b))) || {};
-        const ps = Object.values(h).map(parse);
+        const ps = Object.values(h).map(parse).filter(which || (() => true));
         try { await registry.ready(ps.map((p) => p.symbol)); } catch (e) { /* priced as they can be */ }
         let bal = Number((await db().get(X.bal(b))) ?? startOf(b)), n = 0;
         for (const p of ps) {
@@ -292,15 +298,16 @@ async function run(opts = {}) {
           await db().incrbyfloat(X.bal(b), profit);
           bal = round(bal + profit, 2); n++;
           const risk = p.risk_amount > 0 ? p.risk_amount : null;
-          await db().lpush(X.closed(b), { ...p, exit: price, pnl: profit, reason: 'bot removed', r: risk ? round(profit / risk, 2) : null, closed_at: isoOf(nowMs), balance_after: bal });
+          await db().lpush(X.closed(b), { ...p, exit: price, pnl: profit, reason: reason || 'bot removed', r: risk ? round(profit / risk, 2) : null, closed_at: isoOf(nowMs), balance_after: bal });
         }
         out[b] = { closed: n, balance: bal };
       }
       meta = { ...meta, [flag]: { at: isoOf(nowMs), bots: list, ...out } };
       await db().set(X.meta, meta);
-      removedNow = { ...(removedNow || {}), ...out };
+      if (flag !== 'usd_tp_off') removedNow = { ...(removedNow || {}), ...out };
     }
     const accts = await loadAccounts();
+    const followsTp = opts.followsTp || FOLLOWS_TP;   // tests of the old Tradepedia path pass ['usd']
     const stats = (await db().get(X.stats)) || {};
     if (taReset) delete stats.ta;
     for (const b of BOTS) stats[b] = { seen: 0, taken: 0, passed: 0, blocked: 0, no_score: 0, ...(b === 'usd' ? { other: 0 } : {}), ...(stats[b] || {}) };
@@ -343,7 +350,7 @@ async function run(opts = {}) {
     }
 
     // 2. signals the desk saw since the last run
-    const { cards, skip } = await newCards(Date.parse(meta.started_at), nowMs);
+    const { cards, skip } = followsTp.length ? await newCards(Date.parse(meta.started_at), nowMs) : { cards: [], skip: [] };
     if (cards.length) { try { await registry.ready(cards.map((it) => it.broker_symbol).filter(Boolean)); } catch (e) { /* sized without */ } }
     for (const it of cards) events.push({ t: it._act, kind: 1, it });
     events.sort((a, b) => a.t - b.t || a.kind - b.kind);
@@ -370,7 +377,7 @@ async function run(opts = {}) {
       // what the dollar said, on every bot's record of a signal on its five markets (for later study)
       const usdTag = dj.info ? { usd: { ...dj.info, agrees: dj.info.side ? dj.info.side === it.signal.direction : null } } : {};
       for (const b of BOTS) {
-        if (CHART_READERS.includes(b)) continue;   // they find their own trades (step 4)
+        if (!followsTp.includes(b)) continue;   // no experiment bot follows Tradepedia since 15 Dec (chart readers since 7 Dec)
         const acct = accts[b];
         if (b === 'usd' && !dj.mk) { stats[b].other = (stats[b].other || 0) + 1; continue; }
         const j = { edge: null };
@@ -804,4 +811,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { floatOrNull, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };
+module.exports = { floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };

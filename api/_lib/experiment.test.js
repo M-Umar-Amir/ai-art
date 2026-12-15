@@ -70,7 +70,7 @@ function usdSnap() {
     markets: { gold: { r30: -0.6, r7: -0.5, beta: -1.5 }, silver: { r30: -0.4, r7: -0.3, beta: -2 },
       btc: { r30: 0.02, r7: 0.1, beta: 0.1 }, nasdaq: { r30: 0.1, r7: 0.2, beta: 0.5 } } };
 }
-const usdRun = (o) => experiment.run({ fetchDetail, dollarLoad: async () => usdSnap(), ...o });
+const usdRun = (o) => experiment.run({ fetchDetail, dollarLoad: async () => usdSnap(), followsTp: ['usd'], ...o });   // the old Tradepedia path (off live since 15 Dec)
 function goldCard(id, dir = 'BUY', act = T(10)) {
   const buy = dir === 'BUY';
   const raw = { uid: `U${id}`, symbol: 'GOLD', timeframe: 'H1', name: 'Breakout', en: 3800, s2: buy ? 3792 : 3808, t1: buy ? 3830 : 3770,
@@ -201,11 +201,11 @@ test('which markets the dollar bot follows', () => {
 
 test('the dollar bot buys gold when the dollar has fallen, passes on a sell, and ignores other markets', async () => {
   mem.clear(); writes.length = 0; record = new Map();
-  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, dollarLoad: async () => usdSnap() });
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail, dollarLoad: async () => usdSnap(), followsTp: ['usd'] });
   addCard(goldCard('G1', 'BUY'));
   addCard({ ...goldCard('G2', 'SELL'), created_at: new Date(U(10, 2)).toISOString() });
   addCard(card('E1'));
-  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, dollarLoad: async () => usdSnap() });
+  const r = await experiment.run({ now: new Date(U(10, 5)), fetchDetail, dollarLoad: async () => usdSnap(), followsTp: ['usd'] });
   assert.equal(r.signals, 3);
   const s = await experiment.state();
   const usd = s.bots.usd;
@@ -350,7 +350,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.ok(!ta.log.some((e) => e.id === 'tp-OWN1'), 'no Tradepedia signal in its log');
   assert.equal(ta.log[0].act, 'took');
   assert.equal(ta.stats.seen, 1);
-  assert.ok(s.bots.usd.log.some((e) => e.id === 'tp-OWN1'), 'the dollar bot still reads it');
+  assert.ok(!s.bots.usd.log.some((e) => e.id === 'tp-OWN1'), 'since 15 Dec the dollar bot ignores Tradepedia too');
   assert.equal(s.own_rule.trades, 164, 'the test of the rule with the spread limit (8 Dec evening)');
   assert.ok(s.meta.ta_fix && s.meta.ta_fix.maxSpreadOfStop === 0.1 && s.meta.ta_fix.skip41.includes('fx'));
   assert.ok(s.meta.ta41_aplus && s.meta.ta41_aplus.markets.length === 20);
@@ -802,3 +802,26 @@ test('the daily target: 20 trades by 20:30 UTC, on schedule through the day, wee
 });
 
 
+
+test('15 Dec: no experiment bot follows Tradepedia; the dollar bot\'s open Tradepedia trades close once ("Tradepedia removed"), its own trades stay', async () => {
+  mem.clear(); writes.length = 0; record = new Map();
+  assert.deepEqual(experiment.FOLLOWS_TP, []);
+  // an open Tradepedia trade and an own trade, as left by the old code
+  const tpP = { id: 'tp-OLD1', symbol: 'GOLD', direction: 'BUY', volume: 0.01, entry: 2000, sl: 1990, risk_amount: 10, opened_at: new Date(U(8)).toISOString(), uid: 'OLD1' };
+  const ownP = { id: 'usd-GOLD-H1-1', symbol: 'GOLD', direction: 'BUY', volume: 0.01, entry: 2000, sl: 1990, risk_amount: 10, opened_at: new Date(U(8)).toISOString(), own: { mk: 'GOLD', tf: 60, candle: new Date(U(7)).toISOString() } };
+  await experiment.run({ now: new Date(U(9, 55)), fetchDetail });   // starts the experiment
+  const db = redis;
+  await db.hset('exp:usd:pos', { [tpP.id]: tpP, [ownP.id]: ownP });
+  await db.set('exp:snap', { ...((await db.get('exp:snap')) || {}), marks: { 'tp-OLD1': 2005 } });
+  const m0 = await db.get('exp:meta'); delete m0.usd_tp_off; await db.set('exp:meta', m0);
+  addCard(goldCard('NEW1', 'BUY', T(10)));                         // a fresh gold buy the dollar agrees with
+  await experiment.run({ now: new Date(U(10, 5)), fetchDetail, dollarLoad: async () => usdSnap() });
+  const s = await experiment.state();
+  assert.ok(!s.bots.usd.open.some((p) => p.id === 'tp-OLD1'), 'the Tradepedia trade is closed');
+  assert.ok(s.bots.usd.open.some((p) => p.id === ownP.id), 'its own trade stays open');
+  const c = s.bots.usd.closed.find((p) => p.id === 'tp-OLD1');
+  assert.equal(c.reason, 'Tradepedia removed');
+  assert.equal(c.pnl, 5);
+  for (const b of ['usd', 'ta', 'ta41']) assert.ok(!s.bots[b].open.some((p) => p.id === 'tp-NEW1') && !s.bots[b].log.some((e) => e.id === 'tp-NEW1'), `${b} ignores Tradepedia`);
+  assert.ok(s.meta.usd_tp_off && s.meta.usd_tp_off.usd.closed === 1);
+});
