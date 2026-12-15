@@ -982,6 +982,16 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     } catch (e) { if (sheetId === my) $('chartMsg').textContent = 'Chart unavailable: ' + e.message; }
   }
   const cap1 = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+  // 15 Dec: what Close / Take profit would book now at XM's live bid/ask, spread included, shown before you confirm
+  async function xmQuoteFor(id, share) {
+    try {
+      const r = await fetch(`/api/trade-exp?op=xv-quote&bot=c5v3&id=${encodeURIComponent(id)}&share=${share}`, { headers: { Authorization: `Bearer ${key}` } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+      return j;
+    } catch (e) { toast(`No live XM price right now: ${e.message}`); return null; }
+  }
+  const xmLine = (q) => `at ${fmtP(q.price)} (${q.src === 'XM' ? 'XM\'s live price' : 'last price; XM had none'}${q.spreadUsd != null ? `, spread ${usd(q.spreadUsd)} included` : ''}): ${signed(q.pnl)}${q.pnl < 0 ? ' — a LOSS' : ''}`;
   // Chart reader 5 V3 buttons on Signals: take profit (half now), stop-loss (new price), close, activate a skipped setup
   async function v3Do(btn) {
     const act = btn.dataset.v3do, id = btn.dataset.id;
@@ -999,7 +1009,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (act === 'sl-x') { btn.parentElement.outerHTML = `<button type="button" class="ms-see" data-v3do="stop" data-id="${esc(id)}" data-sl="${esc(btn.dataset.sl)}">Stop-loss</button>`; return; }
     if (act === 'tp-half' || act === 'tp-full') {
       const full = act === 'tp-full';
-      if (!confirm(`Chart reader 5 V3, take profit: close ${full ? 'the whole trade' : 'half of this trade'} now at today's price?${full ? '' : ' The rest keeps running.'}`)) return;
+      const q = await xmQuoteFor(id, full ? 1 : 0.5); if (!q) return;
+      if (!confirm(`Chart reader 5 V3, take profit: close ${full ? 'the whole trade' : `half (${q.volume} lots)`} now ${xmLine(q)}?${full ? '' : ' The rest keeps running.'}`)) return;
       body.act = full ? 'full' : 'half'; msg = (j) => `${j.all ? `Profit taken on all ${j.volume} lots` : `Half (${j.volume} lots) taken`}: ${signed(j.pnl)}`;
     }
     else if (act === 'nostop') {
@@ -1011,7 +1022,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     } else if (act === 'sl-move') {
       const v = parseFloat(String(prompt('Chart reader 5 V3: new stop-loss price (the bot stops trailing it after this)', btn.dataset.sl || '') || '').replace(/,/g, ''));
       if (!(v > 0)) return; body.act = 'stop'; body.price = v; msg = (j) => `Stop moved to ${fmtP(j.sl)}`;
-    } else if (act === 'close') { if (!confirm('Chart reader 5 V3: close this trade now at today\'s price?')) return; op = 'xv-close'; msg = (j) => (j.closed && j.closed[0] ? `Closed: ${signed(j.closed[0].pnl)}` : j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done'); }
+    } else if (act === 'close') { const q = await xmQuoteFor(id, 1); if (!q || !confirm(`Chart reader 5 V3: close this trade now ${xmLine(q)}?`)) return; op = 'xv-close'; msg = (j) => (j.closed && j.closed[0] ? `Closed: ${signed(j.closed[0].pnl)}` : j.failed && j.failed[0] ? `Not closed: ${j.failed[0].why}` : 'Done'); }
     else if (act === 'activate') { if (!confirm('Chart reader 5 V3: open this skipped setup now at today\'s price, with that market\'s risk and exit plan?')) return; body.act = 'activate'; msg = (j) => `Opened: ${j.position.volume} lots at ${fmtP(j.position.entry)}, stop ${fmtP(j.position.sl)}`; }
     else return;
     btn.disabled = true;
@@ -1912,16 +1923,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       .map(([k, w]) => `<button type="button" aria-pressed="${msFilter === k}" data-msf="${k}">${w}<span class="n">${n[k]}</span></button>`).join('');
     const want = { acted: (b) => b > 1, taken: (b) => b === 4, asked: (b) => b === 3, held: (b) => b === 2, all: () => true }[msFilter];
     const list = base.filter((g) => want(bestOf(g)));
-    // the numbers on top: trades the bots took from these setups
-    const trades = base.flatMap((g) => pick(g).filter((x) => x.trade));
-    const shut = trades.filter((x) => x.trade.status === 'closed' && typeof x.trade.pnl === 'number');
-    const won = shut.filter((x) => x.trade.pnl > 0).length, net = shut.reduce((a, x) => a + x.trade.pnl, 0);
-    const openPl = trades.filter((x) => x.trade.status === 'open').reduce((a, x) => a + (x.trade.pnl || 0), 0);
+    // the numbers on top (15 Dec, user: "profits since 14 Dec 2pm"): every trade opened since then, from the bots' full
+    // records (MS.since), for the bot and market picked above; open trades at the last check
+    const sinceAt = MS.since ? new Date(MS.since.from) : null;
+    const tr = ((MS.since && MS.since.trades) || []).filter((x) => (!bot || x.b === bot) && (!mkt || x.market === mkt));
+    const shut = tr.filter((x) => x.status === 'closed' && !x.part), opened = tr.filter((x) => x.status === 'open');
+    const won = shut.filter((x) => x.pnl > 0).length;
+    const net = tr.filter((x) => x.status === 'closed').reduce((a, x) => a + x.pnl, 0), openPl = opened.reduce((a, x) => a + (x.pnl || 0), 0);
+    const sinceW = sinceAt ? sinceAt.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     $('msStats').innerHTML = [
       [base.length, 'setups found'],
-      [trades.length, `trades taken · ${trades.filter((x) => x.trade.status === 'open').length} open`],
+      [shut.length + opened.length, `trades since ${sinceW} · ${opened.length} open`],
       [shut.length ? `${Math.round(won / shut.length * 100)}%` : '–', `won · ${shut.length} closed`],
-      [`<span class="${tone(net + openPl)}">${usd(net + openPl)}</span>`, 'profit · closed + open'],
+      [`<span class="${tone(net + openPl)}">${usd(net + openPl)}</span>`, `profit since ${sinceW} · closed ${usd(net)} + open ${usd(openPl)}`],
     ].map(([v, l]) => `<div class="ms-stat"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
     $('msSub').textContent = `Every setup your own bots found, and what each one did with it. Updated ${hm(MS.at)}.`;
     if (!list.length) { $('msList').innerHTML = '<p class="empty">No setups here yet. The bots look every 15 minutes.</p>'; return; }

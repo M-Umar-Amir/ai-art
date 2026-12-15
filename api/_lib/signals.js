@@ -7,7 +7,11 @@ const experiment = require('./experiment');
 const versions = require('./versions');
 
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
-const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 100, KEEP = 200, SKIPPED_N = 50;
+const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 300, KEEP = 200, SKIPPED_N = 50;
+// The profit on top of the Signals tab (user 15 Dec: "profits since 14 Dec 2pm"): every trade the bots OPENED since
+// Mon 14 Dec 2:00 pm Pakistan time (09:00 UTC), from their full trade records (not only the setups in the list);
+// open trades at the last check, a sell with XM's live spread.
+const SINCE = '2026-12-14T09:00:00.000Z';
 const BOTS = [
   ...experiment.BOTS.map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' }[b], group: 'Main' })),   // the scalper removed 14 Dec
   ...versions.BOTS.filter((b) => !/^tp/.test(b)).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: b === 'w500' ? 'Main' : 'Experiment' })),   // the $500 test is a main bot (14 Dec)
@@ -30,12 +34,19 @@ async function build(nowMs = Date.now()) {
   }));
   const snaps = await Promise.all([db().get(experiment.X.snap), db().get(versions.X.snap)]);
   const marks = { ...((snaps[0] && snaps[0].marks) || {}) }, marksX = (snaps[1] && snaps[1].marks) || {};
+  const spreads = { ...((snaps[0] && snaps[0].spreads) || {}), ...((snaps[1] && snaps[1].spreads) || {}) };
+  const since = [], from = Date.parse(SINCE);
+  // market details (contract sizes, currency rates) for every open trade, or their open profit can't be worked out
+  try { await require('./registry').ready(reads.filter((_, i) => i % 3 === 1).flatMap((h) => Object.values(h || {}).map(parse).map((p) => p.symbol))); } catch (e) { /* shown without */ }
   const groups = new Map();
   BOTS.forEach((bot, i) => {
     const [log, pos, closed] = reads.slice(3 * i, 3 * i + 3);
     const open = Object.fromEntries(Object.values(pos || {}).map(parse).map((p) => [p.id, p]));
     const done = Object.fromEntries((closed || []).map(parse).map((c) => [c.id, c]));
     const mk = bot.raw ? marksX : marks;
+    // every trade opened since SINCE (part closes count; their open rest shows as open)
+    for (const c of (closed || []).map(parse)) if (Date.parse(c.opened_at) >= from && typeof c.pnl === 'number') since.push({ b: bot.b, market: c.market || c.symbol, status: 'closed', part: !!c.part, pnl: r2(c.pnl) });
+    for (const p of Object.values(open)) if (Date.parse(p.opened_at) >= from) since.push({ b: bot.b, market: p.market || p.symbol, status: 'open', pnl: mk[p.id] != null ? r2(experiment.floatOrNull(p, mk[p.id], spreads)) : null });
     const seen = new Set();
     for (const e of (log || []).map(parse)) {
       if (!own(e) || !ACT[e.act]) continue;
@@ -61,7 +72,7 @@ async function build(nowMs = Date.now()) {
       const t = p ? {
         id: p.id, entry: p.entry, sl: p.sl, volume: p.volume, risk: r2(p.risk_amount), opened_at: p.opened_at,
         ...(done[p.id] ? { status: 'closed', pnl: r2(p.pnl), closed_at: p.closed_at, reason: p.reason || p.exit || null }
-          : { status: 'open', mark: mk[p.id] ?? null, pnl: r2(mk[p.id] != null ? experiment.floatOrNull(p, mk[p.id]) : null) }),
+          : { status: 'open', mark: mk[p.id] ?? null, pnl: r2(mk[p.id] != null ? experiment.floatOrNull(p, mk[p.id], spreads) : null) }),
       } : null;
       g.bots.push({ b: bot.b, logId: e.id, rawAct: e.act, name: bot.name, group: bot.group, act, why: (e.why || '').replace(/^extra trade \(near miss[^)]*\): /, ''), extra: !!e.extra, asked: /-a$/.test(e.id), trade: t });
     }
@@ -72,7 +83,7 @@ async function build(nowMs = Date.now()) {
   let skipped = 0;
   const list = all.filter((g) => g.best > 1 || skipped++ < SKIPPED_N).slice(0, KEEP);
   const bots = BOTS.map(({ b, name, group }) => ({ b, name, group }));
-  return { at: new Date(nowMs).toISOString(), bots, signals: list };
+  return { at: new Date(nowMs).toISOString(), bots, signals: list, since: { from: SINCE, trades: since } };
 }
 
 async function mine({ fresh = false } = {}) {
@@ -82,4 +93,4 @@ async function mine({ fresh = false } = {}) {
   return out;
 }
 
-module.exports = { mine, build, BOTS, ACT };
+module.exports = { mine, build, BOTS, ACT, SINCE };
