@@ -759,7 +759,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const $ = (id) => document.getElementById(id);
   // the model bot and the learned points bot were removed (user, 8 Dec night); the API no longer sends them
   const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first; the scalper was removed 14 Dec (user: "remove both scalper bots")
-  const OTHERS = ['usd'];              // small cards under them (Tradepedia V1 moved to the Tradepedia tab, 14 Dec)
+  const OTHERS = [];                   // small cards under them (Tradepedia V1 moved to the Tradepedia tab 14 Dec; Dollar V1 expanded 15 Dec)
   const NAMES = { w500: '$500 wallet test', lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
   const SHORT = { w500: '$500 test', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: "Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree; since 9 Dec it exits on Wilder's volatility stop",
@@ -906,6 +906,49 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         </div>
         <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="${NAMES[b]}: balance since it started"></div>
         ${f.table}
+      </div>
+    </article>`;
+  }
+  // Dollar V1, expanded (15 Dec, user: "dollar bot v1, expand like chart reader v3"): V3's layout from the main bots' state
+  function usdCard() {
+    const b = 'usd', f = botFacts(b), D = f.d, chg = D.equity - f.start;
+    const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}</div>
+        <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || 'H1')} · ${when(p.opened_at)}</div></div>
+        <div class="pl ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</div><button class="why-btn sm" type="button" data-td="${esc(`usd:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
+    const ACTW = { took: 'took it', 'took-extra': 'extra trade', blocked: 'held back', 'extra-blocked': 'held back', passed: 'passed', 'no-score': 'no reading' };
+    const recent = (D.log || []).filter((e) => e.act !== 'extra-blocked').slice(0, 4);
+    const rebuilt = S.meta && S.meta.usd_rebuilt;
+    return `<article class="card bot hero v3" style="--c:${COLOR[b]}" aria-labelledby="h-usd">
+      <div class="hero-main">
+        <div class="bot-head o1"><div>
+          <p class="eyebrow">Main bot · $1,000</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-usd">Dollar V1</h2></div>
+          <p class="sub"><b>US dollar move · H1 · trailing stop + break-even.</b> When gold, silver, Nasdaq, oil or Bitcoin has moved with (or against) the dollar lately and the dollar moved 0.1% in a day, it trades the way the dollar points: 1% risk, stop 1.5 average candles away, break-even and a trailing stop from +1R. Up to 20 trades a day with small 0.25% extra trades from near misses. It never uses Tradepedia's signals.</p>
+        </div>${f.pill}</div>
+        <div class="o2"><div class="label">Account value</div><div class="big">${usd(D.equity)}</div>
+          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(f.start)} · balance ${usd(D.balance)}</div></div>
+        <dl class="stats o3">
+          <div><dt>Closed trades</dt><dd>${f.closed.length}</dd></div>
+          <div><dt>Won</dt><dd>${wonTxt(f)}</dd></div>
+          <div><dt>Open now</dt><dd>${D.open.length}</dd></div>
+          <div><dt>Per trade</dt><dd class="${tone(f.avg)}">${f.avg == null ? '–' : usd(f.avg, true)}</dd></div>
+        </dl>
+        <div class="o3">${f.daily}</div>
+        ${rebuilt ? `<p class="check o3">Its record was rebuilt on ${when(rebuilt.at)}: until then it had also copied Tradepedia signals the dollar agreed with. The trades shown are what its own rule would have done from the start (same live code and prices).</p>` : ''}
+        ${f.why}
+      </div>
+      <div class="hero-side">
+        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="Dollar V1: balance since it started"></div></div>
+        <section class="v3-sec o4" aria-labelledby="usdot">
+          <div class="v3-head"><h3 class="mini" id="usdot">Open trades${D.open.length ? ` (${D.open.length})` : ''}</h3></div>
+          ${D.open.length ? `<ul class="v3-trades">${D.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It checks its 5 charts after every hourly close.</p>'}
+        </section>
+        <section class="v3-sec o5" aria-labelledby="usdld">
+          <div class="v3-head"><h3 class="mini" id="usdld">Latest decisions</h3></div>
+          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${ACTW[e.act] || esc(e.act)}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
+          <p class="sub" style="margin:0">Every trade and decision: "Dollar" in Trades and decisions below.</p>
+        </section>
       </div>
     </article>`;
   }
@@ -1585,11 +1628,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
-    $('bots').innerHTML = heroCard('ta') + heroCard('ta41');
+    $('bots').innerHTML = heroCard('ta') + heroCard('ta41') + usdCard();
     const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
     $('others').innerHTML = OTHERS.map(miniCard).join('');
     openMore.forEach((b) => { const x = document.querySelector(`#others details[data-more="${b}"]`); if (x) x.open = true; });
-    drawHero('ta'); drawHero('ta41');
+    drawHero('ta'); drawHero('ta41'); drawHero('usd');
     drawChart();
     renderUsd();
     renderList();
@@ -2609,7 +2652,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     timer = setInterval(() => { if (live()) refresh(); }, 60000);
   }
   let rT = null;
-  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { drawHero('ta'); drawHero('ta41'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } if (XV && VIEW !== 'main') drawV3(); }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { drawHero('ta'); drawHero('ta41'); drawHero('usd'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } if (XV && VIEW !== 'main') drawV3(); }, 150); });
   document.addEventListener('visibilitychange', () => { if (key && live()) refresh(); });
   if (key) start(); else lock('');
 })();
