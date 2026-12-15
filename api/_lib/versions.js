@@ -65,7 +65,7 @@ const TESTS = {
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1311, trades: 512, won: 51, days20: '23 of 27', own: 1228, ownTrades: 26, ownWon: 58, week: 0, weekN: 0 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
-  w500: { w500: true, dollar: true, daily: true, unseen: 67, unseenN: 65, unseenWon: 89, unseenDrop: 2, twoY: 330, twoYDrop: 7, worstMonth: -4.5, worstMonthName: 'Aug 2025' },   // ml-lab w500_daytarget.js (15 Dec, daily 4, 2% risk, 3.25% day target)
+  w500: { w500: true, dollar: true, daily: true, unseen: 67, unseenN: 65, unseenWon: 89, unseenDrop: 2, twoY: 305, twoYDrop: 7, worstMonth: -4.5, worstMonthName: 'Aug 2025' },   // ml-lab w500_daytarget.js (15 Dec, daily 4, 2% risk, 3.25% day target)
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
   tp4: { week: -698, weekN: 137, won: 29, v1: { week: -864, weekN: 146, won: 27 } },
