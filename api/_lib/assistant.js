@@ -100,7 +100,7 @@ const WARM = ['GOLD', 'SILVER', 'NASDAQ', 'OIL', 'BTC'];   // the chart reader's
 async function gapFor(k, y, nowMs, ref) {
   const m = own.ALL[k];
   if (!m) return { gap: 0, xm: false };
-  const g = parse(((await db().hgetall(A.gap)) || {})[k]) || { s: [] };
+  const g = parse(await db().hget(A.gap, k)) || { s: [] };   // one field, not the whole hash (Upstash bandwidth, 15 Dec)
   const fresh = y && Number.isFinite(y.price) && y.price > 0 && !(y.time && nowMs - y.time > 20 * 60000);
   if (fresh && nowMs - (g.s.length ? g.s[g.s.length - 1][0] : 0) >= GAP_EVERY) {
     const q = await Promise.resolve().then(() => io.quote(m.symbol)).catch(() => null);
