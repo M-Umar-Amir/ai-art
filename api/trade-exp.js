@@ -8,6 +8,7 @@
 //                       op=asst-chat { message }
 //                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
 //                       The new versions (api/_lib/versions.js, 12 Dec): GET op=xv-state; POST op=xv-settings (Chart reader 5 V3's rules)
+//                       15 Dec: GET op=ins (Insights snapshot), POST op=ins-update (rebuild it: the tab's Update button)
 //                       13 Dec: GET op=candles&y=&tf=&from=&to= (or &sym=&uid=): a trade's chart; POST op=xv-manual
 //                       { act: stop | half | full | nostop | notakes | activate | reset, id, price, confirm } (Chart reader 5 V3 by hand)
 const crypto = require('crypto');
@@ -36,6 +37,13 @@ module.exports = async (req, res) => {
       return res.status(out.status || (out.error ? 502 : 200)).json(out);
     }
     if (req.method === 'GET' && op === 'xv-state') return res.status(200).json(await versions.state());
+    // Insights tab (15 Dec): the stored snapshot; it is rebuilt only by the tab's Update button (op=ins-update)
+    if (req.method === 'GET' && op === 'ins') return res.status(200).json(await require('./_lib/insights').get());
+    if (req.method === 'POST' && op === 'ins-update') {
+      const out = await require('./_lib/insights').update();
+      metric('trade.insights.update', 1, { outcome: out.busy ? 'busy' : 'ok' });
+      return res.status(200).json(out);
+    }
     if (req.method === 'GET' && op === 'my-signals') return res.status(200).json(await require('./_lib/signals').mine({ fresh: req.query.fresh === '1' }));
     if (req.method === 'POST' && op === 'xv-settings') {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
