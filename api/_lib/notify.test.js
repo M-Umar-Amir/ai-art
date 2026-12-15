@@ -51,7 +51,9 @@ test('first run only marks old setups as seen; then each new setup is sent once,
   assert.equal(silver.data.url, '/trade?trade=' + encodeURIComponent('ta:g2'));
   const eur = p.got.find((m) => m.title === 'EURUSD · Buy setup · skipped');
   assert.ok(eur); assert.match(eur.data.url, /^\/trade\?tab=signals&setup=EURUSD/);
-  assert.equal((await notify.run(NOW + 60000, { send: p.send })).sent, 0);   // nothing new: nothing resent
+  const again = await notify.run(NOW + 60000, { send: p.send });
+  assert.equal(again.sent, 0);   // nothing new: nothing resent
+  assert.equal(again.same, true, "15 Dec: no new decision -> only the newest entry of each log is read");
   const f = await notify.feed();
   assert.equal(f.length, 2); assert.equal(f[0].sent, 1);
 });

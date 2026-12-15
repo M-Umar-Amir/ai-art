@@ -599,7 +599,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       </div>
     </section>
 
-    <section class="mainonly" aria-labelledby="othersTitle">
+    <section class="mainonly" aria-labelledby="othersTitle" hidden>   <!-- empty since 15 Dec (Dollar V1 expanded) -->
       <div class="others-head">
         <h2 id="othersTitle">The other bots</h2>
         <p class="sub">The dollar bot. Open it for its trades and how it decides. Tradepedia V1 is on the Tradepedia tab.</p>
@@ -755,7 +755,29 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     ta41: 'The same Elliott rule on the A+ markets (currencies not traded); trailing stop with a break-even lock',
     sc: "5-minute short-candle reversals and colour fades on 41 markets; pays XM's spread since 14 Dec",
     usd: "Trades gold, silver, Nasdaq, oil and Bitcoin when the US dollar's move points the same way; trailing stop" };
-  const titleOf = (b) => `${NAMES[b]} · V1<span class="brief-h">- (${BRIEF[b]})</span>`;
+  // Simple headings (15 Dec, user: "like chart reader 5 v3 - elliot wave - m15/h1/h4/d1 - {x} profit taking"):
+  // name, then strategy · charts · profit taking. "D1 trend" = the daily chart must agree, entries are on H1/H4.
+  const HEAD = {
+    ta: ['Chart reader 5 V1', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit'],
+    ta41: ['Chart reader A+ V1', 'Elliott wave', 'H1/H4 (D1 trend)', 'trailing stop + break-even'],
+    usd: ['Dollar V1', 'Dollar move', 'H1', 'trailing stop + break-even'],
+    c5v2: ['Chart reader 5 V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
+    c5v3: ['Chart reader 5 V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'your rules'],
+    apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit'],
+    apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
+    w500: ['$500 test', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
+    usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
+    usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
+    usd4: ['Dollar V4', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],
+    tp1: ['Tradepedia V1', 'Tradepedia signals', 'their timeframes', '1st target'],
+    tp2: ['Tradepedia V2', 'Tradepedia signals', 'their timeframes', '1st target'],
+    tp3: ['Tradepedia V3', 'Tradepedia signals (top 5)', 'their timeframes', '1st target'],
+    tp4: ['Tradepedia V4', 'Tradepedia signals', 'M5–H1', '1st target'],
+  };
+  const headName = (b, fb) => (HEAD[b] ? HEAD[b][0] : fb || b);
+  const headLine = (b) => (HEAD[b] ? HEAD[b].slice(1).join(' · ') : '');
+  const headHTML = (b, fb, cls = 'brief-h') => `${esc(headName(b, fb))}${headLine(b) ? `<span class="${cls}">${esc(headLine(b))}</span>` : ''}`;
+  const titleOf = (b) => headHTML(b, NAMES[b]);
   const $ = (id) => document.getElementById(id);
   // the model bot and the learned points bot were removed (user, 8 Dec night); the API no longer sends them
   const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first; the scalper was removed 14 Dec (user: "remove both scalper bots")
@@ -922,8 +944,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="hero-main">
         <div class="bot-head o1"><div>
           <p class="eyebrow">Main bot · $1,000</p>
-          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-usd">Dollar V1</h2></div>
-          <p class="sub"><b>US dollar move · H1 · trailing stop + break-even.</b> When gold, silver, Nasdaq, oil or Bitcoin has moved with (or against) the dollar lately and the dollar moved 0.1% in a day, it trades the way the dollar points: 1% risk, stop 1.5 average candles away, break-even and a trailing stop from +1R. Up to 20 trades a day with small 0.25% extra trades from near misses. It never uses Tradepedia's signals.</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-usd">${headHTML('usd')}</h2></div>
+          <p class="sub">When gold, silver, Nasdaq, oil or Bitcoin has moved with (or against) the dollar lately and the dollar moved 0.1% in a day, it trades the way the dollar points: 1% risk, stop 1.5 average candles away, break-even and a trailing stop from +1R. Up to 20 trades a day with small 0.25% extra trades from near misses. It never uses Tradepedia's signals.</p>
         </div>${f.pill}</div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(D.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(f.start)} · balance ${usd(D.balance)}</div></div>
@@ -2220,7 +2242,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   function v1XvCard() {
     const d = V1, chg = d ? d.balance - d.start : 0;
     return `<article class="card xv-card" id="xvcard-tp1" style="--xc:var(--blue)" aria-labelledby="xvh-tp1">
-      <h3 class="xv-name" id="xvh-tp1">Tradepedia · V1<span class="xv-brief">- (the desk: Tradepedia's Activated signals with the rulebook, target 1 at least 2x the stop; it can copy trades to MT5)</span></h3>
+      <h3 class="xv-name" id="xvh-tp1">${headHTML('tp1', '', 'xv-brief')}</h3>
+      <p class="sub" style="margin:0">The desk: Tradepedia's Activated signals with the rulebook, target 1 at least 2x the stop; it can copy trades to MT5.</p>
       ${d ? `<div><div class="label">Account value</div><div class="xv-num">${usd(d.balance)}</div>
         <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(d.start)} · ${d.risk}% risk</div></div>
       <dl class="xv-stats"><div><dt>Closed trades</dt><dd>${d.closed.toLocaleString()}</dd></div><div><dt>Won</dt><dd>${d.closed ? `${d.wins} (${Math.round(d.wins / d.closed * 100)}%)` : '–'}</dd></div><div><dt>Open now</dt><dd>${d.open}</dd></div></dl>` : '<p class="sub">Loading…</p>'}
@@ -2269,7 +2292,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const B = XV.bots[b], closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length;
     const chg = B.equity - B.start;
     return `<article class="card xv-card" style="--xc:${XV_COLOR[b]}" aria-labelledby="xvh-${b}">
-      <h3 class="xv-name" id="xvh-${b}">${esc(B.name)}<span class="xv-brief">- (${esc(B.brief)})</span></h3>
+      <h3 class="xv-name" id="xvh-${b}">${HEAD[b] ? headHTML(b, B.name, 'xv-brief') : `${esc(B.name)}<span class="xv-brief">${esc(B.brief)}</span>`}</h3>
+      ${HEAD[b] ? `<p class="sub" style="margin:0">${esc(B.brief)}</p>` : ''}
       <div><div class="label">Account value</div><div class="xv-num">${usd(B.equity)}</div>
         <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ' · starts at its first check'} · ${B.maxUsd ? `at most ${usd(B.maxUsd)} lost a trade` : `${B.risk}% risk`}</div></div>
       <dl class="xv-stats"><div><dt>Closed trades</dt><dd>${closed.length}</dd></div><div><dt>Won</dt><dd>${closed.length ? `${won} (${Math.round(won / closed.length * 100)}%)` : '–'}</dd></div><div><dt>Open now</dt><dd>${B.open.length}</dd></div></dl>
@@ -2351,7 +2375,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="hero-main">
         <div class="bot-head o1"><div>
           <p class="eyebrow">Your bot · Experiment</p>
-          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-v3">Chart reader 5 · V3</h2></div>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-v3">${headHTML('c5v3')}</h2></div>
           <p class="sub">Chart reader 5's Elliott wave entries, run on your rules: ${st.markets.length} of ${XV.markets5.length} markets on, each with its own risk, exit plan and charts (set below).</p>
         </div></div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
@@ -2400,7 +2424,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="hero-main">
         <div class="bot-head o1"><div>
           <p class="eyebrow">Your bot · $500 wallet</p>
-          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">$500 wallet test</h2></div>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">${headHTML('w500')}</h2></div>
           <p class="sub">Chart reader 5 V2's rule on Oil, Bitcoin and Nasdaq: Elliott wave pullbacks on 1-hour and 4-hour charts, 2% risk, half the profit at the 2nd Fibonacci level, the rest on Wilder's exit. Its own trades only. Gold fits only about once every six months on $500 and silver never fits, so they are left out.</p>
         </div></div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
@@ -2649,7 +2673,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     else if (VIEW !== 'main') $('started').textContent = 'Paper money only. Separate from the desk and from the main bots: nothing here touches their accounts, settings or MT5.';
     refresh();
     clearInterval(timer);
-    timer = setInterval(() => { if (live()) refresh(); }, 60000);
+    timer = setInterval(() => { if (live()) refresh(); }, 120000);   // 2 min (Upstash bandwidth, 15 Dec; was 1 min)
   }
   let rT = null;
   window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { drawHero('ta'); drawHero('ta41'); drawHero('usd'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } if (XV && VIEW !== 'main') drawV3(); }, 150); });

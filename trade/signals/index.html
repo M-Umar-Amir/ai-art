@@ -671,7 +671,7 @@ button{text-transform:none}
   onWake = () => { refreshList(); refreshDetail(); };
   function start() {
     $('locked').hidden = true; $('page').hidden = false; load();
-    liveTimers.forEach(clearInterval); liveTimers = [setInterval(() => live() && refreshList(), 30000), setInterval(() => live() && refreshDetail(), 60000)];
+    liveTimers.forEach(clearInterval); liveTimers = [setInterval(() => live() && refreshList(), 120000), setInterval(() => live() && refreshDetail(), 120000)]   // 2 min (Upstash bandwidth, 15 Dec);
   }
   if (key) start(); else lock('');
 })();
