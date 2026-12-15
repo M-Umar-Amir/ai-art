@@ -298,6 +298,11 @@ function near(jd, c, hourly, at, off, price) {
 // Yahoo prices: closed hourly bars (six months: the daily chart needs 120 days) for every market; five-minute bars (five days) for the
 // markets with an open trade, to see exactly when a stop or target was reached. markets: MARKETS (version 1) or ALL
 // (version 2: 41 markets, read 8 at a time so Yahoo is not asked for everything at once). off: see offsetOf.
+// 15 Dec (user: "use hourly prices not minute prices"): no 5-minute bars; stops, targets and trailing stops are checked on
+// closed hourly bars (the level is still the fill price; a stop hit inside an hour is booked when that hour closes).
+// Tests may pass opts.fineBars = true to check the old 5-minute path.
+let FINE = false;
+const setFine = (v) => { FINE = !!v; };
 async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKETS, limit = 8, xm = true } = {}) {
   const fc = fetchChart || require('./market').fetchChart;
   const keys = Object.keys(markets), out = {};
@@ -307,7 +312,7 @@ async function load({ fetchChart, nowMs = Date.now(), fine = [], markets = MARKE
       const h = await fc(markets[mk].yahoo, '60m', '6mo');
       const hourly = h.candles.filter((b) => b.t + HOUR <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]);
       let five = [];
-      if (fine.includes(mk)) {
+      if (FINE && fine.includes(mk)) {
         try { five = (await fc(markets[mk].yahoo, '5m', '5d')).candles.filter((b) => b.t + 300000 <= nowMs).map((b) => [b.t, b.o, b.h, b.l, b.c]); } catch (e) { five = []; }
       }
       const last = five.length ? five[five.length - 1][4] : hourly.length ? hourly[hourly.length - 1][4] : null;
@@ -397,5 +402,5 @@ function walk(p, px, nowMs) {
 }
 function exitOf(p, px, nowMs) { const w = walk(p, px, nowMs); return w && w.exit ? w.exit : null; }
 
-module.exports = { MARKETS, ALL, V2, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, BOOKS, TRAIL, VOL, BE, MAX_SPREAD_OF_STOP, SKIP41,
+module.exports = { setFine, MARKETS, ALL, V2, TFS, WIN, HOLD, SETTLE_MS, FRESH_MS, BACKTEST, BACKTEST41: universe.BACKTEST41, BOOKS, TRAIL, VOL, BE, MAX_SPREAD_OF_STOP, SKIP41,
   atrWilder, resample, offsetOf, latestCandle, judge, topDown, near, trendAt, recheck, spreadCheck, skip41, load, walk, exitOf };

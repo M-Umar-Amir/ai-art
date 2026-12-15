@@ -753,7 +753,7 @@ async function withLock(fn, { tries = 6, waitMs = 2500 } = {}) {
 async function livePrice(p, fetchChart) {
   const y = p.x && p.x.yahoo;
   if (!y) throw new Error('this trade closes with its Tradepedia signal');
-  const r = await fetchChart(y, '5m', '1d');
+  const r = await fetchChart(y, '60m', '1d');
   if (!(r && r.price > 0)) throw new Error('no price right now');
   return r.price;
 }
@@ -798,7 +798,7 @@ async function setView(body, deps = {}) {
   if (!side) delete views[mk];
   else {
     let price = null;
-    try { price = (await (deps.fetchChart || require('./market').fetchChart)(own.ALL[mk].yahoo, '5m', '1d')).price; } catch (e) { /* the record goes without */ }
+    try { price = (await (deps.fetchChart || require('./market').fetchChart)(own.ALL[mk].yahoo, '60m', '1d')).price; } catch (e) { /* the record goes without */ }
     views[mk] = { side, until: hours ? isoOf(nowMs + hours * HOUR) : null, set_at: isoOf(nowMs), price };
   }
   await db().set(X.settings, { ...cleanSettings({ ...old, views }), views, at: old.at || null, view_at: isoOf(nowMs) });
@@ -936,7 +936,7 @@ async function activate(b, logId, { fetchChart = require('./market').fetchChart,
     try {
       const h = await fetchChart(m.yahoo, '60m', '3mo');
       hourly = h.candles.filter((q) => q.t + HOUR <= nowMs && q.h >= q.l).map((q) => [q.t, q.o, q.h, q.l, q.c]);
-      price = (await fetchChart(m.yahoo, '5m', '1d')).price;
+      price = (await fetchChart(m.yahoo, '60m', '1d')).price;
     } catch (err) { return { error: `no prices right now (${err.message})` }; }
     if (!(price > 0)) return { error: 'no price right now' };
     const cand = own.latestCandle(hourly, tf, nowMs, 0);
