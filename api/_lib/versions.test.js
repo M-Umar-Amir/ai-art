@@ -171,8 +171,10 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.order.length, 11);   // - Scalper V2, + the $500 wallet test (14 Dec)
   assert.equal(st.bots.w500.balance, 500);
   assert.equal(st.bots.w500.noExtras, true);
-  assert.deepEqual(versions.V.w500.markets, ['OIL', 'BTC', 'NASDAQ']);
-  assert.equal(versions.V.w500.exit, 'fibC'); assert.equal(versions.V.w500.risk, 2);
+  // 15 Dec: the $500 wallet = Dollar V1's rule on 7 tested combinations (no GBPUSD daily)
+  assert.equal(versions.V.w500.kind, 'usd'); assert.equal(versions.V.w500.risk, 2);
+  assert.deepEqual(versions.V.w500.combos.map((c) => `${c.mk} ${c.tf} ${c.exit}`), ['USDCAD 1440 tp1', 'AUDUSD 1440 half05', 'DJI 1440 half1',
+    'EURUSD 1440 half05', 'SPX 240 trailbe', 'EURUSD 60 trailbe', 'GBPUSD 60 trailbe']);
   assert.equal(st.bots.usd4.balance, 1000);
   assert.equal(st.bots.usd4.maxUsd, 20);
 });
@@ -222,4 +224,59 @@ test('14 Dec: Tradepedia V4 paused takes nothing (extras included); Tradepedia V
   assert.ok(tp2.includes('tp2-tp-g'));
   assert.ok(!tp2.some((id) => id.includes('tp-o')), 'no oil trade on V2: ' + tp2.join(','));
   assert.ok(!(mem.get('xv:tp2:log') || []).some((e) => e.id === 'tp-o'));
+});
+
+test('$500 wallet (15 Dec): the dollar falls -> it buys EURUSD on the 1-hour chart; the stop trails on 1-hour closes', async () => {
+  mem.clear();
+  const now = U(10, 10, 20), end = U(10, 10);   // the 09:00-10:00 candle closed 20 minutes ago
+  const dx = [], eu = [];
+  let v = 100, seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  for (let t = end - 40 * 24 * HOUR; t < end; t += HOUR) {
+    const fall = t >= end - 24 * HOUR ? -0.0004 : 0;           // the last 24 hours: the dollar falls about 1%
+    v *= 1 + rnd() * 0.002 + fall;
+    const e = 110 / v;                                          // the euro mirrors the dollar
+    dx.push({ t, o: v, h: v * 1.0005, l: v * 0.9995, c: v });
+    eu.push({ t, o: e, h: e * 1.0005, l: e * 0.9995, c: e });
+  }
+  const fetchChart = async (sym, iv) => {
+    if (iv !== '60m') throw new Error('offline');
+    if (sym === 'DX-Y.NYB') return { price: dx[dx.length - 1].c, candles: dx };
+    if (sym === 'EURUSD=X') return { price: eu[eu.length - 1].c, candles: eu };
+    throw new Error('offline');
+  };
+  await run({ now: new Date(now), fetchChart });
+  const pos = Object.values(mem.get('xv:w500:pos') || {});
+  assert.equal(pos.length, 1);
+  const p = pos[0];
+  assert.equal(p.market, 'Euro / US Dollar'); assert.equal(p.direction, 'BUY'); assert.equal(p.tf, 'H1');
+  assert.equal(p.x.runner, 'ctrail'); assert.equal(p.x.exit, 'ctrailbe');
+  assert.equal(p.x.deadline, now + 48 * HOUR);
+  assert.ok(p.risk0 <= 12 && p.risk0 > 0);                     // about 2% of $500
+  const log = mem.get('xv:w500:log') || [];
+  assert.ok(log.some((e) => e.act === 'traded' || e.act === 'opened' || e.id === p.id));
+  // the same candle is not judged twice
+  await run({ now: new Date(now + 5 * 60000), fetchChart });
+  assert.equal(Object.keys(mem.get('xv:w500:pos') || {}).length, 1);
+});
+
+test('$500 wallet exits: all at 1R closes the whole trade; half at 0.5R then break-even; trail moves only on its chart closes', () => {
+  const F = [1.105, 1.11];
+  assert.deepEqual(versions.planOf('tp1', F), { runner: 'none', be: null, takes: [[1.11, 1]] });
+  assert.deepEqual(versions.planOf('half05', F), { runner: 'ctrail', be: 'first', takes: [[1.105, 0.5]] });
+  assert.deepEqual(versions.planOf('half1', F), { runner: 'ctrail', be: 'first', takes: [[1.11, 0.5]] });
+  // a buy at 1.100, stop 1.090 (1R = 0.010), ATR 0.00667: closes reach 1.112 (+1.2R) on a 4-hour chart, then fall back
+  const o = U(10, 8), H4 = 4 * HOUR;
+  const p = { entry: 1.1, direction: 'BUY', spread: 0, opened_at: new Date(o).toISOString(),
+    x: { sl0: 1.09, atr: 0.00667, runner: 'ctrail', be: null, takes: [], deadline: o + 48 * HOUR, tf: 240 } };
+  const hourly = [];
+  for (let h = -40; h < 0; h++) hourly.push([o + h * HOUR, 1.1, 1.101, 1.099, 1.1]);
+  const path = [1.104, 1.108, 1.112, 1.112, 1.111, 1.112, 1.11, 1.106, 1.103, 1.1];   // hour by hour from 08:00
+  path.forEach((c, i) => hourly.push([o + i * HOUR, c, c + 0.0005, c - 0.0005, c]));
+  const bars = hourly.filter((b) => b[0] >= o).map((b) => [b[0], b[2], b[3], b[4], HOUR]);
+  const w = versions.walkX(p, bars, versions.chartOf(hourly, 240, 0), o + 10 * HOUR);
+  // at the 12:00 close (1.112, +1.2R) the stop goes to 1.112 - 1.5 x 0.00667 = 1.102; the 16:00 close (1.106) does not move it
+  assert.ok(w.exit, 'closed');
+  assert.equal(w.exit.reason, 'trailing-stop');
+  assert.ok(Math.abs(w.exit.price - 1.101995) < 1e-6, String(w.exit.price));
 });

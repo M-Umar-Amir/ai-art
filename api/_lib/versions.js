@@ -54,6 +54,7 @@ const C5 = Object.keys(own.MARKETS);
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
   fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after',
+  tp1: 'all at 1R', half05: 'half at 0.5R, rest trails, break-even after', half1: 'half at 1R, rest trails, break-even after',
 };
 // what the lab found (per $10 at risk after XM's spread; picked on 17 Jul 2024 - 31 May 2026, unseen 3 Jun - 4 Dec 2026, this week 7-11 Dec)
 const TESTS = {
@@ -64,7 +65,7 @@ const TESTS = {
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1311, trades: 512, won: 51, days20: '23 of 27', own: 1228, ownTrades: 26, ownWon: 58, week: 0, weekN: 0 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
-  w500: { w500: true, unseen: 39, unseenN: 75, unseenWon: 44, unseenDrop: 23, unseenWorst: -5, twoY: 79, twoYDrop: 32, pickedOn: 'Dec 2024-May 2026' },
+  w500: { w500: true, dollar: true, unseen: 222, unseenN: 534, unseenWon: 49, unseenDrop: 33, twoY: 536, twoYDrop: 57, pickedOn: 'the 15 Dec test table' },   // ml-lab scripts/w500_dollar.js (15 Dec)
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
   tp4: { week: -698, weekN: 137, won: 29, v1: { week: -864, weekN: 146, won: 27 } },
@@ -82,8 +83,16 @@ const V = {
   // Chart reader 5 V2's rule on $500, Oil + Bitcoin + Nasdaq only, own rule only (no extra trades, no phone questions), shown on
   // top of the Bots tab. Gold fits about once in six months on $500 and silver never (0.01 lot too big), so they are left out.
   // Lab (ml-lab scripts/w500.js): unseen Jun-11 Dec 2026 +39% (75 trades, 44% won, drop 23%); two years +79% (drop 32%).
-  w500: { kind: 'chart', brief: "Chart reader 5 V2 on Oil, Bitcoin and Nasdaq with $500; its own rule only (no extra trades)", name: '$500 wallet test', short: '$500 test', start: 500, risk: 2, markets: ['OIL', 'BTC', 'NASDAQ'], tfs: ['H1', 'H4'], exit: 'fibC', noExtras: true,
-    about: "Chart reader 5 V2's rule (Elliott wave pullbacks on 1-hour and 4-hour charts; half the profit at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take; 2% risk) on a $500 wallet. Only Oil, Bitcoin and Nasdaq: on $500 gold fits only about once every six months and silver never fits (even 0.01 lot loses too much at the stop). Its own trades only: no extra trades, no phone questions." },
+  // 15 Dec (user: "from this chart choose everything except gbpusd d1, then update current $500 wallet bot with this"): the $500
+  // wallet now runs Dollar V1's rule on 7 market + chart combinations, each with the profit taking that tested best for it
+  // (ml-lab scripts/dollar_research.js -> out/dollar_research.log; picked before 1 Jun 2026, judged on 1 Jun-15 Dec 2026).
+  // At 0.01 lot a half cannot be split: then the whole trade is closed at the take (wholeIfTiny).
+  w500: { kind: 'usd', brief: "Dollar V1's rule on 7 tested market + chart combinations with $500; its own trades only", name: '$500 wallet test', short: '$500 test', start: 500, risk: 2, noExtras: true, wholeIfTiny: true,
+    combos: [
+      { mk: 'USDCAD', tf: 1440, exit: 'tp1' }, { mk: 'AUDUSD', tf: 1440, exit: 'half05' }, { mk: 'DJI', tf: 1440, exit: 'half1' },
+      { mk: 'EURUSD', tf: 1440, exit: 'half05' }, { mk: 'SPX', tf: 240, exit: 'trailbe' }, { mk: 'EURUSD', tf: 60, exit: 'trailbe' }, { mk: 'GBPUSD', tf: 60, exit: 'trailbe' },
+    ],
+    about: "Dollar V1's rule: when a market has moved with (or against) the US dollar over the last 30 and 7 days and the dollar moved at least 0.1% in 24 hours, it trades the way the dollar points, with the stop 1.5 average candles of its chart away and 2% risk. Only the 7 combinations that made money in the test both before and after 1 Jun 2026 (after XM's spread) and fit $500: USDCAD daily (all at 1R), AUDUSD daily (half at 0.5R, rest trails), Dow Jones daily (half at 1R, rest trails), EURUSD daily (half at 0.5R, rest trails), S&P 500 4-hour, EURUSD 1-hour and GBPUSD 1-hour (trailing stop + break-even). After a half is taken the stop goes to break-even; the rest trails 1.5 average candles behind from +1R. Daily trades last at most 10 days, the others 48 hours. At 0.01 lot a half cannot be split, so the whole trade closes at that level. Its own trades only: no extra trades, no phone questions." },
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
@@ -204,7 +213,24 @@ function planOf(exit, F) {
   if (exit === 'fibB') return { runner: 'vol', be: 'first', takes: t([[F[0], 1 / 3], [F[1], 1 / 3]]) };
   if (exit === 'fibC') return { runner: 'vol', be: 'first', takes: t([[F[1], 0.5]]) };
   if (exit === 'trailbe') return { runner: 'trail', be: '1R', takes: [] };
+  // R-based (15 Dec, $500 wallet): F = [entry + side x 0.5R, entry + side x 1R]
+  if (exit === 'tp1') return { runner: 'none', be: null, takes: t([[F[1], 1]]) };
+  if (exit === 'half05') return { runner: 'ctrail', be: 'first', takes: t([[F[0], 0.5]]) };
+  if (exit === 'half1') return { runner: 'ctrail', be: 'first', takes: t([[F[1], 0.5]]) };
+  if (exit === 'ctrailbe') return { runner: 'ctrail', be: null, takes: [] };
   return { runner: 'vol', be: null, takes: [] };
+}
+
+const TF_NAME = { 15: 'M15', 60: 'H1', 240: 'H4', 1440: 'D1' };
+// Dollar V1's rule at time T for a market's hourly bars (the $500 wallet, lab dollar_research.js leanAt): its link with the
+// dollar index over 30 and 7 days from hourly closes before T, and the dollar's 24-hour move; null without prices.
+function linkAt(hourly, dx, T) {
+  if (!hourly || !dx || dx.length < 50) return null;
+  const hT = Math.floor(T / HOUR) * HOUR, cut = (a) => a.filter((q) => q[0] >= hT - 31 * DAY && q[0] < hT).map((q) => [q[0], q[4]]);
+  const a = cut(hourly), u = cut(dx);
+  const c30 = dollar.corr(dollar.pairedReturns(a, u, hT - 30 * DAY, hT)), c7 = dollar.corr(dollar.pairedReturns(a, u, hT - 7 * DAY, hT));
+  const usd24 = dollar.changePct(u, hT, DAY);
+  return { ...dollar.lean({ r30: c30.r, r7: c7.r, beta: c30.beta }, usd24), usd24: round(usd24, 2), r30: c30.r == null ? null : round(c30.r, 2) };
 }
 
 // ---- the exit of an open trade ----
@@ -240,6 +266,17 @@ function walkX(p, bars, chart, nowMs) {
     if (x.runner === 'trail' && !manOn && (t + len - (x.off || 0)) % HOUR === 0 && up1R) {
       const ts = Number((best - side * 1.5 * x.atr).toPrecision(8));
       stop = side > 0 ? Math.max(stop, ts) : Math.min(stop, ts);
+    }
+    if (x.runner === 'ctrail' && !manOn && chart) {   // 15 Dec ($500 wallet): from +1R on a close of its chart, break-even, then 1.5 ATR behind the best close
+      const q = chart.idx.get(t + len);
+      if (q != null) {
+        const C = chart.cs[q][4];
+        bestC = side > 0 ? Math.max(bestC, C) : Math.min(bestC, C);
+        if (side * (bestC - p.entry) >= sd) {
+          const ts = Number((bestC - side * 1.5 * x.atr).toPrecision(8));
+          stop = side > 0 ? Math.max(stop, beAt, ts) : Math.min(stop, beAt, ts);
+        }
+      }
     }
     if (x.runner === 'vol' && chart) {
       const q = chart.idx.get(t + len);
@@ -375,7 +412,8 @@ async function run(opts = {}) {
 
     // prices: hourly (6 months) of the A+ markets + the 5, 5-minute of markets with an open trade
     const openChart = BOTS.filter((b) => V[b].kind === 'chart' || V[b].kind === 'usd').flatMap((b) => accts[b].positions.map((p) => p.x.mk));
-    const chartMkts = { ...own.V2, ...own.MARKETS, ...Object.fromEntries(openChart.map((mk) => [mk, own.ALL[mk]]).filter(([, m]) => m)) };
+    const comboMkts = BOTS.flatMap((b) => (V[b].combos ? [...V[b].combos.map((c) => c.mk), 'DXY'] : []));
+    const chartMkts = { ...own.V2, ...own.MARKETS, ...Object.fromEntries([...openChart, ...comboMkts].map((mk) => [mk, own.ALL[mk]]).filter(([, m]) => m)) };
     let px = {};
     try { px = await own.load({ fetchChart: fc, nowMs, markets: chartMkts, fine: [...new Set(openChart)] }); } catch (e) { px = {}; }
     // the scalper's 15-minute world: 5-minute bars (5 days) and hourly (1 month) of the 41
@@ -426,9 +464,9 @@ async function run(opts = {}) {
           const tk = p.x.takes[e.k];
           if (tk.done) continue;
           tk.done = true;
-          const v = lotSplit(p.symbol, p.vol0, tk.share, p.volume);
+          const v = lotSplit(p.symbol, p.vol0, tk.share, p.volume) || (V[b].wholeIfTiny ? p.volume : 0);
           if (!v) { tk.skipped = 'too small to split at this lot size'; writes.moves.push({ b, p }); continue; }
-          const r = book(p, v, tk.px, `profit taken at Fibonacci level ${e.k + 1}`, e.at, acct);
+          const r = book(p, v, tk.px, tk.label ? `profit taken at ${tk.label}` : `profit taken at Fibonacci level ${e.k + 1}`, e.at, acct);
           if (!r) continue;
           p.volume = Number((p.volume - v).toFixed(6));
           writes.closes.push({ b, id: `${p.id}~t${e.k + 1}`, part: true, ...r });
@@ -510,7 +548,7 @@ async function run(opts = {}) {
 
     // 3. dollar V2 (4-hour) and V3 (1-hour)
     const USD = { GOLD: 'gold', SILVER: 'silver', NASDAQ: 'nasdaq', OIL: 'oil', BTC: 'btc' };
-    for (const b of BOTS.filter((x) => V[x].kind === 'usd')) {
+    for (const b of BOTS.filter((x) => V[x].kind === 'usd' && !V[x].combos)) {
       const tf = V[b].tf, tfName = tf === 240 ? 'H4' : 'H1';
       for (const [mk, key] of Object.entries(USD)) {
         const d = px[mk], m = own.MARKETS[mk];
@@ -540,6 +578,50 @@ async function run(opts = {}) {
           target: EXIT_NAMES[V[b].exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread: m.spread,
           x: { mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(cand.t), exit: V[b].exit, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
             takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nowMs + 48 * tf * 60000, fib: F.map((v) => round(v, dg)) }, why };
+        open(b, p, { ...e, why });
+      }
+    }
+
+    // 3b. the $500 wallet (15 Dec): Dollar V1's rule on its tested market + chart combinations (ml-lab dollar_research.js):
+    // the newest closed candle of each, judged once 15-45 minutes after it closed. Link with the dollar index (DX-Y.NYB)
+    // over 30 and 7 days from hourly closes, the dollar's 24-hour move >= 0.1%; stop 1.5 x ATR14 of that chart.
+    for (const b of BOTS.filter((x) => V[x].combos)) {
+      const dx = px.DXY && px.DXY.hourly;
+      for (const c of V[b].combos) {
+        const d = px[c.mk], m = own.ALL[c.mk], tf = c.tf, tfName = TF_NAME[tf], sk = `${b}:${c.mk}:${tfName}`;
+        if (!d || !m || !d.hourly || !d.hourly.length) continue;
+        // daily candles: UTC days; a day with under 6 hourly bars (Sunday evening's open) is no candle, and a day counts as
+        // closed when it is over (Friday's has no bar at 23:00), like Yahoo's daily bars in the lab
+        let cs = own.resample(d.hourly, tf, d.off || 0);
+        if (tf >= 1440) { const n = {}; for (const q of d.hourly) { const k = Math.floor(q[0] / DAY) * DAY; n[k] = (n[k] || 0) + 1; } cs = cs.filter((q) => n[q[0]] >= 6); }
+        const ends = new Set(d.hourly.map((q) => q[0] + HOUR));
+        let j = cs.length - 1;
+        while (j >= 0 && cs[j][0] + tf * 60000 > nowMs) j--;
+        if (j < 15) continue;
+        const t = cs[j][0] + tf * 60000;
+        if ((tf < 1440 && !ends.has(t)) || nowMs - t < own.SETTLE_MS || Number(seen[sk] || 0) >= t) continue;
+        seenW[sk] = t;
+        if (nowMs - t > own.FRESH_MS) continue;
+        const atr = chartread.atr(cs.slice(j - 14, j + 1), 14), L = linkAt(d.hourly, dx, t);
+        const e = { id: `${b}-${c.mk}-${tfName}-${t}`, at: isoOf(t), sym: m.symbol, market: m.name, side: L && L.side, tf: tfName,
+          ...(L ? { usd: { side: L.side, points: L.points, usd24: L.usd24, r30: L.r30 } } : {}) };
+        if (!L) { writes.logs[b].push({ ...e, act: 'no-score', why: 'the dollar prices could not be read' }); continue; }
+        if (!L.side) { pass(b, e, L.why); continue; }
+        if (accts[b].positions.some((p) => p.x.mk === c.mk && p.x.tf === tf)) { pass(b, e, `a trade on the ${m.name} ${tfName} chart is still open`); continue; }
+        if (!(atr > 0)) { pass(b, e, 'the candles have no range'); continue; }
+        let sym = m.symbol;
+        try { const r = await registry.ensure(m.symbol, { ref: d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeIt says so */ }
+        const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg);
+        const s = L.side === 'BUY' ? 1 : -1, sd = 1.5 * atr, stop = d.price - s * sd;
+        const size = sizeIt(b, sym, m.name, L.side, d.price, stop, spread, c.mk);
+        if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); continue; }
+        const ex = c.exit === 'trailbe' ? 'ctrailbe' : c.exit, pl = planOf(ex, [d.price + s * 0.5 * sd, d.price + s * sd]);
+        const lbl = { tp1: '1R', half05: '0.5R', half1: '1R' }[c.exit];
+        const why = `the dollar's 24-hour move (${L.usd24 > 0 ? '+' : ''}${L.usd24}%) points ${L.side === 'BUY' ? 'up' : 'down'} for ${m.name} (link ${L.r30}); ${tfName} chart, ${EXIT_NAMES[c.exit]}`;
+        const p = { id: e.id, symbol: sym, market: m.name, direction: L.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
+          target: EXIT_NAMES[c.exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread,
+          x: { mk: c.mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(t), exit: ex, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
+            takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4), label: lbl })), deadline: nowMs + (tf >= 1440 ? 10 * DAY : 48 * HOUR) }, why };
         open(b, p, { ...e, why });
       }
     }
