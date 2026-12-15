@@ -172,9 +172,9 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.bots.w500.balance, 500);
   assert.equal(st.bots.w500.noExtras, true);
   // 15 Dec: the $500 wallet = Dollar V1's rule on 7 tested combinations (no GBPUSD daily)
-  assert.equal(versions.V.w500.kind, 'usd'); assert.equal(versions.V.w500.risk, 2);
+  assert.equal(versions.V.w500.kind, 'usd'); assert.equal(versions.V.w500.risk, 1); assert.equal(versions.V.w500.maxRisk, 2.4);
   assert.deepEqual(versions.V.w500.combos.map((c) => `${c.mk} ${c.tf} ${c.exit}`), ['USDCAD 1440 tp1', 'AUDUSD 1440 half05', 'DJI 1440 half1',
-    'EURUSD 1440 half05', 'SPX 240 trailbe', 'EURUSD 60 trailbe', 'GBPUSD 60 trailbe']);
+    'EURUSD 1440 half05']);
   assert.equal(st.bots.usd4.balance, 1000);
   assert.equal(st.bots.usd4.maxUsd, 20);
 });
@@ -226,9 +226,9 @@ test('14 Dec: Tradepedia V4 paused takes nothing (extras included); Tradepedia V
   assert.ok(!(mem.get('xv:tp2:log') || []).some((e) => e.id === 'tp-o'));
 });
 
-test('$500 wallet (15 Dec): the dollar falls -> it buys EURUSD on the 1-hour chart; the stop trails on 1-hour closes', async () => {
+test('$500 wallet (15 Dec): the dollar falls -> it buys EURUSD on the daily chart, judged just after midnight UTC', async () => {
   mem.clear();
-  const now = U(10, 10, 20), end = U(10, 10);   // the 09:00-10:00 candle closed 20 minutes ago
+  const now = U(10, 0, 20), end = U(10, 0);   // the 9 Dec daily candle closed 20 minutes ago
   const dx = [], eu = [];
   let v = 100, seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
@@ -249,10 +249,10 @@ test('$500 wallet (15 Dec): the dollar falls -> it buys EURUSD on the 1-hour cha
   const pos = Object.values(mem.get('xv:w500:pos') || {});
   assert.equal(pos.length, 1);
   const p = pos[0];
-  assert.equal(p.market, 'Euro / US Dollar'); assert.equal(p.direction, 'BUY'); assert.equal(p.tf, 'H1');
-  assert.equal(p.x.runner, 'ctrail'); assert.equal(p.x.exit, 'ctrailbe');
-  assert.equal(p.x.deadline, now + 48 * HOUR);
-  assert.ok(p.risk0 <= 12 && p.risk0 > 0);                     // about 2% of $500
+  assert.equal(p.market, 'Euro / US Dollar'); assert.equal(p.direction, 'BUY'); assert.equal(p.tf, 'D1');
+  assert.equal(p.x.runner, 'ctrail'); assert.equal(p.x.exit, 'half05'); assert.equal(p.x.takes.length, 1);
+  assert.equal(p.x.deadline, now + 10 * 24 * HOUR);
+  assert.ok(p.risk0 <= 12 && p.risk0 > 0);                     // 1% of $500, or the 0.01 lot up to 2.4%
   const log = mem.get('xv:w500:log') || [];
   assert.ok(log.some((e) => e.act === 'traded' || e.act === 'opened' || e.id === p.id));
   // the same candle is not judged twice

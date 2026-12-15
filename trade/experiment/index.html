@@ -103,7 +103,7 @@ table.xv{width:100%;border-collapse:collapse;font-size:13.5px}table.xv th{text-a
 .btn[disabled]{opacity:.55;cursor:default}
 
 /* layout */
-.layout{max-width:1240px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom));display:grid;gap:24px}
+.layout{max-width:1240px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(0,1fr);gap:24px}#list{overflow-x:auto}   /* 15 Dec: a wide trades table scrolls inside its card; the page does not */
 @media (min-width:1100px){.layout{padding:32px 24px 64px}}
 .card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:24px}
 @media (max-width:600px){.card{padding:16px}}
@@ -765,7 +765,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     c5v3: ['Chart reader 5 V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'your rules'],
     apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit'],
     apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
-    w500: ['$500 test', 'Dollar move', 'D1/H4/H1', 'quick profit taking'],
+    w500: ['$500 test', 'Dollar move', 'D1', 'quick profit taking'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
     usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
     usd4: ['Dollar V4', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],
@@ -2262,6 +2262,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const per10 = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`);
   function xvTest(b, t) {
     if (!t) return '';
+    if (t.w500 && t.daily) return `<b>Lab test</b> ($500, 1% risk, XM lot sizes and spread, its own trades only): 1 Jun–15 Dec 2026 <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%, worst month ${t.worstMonth}% (${esc(t.worstMonthName)}). These 4 were picked after seeing those months, so expect less.`;
     if (t.w500 && t.dollar) return `<b>Lab test</b> ($500, 2% risk, XM lot sizes and spread, its own trades only): 1 Jun–15 Dec 2026 <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%. These 7 were picked after seeing those months, so expect less.`;
     if (t.w500) return `<b>Lab test</b> ($500, XM lot sizes and spread, its own rule only): on the months after the markets were picked (Jun–11 Dec 2026) <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%, worst month ${t.unseenWorst}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%. Markets picked on ${esc(t.pickedOn)}; Nasdaq lost on the later months, Oil and Bitcoin carried it.`;
     if (t.lab) return `<b>Lab test</b> (${esc(t.from)}–${esc(t.to)}, $1,000, Dollar V1's rule at $20 max loss a trade, plus extra trades up to 20 a day): <b class="${tone(t.end - 1000)}">${usd(t.end)}</b> after ${t.trades} trades, ${t.won}% won, 20 trades reached on ${esc(t.days20)} weekdays. Its own rule alone: ${usd(t.own)} after ${t.ownTrades} trades, ${t.ownWon}% won; the extras add little (about 16 cents a trade). Its own trades skip when even the smallest gold or silver lot would lose more than $20.`;
@@ -2426,7 +2427,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="bot-head o1"><div>
           <p class="eyebrow">Your bot · $500 wallet</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">${headHTML('w500')}</h2></div>
-          <p class="sub">Dollar V1's rule: it trades the way the US dollar's 24-hour move points, on markets that move with (or against) the dollar. 7 tested combinations: USDCAD, AUDUSD, Dow Jones and EURUSD on daily candles, S&amp;P 500 on 4-hour, EURUSD and GBPUSD on 1-hour. Quick profit taking where it tested best (all at 1R, or half at 0.5R or 1R, then break-even), the rest trails. 2% risk; its own trades only.</p>
+          <p class="sub">Dollar V1's rule on daily candles: it trades the way the US dollar's 24-hour move points, on USDCAD, AUDUSD, Dow Jones and EURUSD. Quick profit taking (all at 1R, or half at 0.5R or 1R, then break-even), the rest trails. 1% risk (most trades are the smallest lot, 0.01); its own trades only. About 2 trades a week.</p>
         </div></div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
@@ -2443,7 +2444,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="hero-chart" id="w500Chart" role="img" aria-label="$500 wallet test: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="w5ot">
           <div class="v3-head"><h3 class="mini" id="w5ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
-          ${B.open.length ? `<ul class="v3-trades">${B.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It checks its 7 charts every few minutes (daily ones just after midnight UTC).</p>'}
+          ${B.open.length ? `<ul class="v3-trades">${B.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It judges its 4 daily charts once a day, just after midnight UTC.</p>'}
         </section>
         <section class="v3-sec o5" aria-labelledby="w5ld">
           <div class="v3-head"><h3 class="mini" id="w5ld">Latest decisions</h3></div>
