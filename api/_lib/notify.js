@@ -19,7 +19,7 @@ const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const LOG_N = 50, MAX_PER_RUN = 10, FEED_N = 200, WINDOW_MS = 24 * 3600e3;
 const LEVELS = { all: 1, held: 2, taken: 3, off: 99 };   // the lowest decision rank that is sent (signals RANK: taken 4 asked 3 held 2 skipped 1)
 const RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
-const K = { cfg: 'notif:cfg', seen: (d) => `notif:seen:${d}`, feed: 'notif:feed', init: 'notif:init' };
+const K = { cfg: 'notif:cfg', seen: (d) => `notif:seen:${d}`, feed: 'notif:feed', init: 'notif:init', heads: 'notif:heads' };
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const own = (e) => e && e.side && !/^tp-/.test(String(e.id || ''));
 const fmt = (v) => (v == null ? '' : Number(v).toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) >= 100 ? 2 : 5 }));
@@ -96,6 +96,11 @@ function linkOf(g) {
 async function run(nowMs = Date.now(), { send = ask.sendAll } = {}) {
   const { level } = await config();
   if (level === 'off') return { level, sent: 0 };
+  // Upstash bandwidth (15 Dec): read each bot's newest decision only; nothing new since the last run -> skip the 50-entry reads
+  const heads = (await Promise.all(signals.BOTS.map(({ b, raw, X }) => db().lrange(X.log(raw || b), 0, 0))))
+    .map((l) => { const e = parse((l || [])[0]); return e ? `${e.id}|${e.act}|${e.at}` : ''; }).join(';');
+  if (heads && heads === (await db().get(K.heads))) return { level, sent: 0, new: 0, same: true };
+  await db().set(K.heads, heads, { ex: 3 * 86400 });
   const list = await fresh(nowMs);
   const days = [...new Set([dayOf(nowMs), dayOf(nowMs - WINDOW_MS)])];
   const seenH = Object.assign({}, ...(await Promise.all(days.map((d) => db().hgetall(K.seen(d))))).map((h) => h || {}));

@@ -9,7 +9,7 @@ const DYN = 'inst:dyn';
 let loadedAt = 0;
 
 async function hydrate(force = false) {
-  if (!force && Date.now() - loadedAt < 60000) return;
+  if (!force && Date.now() - loadedAt < 30 * 60000) return;   // 107 KB a read: once per 30 min per instance (15 Dec; was 1 min)
   const h = (await db().hgetall(DYN)) || {};
   for (const [sym, spec] of Object.entries(h)) {
     if (!I.isStatic(sym)) I.register(sym, typeof spec === 'string' ? JSON.parse(spec) : spec);

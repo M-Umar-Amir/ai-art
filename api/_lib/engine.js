@@ -652,7 +652,10 @@ async function hourly({ manual = false, now = new Date(), slotMin = 15 } = {}) {
     if (!fresh) return { skipped: `already ran in this ${m}-minute slot`, closed: closed.length };
   }
   const summary = { at: now.toISOString(), manual, closed: closed.length, proposed: null, symbol: null, skipped: [] };
-  if (tradepedia.configured()) {
+  // the slow jobs (profile sync ~70 KB, learning upkeep) at most every ~15 minutes, even with the 2-5 minute webhook (Upstash
+  // bandwidth, 15 Dec); a press of Check now still syncs the profile
+  const slow = manual || !!(await db().set('trade:slow15', 1, { nx: true, ex: 840 }));
+  if (tradepedia.configured() && slow) {
     try { const p = await tradepedia.syncProfile(); summary.profile = p.name; } catch (e) { summary.profile_error = e.message.slice(0, 120); }
   }
   if (await db().get(K.kill)) {
@@ -669,7 +672,7 @@ async function hourly({ manual = false, now = new Date(), slotMin = 15 } = {}) {
       symbol: tp.created.length ? tp.created.join(', ') : null,
       note: tp.error ? `Tradepedia check failed: ${tp.error}` : tp.created.length ? null : 'No newly activated Tradepedia signal' });
     await db().set(K.scan, summary);
-    if (!manual) summary.learn = await upkeep();
+    if (!manual && slow) summary.learn = await upkeep();
     return summary;
   }
   const [open, items, account] = await Promise.all([paper.positions(), recentItems(40), paper.snapshot()]);
