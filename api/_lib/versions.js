@@ -65,7 +65,7 @@ const TESTS = {
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1311, trades: 512, won: 51, days20: '23 of 27', own: 1228, ownTrades: 26, ownWon: 58, week: 0, weekN: 0 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
-  w500: { w500: true, dollar: true, daily: true, unseen: 60, unseenN: 65, unseenWon: 89, unseenDrop: 2, twoY: 130, twoYDrop: 7, worstMonth: -4.5, worstMonthName: 'Aug 2025' },   // ml-lab w500_drawdown.js + w500_months.js (15 Dec, daily 4 at 1%)
+  w500: { w500: true, dollar: true, daily: true, unseen: 67, unseenN: 65, unseenWon: 89, unseenDrop: 2, twoY: 330, twoYDrop: 7, worstMonth: -4.5, worstMonthName: 'Aug 2025' },   // ml-lab w500_daytarget.js (15 Dec, daily 4, 2% risk, 3.25% day target)
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
   tp4: { week: -698, weekN: 137, won: 29, v1: { week: -864, weekN: 146, won: 27 } },
@@ -87,13 +87,14 @@ const V = {
   // wallet now runs Dollar V1's rule on 7 market + chart combinations, each with the profit taking that tested best for it
   // (ml-lab scripts/dollar_research.js -> out/dollar_research.log; picked before 1 Jun 2026, judged on 1 Jun-15 Dec 2026).
   // At 0.01 lot a half cannot be split: then the whole trade is closed at the take (wholeIfTiny).
-  w500: { kind: 'usd', brief: "Dollar V1's rule on 4 markets' daily candles with $500, 1% risk; its own trades only", name: '$500 wallet test', short: '$500 test', start: 500, risk: 1, maxRisk: 2.4, noExtras: true, wholeIfTiny: true,   // maxRisk: the 0.01 lot may risk up to 2.4% (lab)
+  w500: { kind: 'usd', brief: "Dollar V1's rule on 4 markets' daily candles with $500, 2% risk; closes everything once the day is up 3.25%", name: '$500 wallet test', short: '$500 test', start: 500, risk: 2, maxRisk: 2.4, dayTarget: 3.25, noExtras: true, wholeIfTiny: true,   // maxRisk: the 0.01 lot may risk up to 2.4% (lab)
     combos: [
       { mk: 'USDCAD', tf: 1440, exit: 'tp1' }, { mk: 'AUDUSD', tf: 1440, exit: 'half05' }, { mk: 'DJI', tf: 1440, exit: 'half1' },
       { mk: 'EURUSD', tf: 1440, exit: 'half05' },
+      // 15 Dec (user): 2% risk, and every open trade closes once the day is up 3.25% ("keep it between 3 to 3.5 percent")
       // 15 Dec (user: "yes" to daily only at 1%): S&P 500 H4, EURUSD H1, GBPUSD H1 removed; they made the 57% drop (lab w500_drawdown.js)
     ],
-    about: "Dollar V1's rule on daily candles: when a market has moved with (or against) the US dollar over the last 30 and 7 days and the dollar moved at least 0.1% in 24 hours, it trades the way the dollar points, with the stop 1.5 average daily candles away and 1% risk (on $500 most trades are the smallest lot, 0.01). Four markets, each with the profit taking that tested best: USDCAD (all at 1R), AUDUSD and EURUSD (half at 0.5R, rest trails), Dow Jones (half at 1R, rest trails). After a half is taken the stop goes to break-even; the rest trails 1.5 average candles behind the best close from +1R. A trade lasts at most 10 days. At 0.01 lot a half cannot be split, so the whole trade closes at that level. It judges each market once a day, just after midnight UTC. The 1-hour and 4-hour charts were removed on 15 Dec: they caused a 57% drop in the test. Its own trades only: no extra trades, no phone questions." },
+    about: "Dollar V1's rule on daily candles: when a market has moved with (or against) the US dollar over the last 30 and 7 days and the dollar moved at least 0.1% in 24 hours, it trades the way the dollar points, with the stop 1.5 average daily candles away and 2% risk (on $500 most trades are the smallest lot, 0.01). Four markets, each with the profit taking that tested best: USDCAD (all at 1R), AUDUSD and EURUSD (half at 0.5R, rest trails), Dow Jones (half at 1R, rest trails). After a half is taken the stop goes to break-even; the rest trails 1.5 average candles behind the best close from +1R. A trade lasts at most 10 days. At 0.01 lot a half cannot be split, so the whole trade closes at that level. It judges each market once a day, just after midnight UTC. Day target: once the account (closed and open trades) is up 3.25% since midnight UTC, it closes every open trade and locks in the day. The 1-hour and 4-hour charts were removed on 15 Dec: they caused a 57% drop in the test. Its own trades only: no extra trades, no phone questions." },
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
@@ -122,7 +123,7 @@ const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * H
 const X = {
   quota: 'xv:quota',   // hash bot -> { day, own, extra }: the daily target of 20 trades (quota.js; user 12 Dec: "minimum 20 trades a day")
   meta: 'xv:meta', lock: 'xv:lock', seen: 'xv:seen', done: 'xv:done', snap: 'xv:snap', pick: 'xv:tp3:pick', settings: 'xv:c5v3:settings',
-  bal: (b) => `xv:${b}:balance`, pos: (b) => `xv:${b}:pos`, closed: (b) => `xv:${b}:closed`, log: (b) => `xv:${b}:log`,
+  bal: (b) => `xv:${b}:balance`, pos: (b) => `xv:${b}:pos`, closed: (b) => `xv:${b}:closed`, log: (b) => `xv:${b}:log`, day: (b) => `xv:${b}:day`,
 };
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const isoOf = (ms) => new Date(ms).toISOString();
@@ -625,6 +626,28 @@ async function run(opts = {}) {
             takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4), label: lbl })), deadline: nowMs + (tf >= 1440 ? 10 * DAY : 48 * HOUR) }, why };
         open(b, p, { ...e, why });
       }
+    }
+
+    // 3c. day target (15 Dec, $500 wallet): once equity (balance + open trades at today's prices) is up dayTarget% since the
+    // first check after 00:00 UTC, every open trade closes at today's price. One Redis key per bot (xv:<bot>:day), written
+    // only on a new day or when the target is hit.
+    for (const b of BOTS.filter((x) => V[x].dayTarget)) {
+      const acct = accts[b], today = Math.floor(nowMs / DAY);
+      const fl = (p) => { const mk = marks[p.id]; if (mk == null) return null; try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (e) { return null; } };
+      const fls = acct.positions.map(fl);
+      if (fls.some((v) => v == null)) continue;   // a price is missing: no judgement this run
+      const eq = acct.balance + fls.reduce((a, v) => a + v, 0);
+      let rec = await db().get(X.day(b));
+      if (!rec || rec.day !== today) { rec = { day: today, start: round(eq, 2), at: isoOf(nowMs) }; await db().set(X.day(b), rec, { ex: 3 * DAY / 1000 }); }
+      if (rec.hit || !acct.positions.length) continue;
+      const up = (eq - rec.start) / rec.start * 100;
+      if (up < V[b].dayTarget) continue;
+      const n = acct.positions.length;
+      for (const p of [...acct.positions]) { const r = closeAll(b, acct, p, marks[p.id], 'day-target', nowMs, false); if (r) writes.closes.push(r); }
+      rec = { ...rec, hit: isoOf(nowMs), up: round(up, 2) };
+      await db().set(X.day(b), rec, { ex: 3 * DAY / 1000 });
+      writes.logs[b].push({ id: `${b}-day-${today}`, at: isoOf(nowMs), act: 'day-target', market: 'All trades',
+        why: `day target reached: the account is up ${round(up, 2)}% since midnight UTC (target ${V[b].dayTarget}%), so ${n} open trade${n === 1 ? '' : 's'} closed` });
     }
 
     // 4. scalper V2: 15-minute candles closed 10-40 minutes ago, entered at the next 5-minute open (no spread), then replayed

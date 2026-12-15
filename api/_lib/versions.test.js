@@ -172,7 +172,7 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.bots.w500.balance, 500);
   assert.equal(st.bots.w500.noExtras, true);
   // 15 Dec: the $500 wallet = Dollar V1's rule on 7 tested combinations (no GBPUSD daily)
-  assert.equal(versions.V.w500.kind, 'usd'); assert.equal(versions.V.w500.risk, 1); assert.equal(versions.V.w500.maxRisk, 2.4);
+  assert.equal(versions.V.w500.kind, 'usd'); assert.equal(versions.V.w500.risk, 2); assert.equal(versions.V.w500.maxRisk, 2.4); assert.equal(versions.V.w500.dayTarget, 3.25);
   assert.deepEqual(versions.V.w500.combos.map((c) => `${c.mk} ${c.tf} ${c.exit}`), ['USDCAD 1440 tp1', 'AUDUSD 1440 half05', 'DJI 1440 half1',
     'EURUSD 1440 half05']);
   assert.equal(st.bots.usd4.balance, 1000);
@@ -279,4 +279,28 @@ test('$500 wallet exits: all at 1R closes the whole trade; half at 0.5R then bre
   assert.ok(w.exit, 'closed');
   assert.equal(w.exit.reason, 'trailing-stop');
   assert.ok(Math.abs(w.exit.price - 1.101995) < 1e-6, String(w.exit.price));
+});
+
+test('$500 wallet day target (15 Dec): up 3.25% since midnight UTC -> every open trade closes, once a day', async () => {
+  mem.clear();
+  const now = U(10, 14), today = Math.floor(now / (24 * HOUR));
+  const mkPos = (id, entry) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction: 'BUY', volume: 0.01, vol0: 0.01, entry, sl: entry - 0.01, tp: null,
+    risk_amount: 10, risk0: 10, opened_at: new Date(now - 30 * 60000).toISOString(), tf: 'D1', spread: 0,
+    x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 1440, off: 0, exit: 'half05', runner: 'ctrail', be: 'first', sl0: entry - 0.01, atr: 0.00667, takes: [], deadline: now + 9 * 24 * HOUR } });
+  mem.set('xv:w500:pos', { a: mkPos('a', 1.1) });
+  mem.set('xv:w500:balance', 500);
+  mem.set('xv:w500:day', { day: today, start: 500 });
+  const bars = []; for (let h = 60; h >= 1; h--) bars.push({ t: now - 30 * 60000 - h * HOUR, o: 1.1, h: 1.1005, l: 1.0995, c: 1.1 });
+  let price = 1.1150;   // +150 pips on 0.01 lot = +$15 = +3.0%: not yet
+  const fetchChart = async (sym, iv) => { if (sym === 'EURUSD=X' && iv === '60m') return { price, candles: bars }; throw new Error('offline'); };
+  await run({ now: new Date(now), fetchChart });
+  assert.equal(Object.keys(mem.get('xv:w500:pos') || {}).length, 1);
+  price = 1.1170;      // +170 pips = +$17 = +3.4%: day target reached
+  await run({ now: new Date(now + 5 * 60000), fetchChart });
+  assert.equal(Object.keys(mem.get('xv:w500:pos') || {}).length, 0);
+  const c = (mem.get('xv:w500:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'day-target');
+  assert.ok(c, 'closed by the day target');
+  assert.ok(Math.abs(c.pnl - 17) < 0.01, String(c.pnl));
+  assert.ok(mem.get('xv:w500:day').hit);
+  assert.ok((mem.get('xv:w500:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'day-target'));
 });
