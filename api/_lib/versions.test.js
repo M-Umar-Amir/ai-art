@@ -321,3 +321,27 @@ test('planOf volbe / fibCbe and walkX break-even at +1R', () => {
   const w = v.walkX(p, bars, null, T0 + 2 * H);
   assert.equal(w.exit.reason, 'break-even');   // +1R reached in bar 1 (no take yet), back to the entry in bar 2
 });
+// 16 Dec: step lock from +2R (A+ V2 volbes, A+ V3 fibCbes; main Chart reader 5 V1 / A+ V1 via own.step)
+test('step lock: from +2R the stop sits 1R behind the best whole R, in walkX and the main bots\' walk', () => {
+  const v = require('./versions'), own = require('./ownsignals');
+  assert.deepEqual(v.planOf('volbes', []), { runner: 'vol', be: '1R', takes: [], step: true });
+  assert.equal(v.planOf('fibCbes', [110, 120]).step, true);
+  assert.equal(v.V.apv2.exit, 'volbes'); assert.equal(v.V.apv3.exit, 'fibCbes');
+  const T0 = Date.parse('2026-12-14T10:00:00Z'), H = 3600000;
+  // stop 98 (1R = 2): bar 1 high 106.5 = +3.25R -> lock +2R = 104; bar 2 falls to 103.5 -> out at 104
+  const bars = [[T0, 106.5, 99.5, 106, H], [T0 + H, 105, 103.5, 104, H]];
+  const mk = (step) => ({ entry: 100, direction: 'BUY', spread: 0, opened_at: new Date(T0).toISOString(), x: { sl0: 98, be: '1R', runner: 'none', takes: [], deadline: T0 + 48 * H, ...(step ? { step: true } : {}) } });
+  const w = v.walkX(mk(true), bars, null, T0 + 2 * H);
+  assert.equal(w.exit.price, 104); assert.equal(w.exit.reason, 'trailing-stop');
+  assert.equal(v.walkX(mk(false), bars, null, T0 + 2 * H).exit, null, 'without the flag only break-even (100): still open');
+  // a sell: entry 100, stop 102; low 95.5 = +2.25R -> lock +1R = 98; stays open while the high is below 98
+  const s = { ...mk(true), direction: 'SELL', x: { ...mk(true).x, sl0: 102 } };
+  assert.equal(v.walkX(s, [[T0, 100.5, 95.5, 96, H], [T0 + H, 97.9, 96, 97, H]], null, T0 + 2 * H).sl, 98);
+  // main bots: own.walk on hourly bars, trailing trade (A+ V1) with the flag
+  const hourly = Array.from({ length: 3 }, (_, i) => [T0 + i * H, 100, i === 0 ? 106.5 : 105, i === 0 ? 99.5 : i === 1 ? 103.5 : 104, 104]);
+  const p = { entry: 100, direction: 'BUY', spread: 0, sl: 98, opened_at: new Date(T0).toISOString(), own: { tf: 60, trail: { mult: 1.5, act: 1, atr: 5, sl0: 98, be: true }, step: true } };
+  const e = own.walk(p, { hourly, five: [], price: 104 }, T0 + 3 * H);
+  assert.equal(e.exit.price, 104);
+  const p2 = { ...p, own: { ...p.own, step: undefined } };
+  assert.notEqual((own.walk(p2, { hourly, five: [], price: 104 }, T0 + 3 * H).exit || {}).price, 104, 'without the flag the 1.5-ATR trail (99) is the stop');
+});

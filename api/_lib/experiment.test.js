@@ -381,7 +381,11 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   s = await experiment.state();
   assert.equal(s.bots.ta.open.length, 1, 'still open: it lets the profit run');
   const moved = s.bots.ta.open[0];
-  assert.equal(moved.sl, p.sl, 'the wave-count stop stays where it was');
+  // 16 Dec: step lock from +2R (own.step): the stop moved to a whole number of stop distances in profit, 1 behind the best
+  const side = moved.direction === 'BUY' ? 1 : -1, sd = Math.abs(moved.entry - moved.own.vol.sl0), lockedR = side * (moved.sl - moved.entry) / sd;
+  assert.equal(moved.own.step, true);
+  assert.ok(lockedR >= 1 && Math.abs(lockedR - Math.round(lockedR)) < 1e-6, `the step lock holds a whole number of stop distances (${lockedR})`);
+  assert.ok(side * (feeds['GC=F'].price - moved.sl) > 0, 'the locked stop is behind the price');
   const cs = own.resample(feeds['GC=F'].hourly, 60), a7 = own.atrWilder(cs, 7), q12 = cs.findIndex((c) => c[0] === U(12));
   assert.equal(moved.own.vol.at, Number((cs[q12][4] - 3 * a7[q12]).toPrecision(8)), 'the 13:00 close minus 3 x ATR(7)');
   assert.ok(moved.own.vol.at > p.entry, 'the exit level is now in profit');
@@ -395,8 +399,11 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   s = await experiment.state();
   assert.equal(s.bots.ta.open.length, 0);
   const done = s.bots.ta.closed[0];
-  assert.equal(done.reason, 'volatility-stop');
-  assert.equal(done.exit, top - 120, 'at the close of the candle that went through it');
+  // 16 Dec: the step lock is hit on the way down before a candle closes through Wilder's level: out at the locked stop,
+  // more than the volatility exit's close (top - 120) would have kept
+  assert.equal(done.reason, 'trailing-stop');
+  assert.ok(done.exit >= moved.sl, 'at the locked stop (or a higher one)');
+  assert.ok(done.exit > top - 120, 'keeps more than the old exit at the candle close');
   const want = Math.round((done.exit - p.entry) * 100 * p.volume * 100) / 100;
   assert.equal(done.pnl, want);
   assert.ok(done.pnl > 0);

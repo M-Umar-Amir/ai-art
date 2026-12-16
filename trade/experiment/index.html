@@ -71,7 +71,8 @@ a{color:var(--blue-text)}
 /* 16 Dec (client): family tabs. body.fam = view c5 | ap | usd | ewp: every version of one bot in sequence (#fam) */
 body.fam #w500main,body.fam #ewpmain,body.fam #v3main,body.fam #bots,body.fam:not(.f-usd) #usdSec,body:not(.fam) #fam{display:none!important}
 body.v-main.f-ewp #asst.versonly{display:grid!important}
-#fam{display:grid;gap:24px;min-width:0}#fam>*{min-width:0}
+#fam{display:grid;gap:24px;min-width:0}
+.step-note{margin:8px 0 0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--c,#0A84FF) 10%,transparent);font-size:13px;line-height:1.45;color:var(--text)}#fam>*{min-width:0}
 body.v-main .versonly,body.v-versions .mainonly,body.v-tp .mainonly,body.v-tp .versonly:not(#versions){display:none!important}
 body.embed .bar h1,body.embed .bar-actions a.ghost{display:none}
 body.embed .bar{position:static}
@@ -778,13 +779,13 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // Simple headings (15 Dec, user: "like chart reader 5 v3 - elliot wave - m15/h1/h4/d1 - {x} profit taking"):
   // name, then strategy · charts · profit taking. "D1 trend" = the daily chart must agree, entries are on H1/H4.
   const HEAD = {
-    ta: ['Chart reader 5 V1', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit'],
-    ta41: ['Chart reader A+ V1', 'Elliott wave', 'H1/H4 (D1 trend)', 'trailing stop + break-even'],
+    ta: ['Chart reader 5 V1', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit + step lock from +2R'],
+    ta41: ['Chart reader A+ V1', 'Elliott wave', 'H1/H4 (D1 trend)', 'trailing stop + break-even + step lock from +2R'],
     usd: ['Dollar V1', 'Dollar move', 'H1', 'trailing stop + break-even'],
     c5v2: ['Chart reader 5 V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
     c5v3: ['Chart reader 5 V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'your rules'],
-    apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit + break-even at +1R'],
-    apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder + break-even at +1R'],
+    apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit + break-even at +1R + step lock from +2R'],
+    apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder + break-even at +1R + step lock from +2R'],
     w500: ['$500 test', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
     ewp: ['Chart reader EWP Udemy', 'Elliott wave + dollar + EW Masterclass', '41 markets · M15–D1', 'half at the Elliott target, stop follows the waves'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
@@ -795,6 +796,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     tp3: ['Tradepedia V3', 'Tradepedia signals (top 5)', 'their timeframes', '1st target'],
     tp4: ['Tradepedia V4', 'Tradepedia signals', 'M5–H1', '1st target'],
   };
+  // 16 Dec (user: OK to the step lock, "add a note like since 16 dec {x} local time"): the time it went live, in the viewer's own time
+  const STEP_SINCE = '2026-12-16T10:03:00.000Z', STEP_BOTS = ['ta', 'ta41', 'apv2', 'apv3'];
+  const stepWhen = () => { const d = new Date(STEP_SINCE); return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} local time`; };
+  const stepNote = (b) => (STEP_BOTS.includes(b) ? `<p class="step-note"><b>Step lock from +2R since ${esc(stepWhen())}.</b> Once a trade is 2x its stop distance in profit, the stop moves to +1R, then +2R at +3R, and so on: a trade that has shown +2R can no longer end in a loss (barring a price gap past the stop). 2-year test: ${esc(STEP_TEST[b])}. Trades opened before keep their old exit.</p>` : '');
+  const STEP_TEST = { ta: 'profit +$16,728 against +$17,823, worst dip 14.7% against 22.7%, keeps 53% of the best profit instead of 38%', ta41: 'profit +$18,028 against +$16,097, worst dip about the same', apv2: 'profit +$13,791 against +$9,860, worst dip 25.0% against 28.1%', apv3: 'about the same profit (+$6,665 against +$6,636), keeps 48% of the best profit instead of 36%' };
   const headName = (b, fb) => (HEAD[b] ? HEAD[b][0] : fb || b);
   const headLine = (b) => (HEAD[b] ? HEAD[b].slice(1).join(' · ') : '');
   const headHTML = (b, fb, cls = 'brief-h') => `${esc(headName(b, fb))}${headLine(b) ? `<span class="${cls}">${esc(headLine(b))}</span>` : ''}`;
@@ -922,7 +928,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div>
             <p class="eyebrow">${FAM ? famEye(b, 'main bot') : b === 'ta' ? 'Main bot · version 1' : 'Main bot · version 2'}</p>
             <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${titleOf(b)}</h2></div>
-            <p class="sub">${FOLLOWS[b]}</p>
+            <p class="sub">${FOLLOWS[b]}</p>${stepNote(b)}
           </div>
           ${f.pill}
         </div>
@@ -2187,10 +2193,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     st.push([`Why it ${buy ? 'bought' : 'sold'}`, `${esc(why || 'No reason was noted.')}${read.length ? `<br><span class="muted">What it read on the chart: ${esc(read.join('; '))}.</span>` : ''}`]);
     const o = p.own || {}, sl0 = x.sl0 ?? (o.trail && o.trail.sl0) ?? (o.vol && o.vol.sl0) ?? p.sl, risk = p.risk0 || p.risk_amount;
     const takes = x.takes && x.takes.length ? ` It books ${x.takes.map((t) => `${Math.round(t.share * 100)}% of the trade at ${apx(t.px)}`).join(' and ')}${x.be === 'first' || x.be === 'both' ? ', then moves the stop to break-even' : ''}${x.be === 'both' ? ' (or once the trade is one stop distance in profit)' : x.be === '1R' && x.runner === 'vol' ? ' Once the trade is one stop distance in profit, the stop goes to break-even.' : ''}.` : '';
+    const stepTxt = x.step || o.step ? ' <b>Step lock:</b> once it is 2 stop distances in profit, the stop moves to 1 stop distance in profit, and keeps 1 stop distance behind the best whole step (at 3, it locks 2; at 4, it locks 3).' : '';
     const runner = x.runner === 'trail' || o.trail ? ` Once the price has moved its way by the stop distance, the stop ${(o.trail && o.trail.be) || x.be === '1R' ? 'goes to break-even and then ' : ''}follows 1.5 average candles behind the best price.`
       : x.runner === 'vol' || o.vol ? ` ${x.takes && x.takes.length ? 'The rest rides' : 'It rides'} Wilder's volatility exit: a candle that closes 3 average candles back from the best close ends it.` : '';
     const deadline = x.deadline ? ` If nothing ends it by ${when(new Date(x.deadline).toISOString())}, it closes at the market price.` : '';
-    st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots${parts.length ? ` (${x.takes ? 'first' : 'at the start'} ${p.vol0 || ''})` : ''}. <b>Stop at ${apx(sl0)}</b>: if the price gets there it gets out, losing about ${usd(risk)}.${p.tp != null ? ` <b>Target ${apx(p.tp)}</b>.` : ''}${takes}${runner}${deadline}${x.slMan && x.slMan.none ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} it has no stop: you removed it</b>; only Wilder's exit, the time limit or you can end it.` : x.slMan ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} the stop is yours (${apx(x.slMan.px)})</b>: the bot no longer moves it.` : ''}${x.takesOff ? ` <b>You removed its profit taking</b> on ${when(new Date(x.takesOff.at).toISOString())}.` : ''}`]);
+    st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots${parts.length ? ` (${x.takes ? 'first' : 'at the start'} ${p.vol0 || ''})` : ''}. <b>Stop at ${apx(sl0)}</b>: if the price gets there it gets out, losing about ${usd(risk)}.${p.tp != null ? ` <b>Target ${apx(p.tp)}</b>.` : ''}${takes}${runner}${stepTxt}${deadline}${x.slMan && x.slMan.none ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} it has no stop: you removed it</b>; only Wilder's exit, the time limit or you can end it.` : x.slMan ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} the stop is yours (${apx(x.slMan.px)})</b>: the bot no longer moves it.` : ''}${x.takesOff ? ` <b>You removed its profit taking</b> on ${when(new Date(x.takesOff.at).toISOString())}.` : ''}`]);
     const ev = parts.map((c) => `${when(c.closed_at)}: ${c.volume} lots closed at ${apx(c.exit)} (${esc(endWord(c.reason))}), <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span>`);
     if (p._open) ev.push(`Still open with ${p.volume} lots.${p.floating != null ? ` At the last check: <span class="${tone(p.floating)}">${usd(p.floating, true)}</span>.` : ''}`);
     else ev.push(`${when(p.closed_at)}: ${p.volume} lots closed at ${apx(p.exit)} (${esc(endWord(p.reason))}), <span class="${tone(p.pnl)}">${usd(p.pnl, true)}</span>.`);
@@ -2751,7 +2758,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="bot-head o1"><div>
           <p class="eyebrow">${esc(famEye(b, B.maxUsd ? `$${B.start.toLocaleString()} · at most ${usd(B.maxUsd)} lost a trade` : `$${B.start.toLocaleString()} · ${B.risk}% risk`))}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${HEAD[b] ? headHTML(b, B.name) : esc(B.name)}</h2></div>
-          <p class="sub">${esc(B.about || B.brief)}</p>
+          <p class="sub">${esc(B.about || B.brief)}</p>${stepNote(b)}
         </div></div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>

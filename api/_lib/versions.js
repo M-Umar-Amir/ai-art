@@ -59,7 +59,7 @@ const C5 = Object.keys(own.MARKETS);
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
   fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after',
-  volbe: "Wilder's volatility exit, break-even once +1R", fibCbe: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R',
+  volbe: "Wilder's volatility exit, break-even once +1R", volbes: "Wilder's volatility exit, break-even once +1R, step lock from +2R", fibCbes: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R, step lock from +2R', fibCbe: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R',
   tp1: 'all at 1R', half05: 'half at 0.5R, rest trails, break-even after', half1: 'half at 1R, rest trails, break-even after',
 };
 // what the lab found (per $10 at risk after XM's spread; picked on 17 Jul 2024 - 31 May 2026, unseen 3 Jun - 4 Dec 2026, this week 7-11 Dec)
@@ -81,9 +81,9 @@ const V = {
     about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
   c5v3: { kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 1, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
-  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbe',
+  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$9,860 instead of +$5,977, worst dip 28% instead of 41%)." },
-  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbe',
+  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); step lock from +2R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbes',
     about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$6,636 instead of +$6,031, worst dip 23% instead of 34%)." },
   // w500 (user 14 Dec: "$500 wallet test - model suited for this is chart reader 5 v2 - relevant markets are oil btc and nasdaq"):
   // Chart reader 5 V2's rule on $500, Oil + Bitcoin + Nasdaq only, own rule only (no extra trades, no phone questions), shown on
@@ -125,8 +125,8 @@ const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalp
 // the main bots on epical.art/trade (user, 12 Dec: "for every bot write its one line brief explanation in brackets")
 const MAIN_BRIEF = {
   desk: "Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop, 2% risk",
-  ta: 'Its own Elliott wave trades on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour); Wilder\'s volatility exit',
-  ta41: 'The same Elliott rule on the A+ markets (currencies not traded); trailing stop with a break-even lock',
+  ta: 'Its own Elliott wave trades on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour); Wilder\'s volatility exit; step lock from +2R (since 16 Dec)',
+  ta41: 'The same Elliott rule on the A+ markets (currencies not traded); trailing stop with a break-even lock; step lock from +2R (since 16 Dec)',
   usd: "Trades gold, silver, Nasdaq, oil and Bitcoin when the US dollar's move points the same way; trailing stop",
 };
 const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * HOUR;
@@ -229,6 +229,9 @@ function planOf(exit, F) {
   if (exit === 'volbe') return { runner: 'vol', be: '1R', takes: [] };
   if (exit === 'fibCbe') return { runner: 'vol', be: 'both', takes: t([[F[1], 0.5]]) };
   if (exit === 'trailbe') return { runner: 'trail', be: '1R', takes: [] };
+  // 16 Dec (user: OK to the step lock from +2R, ml-lab versions_2y_gb.js): A+ V2 / A+ V3 + the stop 1R behind the best whole R from +2R
+  if (exit === 'volbes') return { runner: 'vol', be: '1R', takes: [], step: true };
+  if (exit === 'fibCbes') return { runner: 'vol', be: 'both', takes: t([[F[1], 0.5]]), step: true };
   // R-based (15 Dec, $500 wallet): F = [entry + side x 0.5R, entry + side x 1R]
   if (exit === 'tp1') return { runner: 'none', be: null, takes: t([[F[1], 1]]) };
   if (exit === 'half05') return { runner: 'ctrail', be: 'first', takes: t([[F[0], 0.5]]) };
@@ -278,6 +281,7 @@ function walkX(p, bars, chart, nowMs) {
     if ((x.be === 'first' || x.be === 'both') && firstTake && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
     last = c; best = side > 0 ? Math.max(best, h) : Math.min(best, l);
     const up1R = side * (best - p.entry) >= sd;
+    if (x.step && !manOn && side * (best - p.entry) >= 2 * sd) { const lk = Number((p.entry + side * (Math.floor(side * (best - p.entry) / sd) - 1) * sd).toPrecision(8)); stop = side > 0 ? Math.max(stop, lk) : Math.min(stop, lk); }   // step lock (16 Dec)
     if ((x.be === '1R' || x.be === 'both') && up1R && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
     if (x.runner === 'trail' && !manOn && (t + len - (x.off || 0)) % HOUR === 0 && up1R) {
       const ts = Number((best - side * 1.5 * x.atr).toPrecision(8));
@@ -561,7 +565,7 @@ async function run(opts = {}) {
           const ex = exitFor(b, mk), F = fibElliott(cand.window, jd, d.price), pl = planOf(ex, F);
           const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(jd.stop, dg), tp: null,
             target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread,
-            x: { mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(cand.t), exit: ex, runner: pl.runner, be: pl.be, sl0: round(jd.stop, dg), atr: Number(jd.atr.toPrecision(8)),
+            x: { mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(cand.t), exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(jd.stop, dg), atr: Number(jd.atr.toPrecision(8)),
               takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nowMs + own.HOLD * tf * 60000, fib: F.map((v) => round(v, dg)) },
             ta: jd.info, why: jd.why, ...(jd.levels ? { levels: jd.levels } : {}) };
           open(b, p, { ...e, why: jd.why });
@@ -661,7 +665,7 @@ async function run(opts = {}) {
         const why = `the dollar's 24-hour move (${L.usd24 > 0 ? '+' : ''}${L.usd24}%) points ${L.side === 'BUY' ? 'up' : 'down'} for ${m.name} (link ${L.r30}); ${tfName} chart, ${EXIT_NAMES[c.exit]}`;
         const p = { id: e.id, symbol: sym, market: m.name, direction: L.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
           target: EXIT_NAMES[c.exit], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread,
-          x: { mk: c.mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(t), exit: ex, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
+          x: { mk: c.mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(t), exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
             takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4), label: lbl })), deadline: nowMs + (tf >= 1440 ? 10 * DAY : 48 * HOUR) }, why };
         open(b, p, { ...e, why });
       }
@@ -816,7 +820,7 @@ async function run(opts = {}) {
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, pl = planOf(ex, F);
       return { p: { id, symbol: sym, market: c.m.name, direction: c.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
         target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(openedAt), tf: tfName, spread, extra: true,
-        x: { mk: c.mk, yahoo: c.m.yahoo, tf, off, candle: isoOf(candle), exit: ex, runner: pl.runner, be: pl.be, sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
+        x: { mk: c.mk, yahoo: c.m.yahoo, tf, off, candle: isoOf(candle), exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
           takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline, fib: F.map((v) => round(v, dg)) }, why: c.why } };
     }
 

@@ -343,8 +343,12 @@ async function run(opts = {}) {
       if (px.price != null) marks[p.id] = px.price;
       const w = own.walk(p, px, nowMs);
       if (w && w.exit) events.push({ t: w.exit.at, kind: 0, b, p, ex: w.exit });
-      else if (w && p.own.trail && w.sl !== p.sl) { p.sl = w.sl; trailMoves.push({ b, p }); }   // the trailing stop moved
-      else if (w && p.own.vol && (w.vstop ?? null) !== (p.own.vol.at ?? null)) { p.own.vol.at = w.vstop ?? null; trailMoves.push({ b, p }); }   // the volatility exit moved
+      else if (w) {
+        let moved = false;
+        if ((p.own.trail || p.own.step) && w.sl != null && w.sl !== p.sl) { p.sl = w.sl; moved = true; }   // the trailing stop / step lock moved
+        if (p.own.vol && (w.vstop ?? null) !== (p.own.vol.at ?? null)) { p.own.vol.at = w.vstop ?? null; moved = true; }   // the volatility exit moved
+        if (moved) trailMoves.push({ b, p });
+      }
     }
     for (const { b, p } of tpOpen) {
       const d = det.get(p.uid);
@@ -441,7 +445,7 @@ async function run(opts = {}) {
         tf: tfName, spread, edge: null, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(cand.t), wave: jd.wave, ...(off ? { off } : {}),
           // the books (9 Dec): version 1 exits on Wilder's Volatility System, version 2 trails with a break-even lock
           ...(b === 'ta' ? { vol: { ...own.VOL, sl0: round(jd.stop, dg), at: null } }
-            : { trail: { ...own.TRAIL, atr: Number(jd.atr.toPrecision(8)), sl0: round(jd.stop, dg), be: true } }) },
+            : { trail: { ...own.TRAIL, atr: Number(jd.atr.toPrecision(8)), sl0: round(jd.stop, dg), be: true } }), step: true },   // step lock from +2R (16 Dec)
         ta: jd.info, why: jd.why, ...(jd.levels ? { levels: jd.levels } : {}) };
       acct.positions.push(p);
       marks[p.id] = px.price;
@@ -507,7 +511,7 @@ async function run(opts = {}) {
         sl: round(c.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
         tf: tfName, spread, edge: null, extra: true, own: { mk, yahoo: m.yahoo, tf, candle: isoOf(c.t), ...(off ? { off } : {}),
           ...(b === 'ta' ? { vol: { ...own.VOL, sl0: round(c.stop, dg), at: null } }
-            : { trail: { ...own.TRAIL, atr: Number(c.atr.toPrecision(8)), sl0: round(c.stop, dg), be: true } }) }, why: c.why };
+            : { trail: { ...own.TRAIL, atr: Number(c.atr.toPrecision(8)), sl0: round(c.stop, dg), be: true } }), step: true }, why: c.why };
       if (dry) return { p };
       acct.positions.push(p);
       marks[p.id] = px.price;

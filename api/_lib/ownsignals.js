@@ -376,6 +376,13 @@ function walk(p, px, nowMs) {
     }
     if (!tr && !vol && (side > 0 ? h >= p.tp : l <= p.tp)) return close(p.tp, 'elliott-target', t + len);
     lastBefore = cl;
+    // step lock (16 Dec, user: "giving back open profit is the real worry"; ml-lab versions_2y_gb.js): from +2R the stop sits 1R
+    // behind the best whole R (at +2R it locks +1R, at +3R +2R, ...); only trades opened since then carry own.step
+    if (p.own.step) {
+      best = side > 0 ? Math.max(best, h) : Math.min(best, l);
+      const upR = side * (best - p.entry) / sd;
+      if (upR >= 2) { const lk = Number((p.entry + side * (Math.floor(upR) - 1) * sd).toPrecision(8)); stop = side > 0 ? Math.max(stop, lk) : Math.min(stop, lk); }
+    }
     if (V) {
       const q = (t + len - off) % V.tfms === 0 ? V.idx.get(t + len) : undefined;
       if (q != null && V.a[q] != null) {
