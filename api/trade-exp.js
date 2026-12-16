@@ -37,6 +37,8 @@ module.exports = async (req, res) => {
       return res.status(out.status || (out.error ? 502 : 200)).json(out);
     }
     if (req.method === 'GET' && op === 'xv-state') return res.status(200).json(await versions.state());
+    // Chart reader EWP Udemy (16 Dec): write its replay from 14 Dec 09:00 UTC once (force=1 replaces it)
+    if (req.method === 'POST' && op === 'ewp-seed') return res.status(200).json(await versions.seedEwp({ force: req.query.force === '1' }));
     // Insights tab (15 Dec): the stored snapshot; it is rebuilt only by the tab's Update button (op=ins-update)
     if (req.method === 'GET' && op === 'ins') return res.status(200).json(await require('./_lib/insights').get());
     if (req.method === 'POST' && op === 'ins-update') {

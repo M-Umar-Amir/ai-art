@@ -24,7 +24,9 @@
 //   tp3   Tradepedia V3: the 5 best market + strategy + timeframe combinations of the last 5 trading days, picked again each day
 //   tp4   Tradepedia V4: every market, timeframes M5 to H1
 // The Tradepedia versions use the desk's rulebook (Activated only, target 1 at least 2x the stop, 2% risk) and close on
-// Tradepedia's record, like the desk. Lab: trading-automation/ml-lab/scripts/versions_lab.js, tradepedia_versions.js.
+// Tradepedia's record, like the desk.
+//   ewp   Chart reader EWP Udemy (user 16 Dec): $1,000, the A+ / 5 Elliott rule on all 41 markets, M15-D1, the Dollar bot's check and
+//         the EW Masterclass rules; its own module (ewp.js), replayed once from 14 Dec 09:00 UTC (seedEwp) and live from then on. Lab: trading-automation/ml-lab/scripts/versions_lab.js, tradepedia_versions.js.
 const { K, db } = require('./store');
 const { INSTRUMENTS, pnl, round } = require('./instruments');
 const { RULES } = require('./risk');
@@ -41,6 +43,7 @@ const tradepedia = require('./tradepedia');
 const universe = require('./universe41');
 const quota = require('./quota');
 const ask = require('./ask');
+const ewp = require('./ewp');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -97,6 +100,10 @@ const V = {
       // 15 Dec (user: "yes" to daily only at 1%): S&P 500 H4, EURUSD H1, GBPUSD H1 removed; they made the 57% drop (lab w500_drawdown.js)
     ],
     about: "Dollar V1's rule on daily candles: when a market has moved with (or against) the US dollar over the last 30 and 7 days and the dollar moved at least 0.1% in 24 hours, it trades the way the dollar points, with the stop 1.5 average daily candles away and 2% risk (on $500 most trades are the smallest lot, 0.01). Four markets, each with the profit taking that tested best: USDCAD (all at 1R), AUDUSD and EURUSD (half at 0.5R, rest trails), Dow Jones (half at 1R, rest trails). After a half is taken the stop goes to break-even; the rest trails 1.5 average candles behind the best close from +1R. A trade lasts at most 10 days. At 0.01 lot a half cannot be split, so the whole trade closes at that level. It judges each market once a day, just after midnight UTC. Day target: once the account (closed and open trades) is up 3.25% since midnight UTC, it closes every open trade and locks in the day. The 1-hour and 4-hour charts were removed on 15 Dec: they caused a 57% drop in the test. Its own trades only: no extra trades, no phone questions." },
+  // ewp (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
+  // timeframes from M15 to D1, include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm")
+  ewp: { kind: 'ewp', brief: ewp.BRIEF, name: 'Chart reader EWP Udemy', short: 'EWP Udemy', start: ewp.START, risk: ewp.RISK, noExtras: true, exit: 'ewp',
+    about: "A mixture of the main bots with the EW Masterclass course (Udemy, sections 8-10). Entries: Chart reader 5 and A+'s Elliott rule (a wave 2 or wave 4 pullback in a clear trend, the daily and 4-hour trends agreeing, RSI divergence or the Fibonacci golden zone) on all 41 markets and five charts: 15 and 30 minutes, 1 hour, 4 hours, 1 day. The Dollar bot's check: on a market with a clear link to the US dollar it does not trade against the dollar's move. The course's rules: it does not buy inside the pullback but waits for the break past the end of the previous wave (up to 6 candles; cancelled if the stop is reached first, the count was wrong); the stop sits beyond the start of the pullback; half is taken at the Elliott target, the stop goes to break-even at +1R and then steps under each finished swing of its chart (the stop follows the waves). 2% risk; no new entries 21:00-23:00 UTC (wide spreads) or within an hour of big news for the market's currency; XM's spread at most 10% of the stop. One trade or order per market. Its own trades only: no extra trades, no phone questions. Trades from 14 Dec 2pm PKT (09:00 UTC) until it went live on 16 Dec were replayed on the candles of that time with the same code it runs live." },
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
@@ -124,6 +131,7 @@ const MAIN_BRIEF = {
 const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * HOUR;
 const X = {
   quota: 'xv:quota',   // hash bot -> { day, own, extra }: the daily target of 20 trades (quota.js; user 12 Dec: "minimum 20 trades a day")
+  ewpPend: 'xv:ewp:pend', ewpSeen: 'xv:ewp:seen',
   meta: 'xv:meta', lock: 'xv:lock', seen: 'xv:seen', done: 'xv:done', snap: 'xv:snap', pick: 'xv:tp3:pick', settings: 'xv:c5v3:settings',
   bal: (b) => `xv:${b}:balance`, pos: (b) => `xv:${b}:pos`, closed: (b) => `xv:${b}:closed`, log: (b) => `xv:${b}:log`, day: (b) => `xv:${b}:day`,
 };
@@ -448,6 +456,7 @@ async function run(opts = {}) {
     for (const b of BOTS) {
       const acct = accts[b];
       for (const p of [...acct.positions]) {
+        if (V[b].kind === 'ewp') continue;   // walked by ewp.step below
         if (V[b].kind === 'tp') {
           const d = det.get(p.uid);
           if (!d) continue;
@@ -554,6 +563,24 @@ async function run(opts = {}) {
           open(b, p, { ...e, why: jd.why });
         }
       }
+    }
+
+    // 2b. Chart reader EWP Udemy (16 Dec): its own module, the same code as its replay; waits until the replay is written
+    for (const b of BOTS.filter((x) => V[x].kind === 'ewp' && (meta.ewp_seeded || {})[x])) {
+      try {
+        const S = { pend: (await db().get(X.ewpPend)) || {}, seen: (await db().hgetall(X.ewpSeen)) || {} }, seen0 = { ...S.seen };
+        const epx = await ewp.load(fc, nowMs);
+        const events = await require('./assistant').calendar(nowMs).catch(() => []);
+        const r = await ewp.step(accts[b], S, { px: epx, nowMs, events, linkAt, rules: rulesFor(V[b].risk), spreadFor: liveSp });
+        for (const c of r.closes) writes.closes.push({ b, ...c });
+        for (const p of r.opens) writes.opens.push({ b, p });
+        for (const p of r.moves) if (accts[b].positions.includes(p)) writes.moves.push({ b, p });
+        writes.logs[b].push(...r.logs);
+        Object.assign(marks, r.marks);
+        await db().set(X.ewpPend, S.pend);
+        const ch = Object.fromEntries(Object.entries(S.seen).filter(([k, v]) => Number(seen0[k]) !== Number(v)));
+        if (Object.keys(ch).length) await db().hset(X.ewpSeen, ch);
+      } catch (err) { console.error('[versions] ewp', err.message); }
     }
 
     // 3. dollar V2 (4-hour) and V3 (1-hour)
@@ -1133,6 +1160,33 @@ async function activate(b, logId, { fetchChart = require('./market').fetchChart,
 }
 
 // ---- for the page ----
+// ---- Chart reader EWP Udemy: its replay from 14 Dec 09:00 UTC to now, written once (op=ewp-seed); force: replace it ----
+async function seedEwp({ fetchChart = require('./market').fetchChart, nowMs = Date.now(), force = false } = {}) {
+  if (!(await db().set(X.lock, 1, { nx: true, ex: 280 }))) return { error: 'The bot is checking the markets right now. Try again in a minute.' };
+  try {
+    const meta = (await db().get(X.meta)) || { started_at: isoOf(nowMs), bots_started: {} };
+    if ((meta.ewp_seeded || {}).ewp && !force) return { already: meta.ewp_seeded.ewp };
+    const events = await require('./assistant').calendar(nowMs).catch(() => []);
+    const R = await ewp.replay({ fc: memoChart(fetchChart), to: nowMs, events, linkAt, rules: rulesFor(ewp.RISK) });
+    const b = 'ewp';
+    await Promise.all([db().del(X.pos(b)), db().del(X.closed(b)), db().del(X.log(b)), db().del(X.ewpSeen)]);
+    await db().set(X.bal(b), R.balance);
+    if (R.positions.length) await db().hset(X.pos(b), Object.fromEntries(R.positions.map((p) => [p.id, p])));
+    const cl = R.closed.slice(0, KEEP_CLOSED), lg = R.log.slice(0, KEEP_LOG);
+    if (cl.length) await db().rpush(X.closed(b), ...cl);
+    if (lg.length) await db().rpush(X.log(b), ...lg);
+    await db().set(X.ewpPend, R.S.pend);
+    if (Object.keys(R.S.seen).length) await db().hset(X.ewpSeen, R.S.seen);
+    const snap = (await db().get(X.snap)) || {};
+    await db().set(X.snap, { ...snap, marks: { ...(snap.marks || {}), ...R.marks } });
+    const done = { at: isoOf(nowMs), from: ewp.START_AT, closed: R.closed.filter((c) => !c.part).length, open: R.positions.length, balance: R.balance };
+    await db().set(X.meta, { ...meta, bots_started: { ...(meta.bots_started || {}), [b]: ewp.START_AT }, ewp_seeded: { ...(meta.ewp_seeded || {}), [b]: done } });
+    return { ok: true, ...done };
+  } finally {
+    await db().del(X.lock);
+  }
+}
+
 async function state({ closedN = 200, logN = 80 } = {}) {
   const [meta, snap, pick, settings, ...rest] = await Promise.all([db().get(X.meta), db().get(X.snap), db().get(X.pick), db().get(X.settings),
     ...BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, closedN - 1), db().lrange(X.log(b), 0, logN - 1)])]);
@@ -1162,4 +1216,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
 }
 
-module.exports = { HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

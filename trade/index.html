@@ -1051,7 +1051,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // the frame opens the trade (on load from ?open=, or by message when it is already there).
   function openTrade(ref) {
     const b = String(ref).split(':').slice(0, -1).join(':') || String(ref).split(':')[0];
-    const t = /^xv:tp/.test(b) ? 'bots' : /^xv:/.test(b) && !['xv:c5v3', 'xv:w500'].includes(b) ? 'experiment' : 'bots';
+    const t = /^xv:tp/.test(b) ? 'bots' : /^xv:/.test(b) && !['xv:c5v3', 'xv:w500', 'xv:ewp'].includes(b) ? 'experiment' : 'bots';
     const fr = $(FRAME[t]), base = FRAME_SRC[t];
     if (!fr.getAttribute('src')) { if (t === 'tradepedia') fr.addEventListener('load', () => setTimeout(sendV1, 300), { once: true }); fr.src = `${base}&open=${encodeURIComponent(ref)}`; }
     else fr.contentWindow.postMessage({ openTrade: ref }, location.origin);
