@@ -1646,38 +1646,48 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     renderList();
   }));
 
-  // ---- the "All bots" hero on top (16 Dec, client: "design every other panel same as insights"): Insights' hero for the
-  // bots on this view, each one's change since it started as a share of its starting money; tap a bar to go to its card ----
+  // ---- the "All bots" hero on top (16 Dec, client: "design every other panel same as insights"; user 16 Dec: "show All bots ·
+  // Since Mon 2pm"): Insights' hero for the bots on this view, counted from Mon 14 Dec 2pm PKT (09:00 UTC, the Signals tab's start):
+  // profit of the trades that closed since then (part closes included), each bot's as a share of its starting money; tap a bar to
+  // go to its card. Uses the trade lists this page already has: no extra reads ----
+  const SINCE_MON = Date.parse('2026-12-14T09:00:00.000Z');
   function lookHero() {
     const box = $('lkHero'); if (!box) return;
     if (VIEW === 'tp') { box.hidden = true; return; }
-    const rows = [], add = (b, name, eq, start, open, el) => { if (Number.isFinite(eq) && start > 0) rows.push({ b, name, eq, start, open, el }); };
+    const rows = [], add = (b, name, start, closed, open, el) => {
+      if (!(start > 0)) return;
+      const cl = (closed || []).filter((c) => Date.parse(c.closed_at) >= SINCE_MON), whole = cl.filter((c) => !c.part);
+      const sum = cl.reduce((a, c) => a + (c.pnl || 0), 0);
+      rows.push({ b, name, start, el, sum, pct: (sum / start) * 100, n: whole.length, w: whole.filter((c) => c.pnl > 0.004).length, l: whole.filter((c) => c.pnl < -0.004).length,
+        openN: (open || []).length, openP: (open || []).reduce((a, p) => a + (p.pnl || 0), 0), openKnown: (open || []).some((p) => p.pnl != null) });
+    };
+    const xv = (b, el, name) => { const B = XV && XV.bots[b]; if (B) add(b, name || B.short, B.start, B.closed, B.open, el); };
     if (VIEW === 'main') {
-      if (XV && XV.bots.w500) add('w500', '$500 test', XV.bots.w500.equity, XV.bots.w500.start, XV.bots.w500.open.length, 'w500main');
-      if (XV && XV.bots.c5v3) add('c5v3', 'Chart reader 5 V3', XV.bots.c5v3.equity, XV.bots.c5v3.start, XV.bots.c5v3.open.length, 'v3main');
-      if (S && S.bots) for (const b of ['ta', 'ta41', 'usd']) if (S.bots[b]) { const d = S.bots[b]; add(b, SHORT[b] === 'Dollar' ? 'Dollar V1' : SHORT[b], d.equity ?? d.balance, startBal(b), (d.open || []).length, `h-${b}`); }
+      xv('w500', 'w500main', '$500 test'); xv('c5v3', 'v3main', 'Chart reader 5 V3');
+      if (S && S.bots) for (const b of ['ta', 'ta41', 'usd']) if (S.bots[b]) add(b, SHORT[b] === 'Dollar' ? 'Dollar V1' : SHORT[b], startBal(b), phaseClosed(b), S.bots[b].open, `h-${b}`);
     } else if (XV) {
-      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'w500' && !/^tp/.test(x))) add(b, XV.bots[b].short, XV.bots[b].equity, XV.bots[b].start, XV.bots[b].open.length, `xvh-${b}`);
+      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'w500' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
     }
     if (!rows.length) { box.hidden = true; return; }
-    for (const r of rows) { r.chg = r.eq - r.start; r.pct = (r.chg / r.start) * 100; }
-    const tot = rows.reduce((a, r) => a + r.chg, 0), money = rows.reduce((a, r) => a + r.start, 0), openN = rows.reduce((a, r) => a + r.open, 0);
-    const ranked = rows.slice().sort((a, b) => b.pct - a.pct), best = ranked[0], worst = ranked[ranked.length - 1];
+    const tot = rows.reduce((a, r) => a + r.sum, 0), n = rows.reduce((a, r) => a + r.n, 0), w = rows.reduce((a, r) => a + r.w, 0), l = rows.reduce((a, r) => a + r.l, 0);
+    const openN = rows.reduce((a, r) => a + r.openN, 0), openP = rows.reduce((a, r) => a + r.openP, 0);
+    const ranked = rows.slice().sort((a, b) => b.pct - a.pct), active = ranked.filter((r) => r.n), best = active[0], worst = active[active.length - 1];
     const mx = Math.max(0.5, ...ranked.map((r) => Math.abs(r.pct)));
     const pc = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%`;
+    const from = new Date(SINCE_MON).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
     box.hidden = false;
     box.innerHTML = `<div class="lk-hero">
       <div style="position:relative">
-        <div class="lbl">${VIEW === 'main' ? 'Your bots' : 'New versions'} · since each one started</div>
+        <div class="lbl">All bots · Since Mon 2pm</div>
         <div class="big2">${usd(tot, true)}</div>
-        <p class="line">${rows.length} bot${rows.length === 1 ? '' : 's'} on ${usd(money)} of paper money, open trades at XM's live prices; ${pc((tot / money) * 100)} overall.</p>
+        <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="lk-chips">
-          <span class="lk-chip">Open now: ${openN} trade${openN === 1 ? '' : 's'}</span>
-          ${rows.length > 1 ? `<span class="lk-chip">Best: ${esc(best.name)} ${pc(best.pct)}</span>` : ''}
-          ${rows.length > 1 && worst !== best ? `<span class="lk-chip">Weakest: ${esc(worst.name)} ${pc(worst.pct)}</span>` : ''}
+          <span class="lk-chip">Open now: ${openN} trade${openN === 1 ? '' : 's'}${rows.some((r) => r.openKnown) ? `, ${usd(openP, true)}` : ''}</span>
+          ${best ? `<span class="lk-chip">Best: ${esc(best.name)} ${pc(best.pct)}</span>` : ''}
+          ${worst && worst !== best ? `<span class="lk-chip">Weakest: ${esc(worst.name)} ${pc(worst.pct)}</span>` : ''}
         </div>
       </div>
-      <div class="lk-lead" role="list" aria-label="Bots ranked by change as a share of their starting money">
+      <div class="lk-lead" role="list" aria-label="Bots ranked by profit since Mon 2pm as a share of their starting money">
         ${ranked.map((r) => `<button type="button" role="listitem" data-lkgo="${esc(r.el)}" title="Go to ${esc(r.name)}"><span class="nm">${esc(r.name)}</span><span class="tr"><span class="bar2 ${r.pct >= 0 ? 'up' : 'dn'}" style="width:${((Math.abs(r.pct) / mx) * 50).toFixed(1)}%"></span></span><span class="v">${pc(r.pct)}</span></button>`).join('')}
       </div>
     </div>`;
