@@ -26,8 +26,10 @@
     --card-glow:radial-gradient(120% 90% at 100% 0%,rgba(125,122,255,.14),transparent 60%),radial-gradient(90% 80% at 0% 100%,rgba(10,132,255,.10),transparent 60%);
   }
 }
+html{color-scheme:light dark}
 body{background:var(--bg)}
 body.embed{background:transparent}
+body.embed #checkBtn,body.embed .bar-actions{display:none}
 
 /* ---------- titles: the Insights gradient ---------- */
 @supports ((-webkit-background-clip:text) or (background-clip:text)){
@@ -130,7 +132,13 @@ h2.group .num{font-size:13px;font-weight:600;color:var(--text-2)}
 .lk-lead .bar2{position:absolute;top:0;height:12px}
 .lk-lead .bar2.up{left:50%;background:linear-gradient(90deg,rgba(255,255,255,.55),#fff);border-radius:0 4px 4px 0}
 .lk-lead .bar2.dn{right:50%;border-radius:4px 0 0 4px;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.75) 0 3px,rgba(255,255,255,.35) 3px 6px)}
+.lk-lead.pos-only .tr:before{left:0}
+.lk-lead.pos-only .bar2.up{left:0;border-radius:4px}
 .lk-lead .v{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.dbg-strip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 12px;border-radius:12px;background:var(--fill-2);font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.dbg-strip b{color:var(--text);font-weight:600}
+.dbg-strip .hot{color:var(--amber)}
+.dbg-strip .ok{color:var(--green)}
 .lk-flash{animation:lkFlash 1.2s ease}
 @keyframes lkFlash{0%,40%{box-shadow:0 0 0 3px var(--violet)}100%{box-shadow:var(--shadow)}}
 @media (prefers-reduced-motion: reduce){.lk-flash{animation:none}}

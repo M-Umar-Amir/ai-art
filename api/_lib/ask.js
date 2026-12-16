@@ -228,7 +228,7 @@ async function recent(ids) {
 }
 async function today(nowMs = Date.now()) {
   const d = (await db().hgetall(K.day(dayOf(nowMs)))) || {};
-  const ids = Object.entries(d).filter(([k]) => k.startsWith('m:')).map(([, v]) => v);
+  const ids = [...new Set(Object.entries(d).filter(([k]) => k.startsWith('m:')).map(([, v]) => v))];
   return { total: Number(d.total || 0), limit: PER_DAY, perBot: PER_BOT_DAY, questions: await recent(ids) };
 }
 

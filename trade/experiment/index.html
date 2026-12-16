@@ -42,6 +42,7 @@
   }
 }
 *{box-sizing:border-box}
+html{color-scheme:light dark}
 html,body{margin:0}
 body{font:16px/1.5 var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
 button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
@@ -623,7 +624,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="chart-head">
         <div>
           <h2 id="chartTitle">Every bot, side by side</h2>
-          <p class="sub">Change since each bot's start, in % of its starting money, so the $5,000 bots, the $1,000 dollar bot and the $500 wallet test compare fairly. Every bot pays XM's spread. Each step is a closed trade; open trades count once they close.</p>
+          <p class="sub" id="chartSub">Change since each bot's start, in % of its starting money, so the $5,000 bots, the $1,000 dollar bot and the $500 wallet compare fairly. Every bot pays XM's spread. Each step is a closed trade; open trades count once they close.</p>
         </div>
         <div class="legend" id="legend">
           <span style="--c:var(--c-ta)"><i style="height:4px"></i><b style="color:var(--text);font-weight:600">Chart reader · 5 markets</b></span>
@@ -682,9 +683,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <p class="read"><b>How to read the link:</b> +1 means the market always moves the same way as the dollar, −1 always the opposite way, 0 no link at all. Under 0.3 either way is weak: the dollar explains less than a tenth of the market's moves. The dollar bot trades a market only when its link is at least 0.3 either way over 30 days, still pointing the same way over the last 7 days, and the dollar has moved at least 0.1% in 24 hours.</p>
     </section>
 
-    <section class="card mainonly">
+    <section class="card mainonly" id="howBotsCard">
       <details class="how">
-        <summary>How the three bots work</summary>
+        <summary id="howBotsSum">How the bots work</summary>
         <p class="how-p">The <b>chart reader</b> is the main bot, in two versions with $5,000 of paper money each. It does not use Tradepedia: it finds its own trades with Elliott waves. Since 8 Dec it reads the big picture first (the daily and 4-hour charts), then looks for the entry, and lets profits run with a trailing stop. <b>Version 1</b> trades gold, silver, the Nasdaq, crude oil and Bitcoin. <b>Version 2</b> (since 8 Dec) uses the same rule on the markets ChatGPT graded A+ in its watchlist (its top 20, since the night of 8 Dec; it started on all 41 that XM offers): the same five plus the S&amp;P 500, the Dow, the DAX, the Nikkei, the dollar index, copper, Ethereum, Nvidia, Apple, Microsoft and Amazon. It reads the four A+ currencies but does not trade them. One smaller test runs beside them: the <b>dollar bot</b> sees the same Tradepedia signals as the desk and decides by itself whether to trade, on its own $1,000, by following the <b>US dollar</b>. The point is to see which one would actually make money. The model bot and the learned points bot were removed on the night of 8 Dec; their open trades closed at the last price then. On 9 Dec both chart readers were checked against two trading books (Wilder's <i>New Concepts in Technical Trading Systems</i> and Frost &amp; Prechter's <i>Elliott Wave Principle</i>) and KG Trading's latest videos: version 1 now exits on Wilder's volatility stop, version 2 locks in break-even once a trade is one stop distance in profit. Every other tool from the books was tested too and left out because it did not hold up (the table under each version shows them).</p>
         <ul class="rules">
           <li><b>When it buys or sells</b>Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the daily and 4-hour trends both agree with the trade, the price is in a likely wave 2 or wave 4 pullback that shows RSI divergence or sits in the Fibonacci golden zone, and the last candle is not against it. Its stop starts where the wave count would be proven wrong, and it skips the trade when XM's spread would be more than a tenth of that stop distance. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way.</li>
@@ -694,9 +695,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       </details>
     </section>
 
-    <section class="card mainonly">
+    <section class="card mainonly" id="howFairCard">
       <details class="how">
-        <summary>How the experiment stays fair</summary>
+        <summary>How the test stays fair</summary>
         <ul>
           <li>A signal the desk only saw after Tradepedia had already ended it is never traded.</li>
           <li>Trades open at Tradepedia's entry price at the moment of activation. A buy pays XM's spread on the way in, a sell on the way out, exactly like the desk's paper account.</li>
@@ -786,7 +787,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     c5v3: ['Chart reader 5 V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'your rules'],
     apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit + break-even at +1R + step lock from +2R'],
     apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder + break-even at +1R + step lock from +2R'],
-    w500: ['$500 test', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
+    w500: ['$500 wallet', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
     ewp: ['Chart reader EWP Udemy', 'Elliott wave + dollar + EW Masterclass', '41 markets · M15–D1', 'half at the Elliott target, stop follows the waves'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
     usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
@@ -810,7 +811,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first; the scalper was removed 14 Dec (user: "remove both scalper bots")
   const OTHERS = [];                   // small cards under them (Tradepedia V1 moved to the Tradepedia tab 14 Dec; Dollar V1 expanded 15 Dec)
   const NAMES = { ewp: 'Chart reader EWP Udemy', w500: '$500 wallet test', lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
-  const SHORT = { ewp: 'EWP Udemy', w500: '$500 test', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
+  const SHORT = { ewp: 'EWP Udemy', w500: '$500 wallet', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: "Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree; since 9 Dec it exits on Wilder's volatility stop",
     ta41: "The same entries on the 20 markets ChatGPT graded A+: indexes, metals, oil, crypto and big US stocks (currencies read, not traded); trailing stop with a break-even lock since 9 Dec",
     sc: "Your short-candle reversal plan, tuned for about 20 trades a day: a tiny 5-minute candle at a 12-candle extreme, out at the day's average price; since 11 Dec also the colour fade (a tiny candle traded against its colour, out after 30 minutes). Since 14 Dec it pays XM's spread, like the other bots (it paid none before)" };
@@ -920,41 +921,57 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     row.classList.toggle('open', on); b.setAttribute('aria-expanded', String(on));
   });
   const heroId = (b) => (b === 'ta' ? 'heroChart' : `heroChart-${b}`);
+  const dbgStrip = (openList, eq, extra) => {
+    const openRisk = (openList || []).reduce((s, p) => s + (Number(p.risk_amount) || 0), 0);
+    const riskPct = eq > 0 ? (openRisk / eq) * 100 : 0;
+    const hot = riskPct >= 16;
+    return `<div class="dbg-strip" role="status" aria-label="Risk telemetry">
+      <span>Open risk: <b class="${hot ? 'hot' : ''}">${usd(openRisk)} (${riskPct.toFixed(1)}% / 20% max)</b></span>
+      <span>Feed: <b class="ok">XM live</b></span>
+      ${extra ? `<span>${extra}</span>` : ''}
+    </div>`;
+  };
   function heroCard(b) {
-    const f = botFacts(b);
-    return `<article class="card bot hero" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
+    const f = botFacts(b), D = f.d, chg = D.equity - f.start;
+    const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}</div>
+        <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
+        <div class="pl ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</div><button class="why-btn sm" type="button" data-why="${esc(p.id)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
+    const ACTW = { took: 'took it', 'took-extra': 'extra trade', blocked: 'held back', 'extra-blocked': 'held back', passed: 'passed', 'no-score': 'no reading' };
+    const recent = (D.log || []).filter((e) => e.act !== 'extra-blocked').slice(0, 5);
+    return `<article class="card bot hero v3" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
       <div class="hero-main">
-        <div class="bot-head">
-          <div>
-            <p class="eyebrow">${FAM ? famEye(b, 'main bot') : b === 'ta' ? 'Main bot · version 1' : 'Main bot · version 2'}</p>
-            <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${titleOf(b)}</h2></div>
-            <p class="sub">${FOLLOWS[b]}</p>${stepNote(b)}
-          </div>
-          ${f.pill}
-        </div>
-        <div>
-          <div class="label">Balance</div>
-          <div class="big">${usd(f.d.balance)}</div>
-          <div class="big-sub">${f.since}</div>
-        </div>
-        <dl class="stats">
+        <div class="bot-head o1"><div>
+          <p class="eyebrow">${FAM ? famEye(b, 'main bot') : b === 'ta' ? 'Main bot · version 1' : 'Main bot · version 2'}</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${titleOf(b)}</h2></div>
+          <p class="sub">${FOLLOWS[b]}</p>${stepNote(b)}
+        </div>${f.pill}</div>
+        <div class="o2"><div class="label">Account value</div><div class="big">${usd(D.equity)}</div>
+          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(f.start)}${S.meta && S.meta.bots_started && S.meta.bots_started[b] ? ` since ${when(S.meta.bots_started[b])}` : ''} · balance ${usd(D.balance)}</div></div>
+        <dl class="stats o3">
           <div><dt>Closed trades</dt><dd>${f.closed.length}</dd></div>
           <div><dt>Won</dt><dd>${wonTxt(f)}</dd></div>
-          <div><dt>Open now</dt><dd>${f.d.open.length}</dd></div>
+          <div><dt>Open now</dt><dd>${D.open.length}</dd></div>
           <div><dt>Per trade</dt><dd class="${tone(f.avg)}">${f.avg == null ? '–' : usd(f.avg, true)}</dd></div>
         </dl>
-        ${f.daily}
-        <p class="funnel">${f.funnel}</p>
-        ${f.check ? `<p class="check">${f.check}</p>` : ''}
+        <div class="o3">${dbgStrip(D.open, D.equity, D.nospread && D.nospread.closed ? `Spread cost: <b>${usd(D.nospread.cost)}</b>` : '')}</div>
+        <div class="o3">${f.daily}</div>
+        <p class="funnel o3">${f.funnel}</p>
+        ${f.check ? `<p class="check o3">${f.check}</p>` : ''}
+        ${f.table ? `<details class="rules-box o3"><summary>Markets &amp; rule tests</summary>${f.table}</details>` : ''}
         ${f.why}
       </div>
       <div class="hero-side">
-        <div>
-          <h3 class="mini">Balance since it started</h3>
-          <p class="sub">In dollars. Each step is a closed trade.</p>
-        </div>
-        <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="${NAMES[b]}: balance since it started"></div>
-        ${f.table}
+        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">In dollars. Each step is a closed trade.</p></div>
+        <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="${NAMES[b]}: balance since it started"></div></div>
+        <section class="v3-sec o4" aria-labelledby="ot-${b}">
+          <div class="v3-head"><h3 class="mini" id="ot-${b}">Open trades${D.open.length ? ` (${D.open.length})` : ''}</h3></div>
+          ${D.open.length ? `<ul class="v3-trades">${D.open.slice(0, 6).map(row).join('')}</ul>${D.open.length > 6 ? `<p class="sub" style="margin:0">The 6 newest of ${D.open.length}; all of them: "${esc(VER[b] || SHORT[b])}" in Trades and decisions below.</p>` : ''}` : '<p class="sub" style="margin:0">No open trades.</p>'}
+        </section>
+        <section class="v3-sec o5" aria-labelledby="ld-${b}">
+          <div class="v3-head"><h3 class="mini" id="ld-${b}">Latest decisions</h3></div>
+          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${ACTW[e.act] || esc(e.act)}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
+          <p class="sub" style="margin:0">Every trade and decision: "${esc(VER[b] || SHORT[b])}" in Trades and decisions below.</p>
+        </section>
       </div>
     </article>`;
   }
@@ -1321,7 +1338,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     for (let i = 1; i < order.length; i++) if (order[i].y - order[i - 1].y < 18) order[i].y = order[i - 1].y + 18;
     const endY = Object.fromEntries(order.map((o) => [o.b, o.y]));
     const label = (b) => (W < 560 ? '' : `<circle cx="${x(now)}" cy="${y(lines[b].at(-1)[1])}" r="4" fill="${COLOR[b]}" stroke="var(--surface)" stroke-width="2"/>
-      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"${isTa(b) ? '' : ' opacity=".8"'}><tspan font-weight="${isTa(b) ? 700 : 500}">${SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
+      <text x="${x(now) + 10}" y="${endY[b] + 4}" font-size="13" fill="var(--text)"${isTa(b) ? '' : ' opacity=".8"'}><tspan font-weight="${isTa(b) ? 700 : 500}">${FAM && VER[b] ? VER[b] : SHORT[b]}</tspan> ${pctS(lines[b].at(-1)[1], 1)}</text>`);
     const any = CB.some((b) => lines[b].length > 1);
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
       ${grid}
@@ -1701,9 +1718,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'w500' && x !== 'ewp' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
     }
     if (!rows.length) { box.hidden = true; return; }
-    const tot = rows.reduce((a, r) => a + r.sum, 0), n = rows.reduce((a, r) => a + r.n, 0), w = rows.reduce((a, r) => a + r.w, 0), l = rows.reduce((a, r) => a + r.l, 0);
+    const tot = rows.reduce((a, r) => a + r.sum, 0), n = rows.reduce((a, r) => a + r.n, 0), w = rows.reduce((a, r) => a + r.w, 0), l = rows.reduce((a, r) => a + r.l, 0), fl = Math.max(0, n - w - l);
     const openN = rows.reduce((a, r) => a + r.openN, 0), openP = rows.reduce((a, r) => a + r.openP, 0);
     const ranked = rows.slice().sort((a, b) => b.pct - a.pct), active = ranked.filter((r) => r.n), best = active[0], worst = active[active.length - 1];
+    const allPos = ranked.every((r) => r.pct >= 0);
     const mx = Math.max(0.5, ...ranked.map((r) => Math.abs(r.pct)));
     const pc = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%`;
     const from = new Date(SINCE_MON).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -1712,15 +1730,15 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div style="position:relative">
         <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM === 'w500' ? '$500 wallet' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
         <div class="big2">${usd(tot, true)}</div>
-        <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
+        <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${fl ? `, ${fl} flat` : ''}${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="lk-chips">
           <span class="lk-chip">Open now: ${openN} trade${openN === 1 ? '' : 's'}${rows.some((r) => r.openKnown) ? `, ${usd(openP, true)}` : ''}</span>
-          ${best ? `<span class="lk-chip">Best: ${esc(best.name)} ${pc(best.pct)}</span>` : ''}
+          ${best && active.length > 1 ? `<span class="lk-chip">Best: ${esc(best.name)} ${pc(best.pct)}</span>` : ''}
           ${worst && worst !== best ? `<span class="lk-chip">Weakest: ${esc(worst.name)} ${pc(worst.pct)}</span>` : ''}
         </div>
       </div>
-      <div class="lk-lead" role="list" aria-label="Bots ranked by profit since Mon 2pm as a share of their starting money">
-        ${ranked.map((r) => `<button type="button" role="listitem" data-lkgo="${esc(r.el)}" title="Go to ${esc(r.name)}"><span class="nm">${esc(r.name)}</span><span class="tr"><span class="bar2 ${r.pct >= 0 ? 'up' : 'dn'}" style="width:${((Math.abs(r.pct) / mx) * 50).toFixed(1)}%"></span></span><span class="v">${pc(r.pct)}</span></button>`).join('')}
+      <div class="lk-lead${allPos ? ' pos-only' : ''}" role="list" aria-label="Bots ranked by profit since Mon 2pm as a share of their starting money">
+        ${ranked.map((r) => `<button type="button" role="listitem" data-lkgo="${esc(r.el)}" title="Go to ${esc(r.name)}"><span class="nm">${esc(r.name)}</span><span class="tr"><span class="bar2 ${r.pct >= 0 ? 'up' : 'dn'}" style="width:${((Math.abs(r.pct) / mx) * (allPos ? 100 : 50)).toFixed(1)}%"></span></span><span class="v">${pc(r.pct)}</span></button>`).join('')}
       </div>
     </div>`;
   }
@@ -1740,6 +1758,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
+    if (EMBED) window.parent.postMessage({ frameStatus: last ? `Bots running on XM prices · checked ${clock(last)}${stale ? ' (late)' : ''}` : 'Waiting for first check', frameDot: $('dot').className }, location.origin);
     if (FAM) renderFam(); else $('bots').innerHTML = heroCard('ta') + heroCard('ta41') + usdCard();
     const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
     $('others').innerHTML = OTHERS.map(miniCard).join('');
@@ -2363,7 +2382,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       return `<b>This week (7–11 Dec)</b>, replayed on the desk's recorded Tradepedia signals at $20 risk: ${t.weekN} trades, ${t.won}% won, <b class="${tone(t.week)}">${usd(t.week, true)}</b>${t.note ? ` (${esc(t.note)})` : ''}.${v1}`;
     }
     const v1 = t.v1 ? ` Version 1: ${per10(t.v1.pick)} / ${per10(t.v1.unseen)}, this week ${usd(t.v1.week, true)}.` : '';
-    return `<b>Two-year test</b>, per $10 risked${t.nospread ? ` (tested without the spread; with it: ${per10(t.withSpread ? t.withSpread.unseen : null)} unseen. It pays XM's spread since 14 Dec)` : " after XM's spread"}: ${per10(t.pick)} on Jul 2024–May 2026, <b>${per10(t.unseen)}</b> ±${(t.se || 0).toFixed(2)} on Jun–Dec 2026 (unseen). <b>This week</b> (7–11 Dec): ${t.weekN} trades, <b class="${tone(t.week)}">${usd(t.week, true)}</b>.${v1}`;
+    return `<b>Two-year test</b>, per $10 risked${t.nospread ? ` (tested without the spread; with it: ${per10(t.withSpread ? t.withSpread.unseen : null)} unseen. It pays XM's spread since 14 Dec)` : " after XM's spread"}: ${per10(t.pick)} on Jul 2024–May 2026, <b>${per10(t.unseen)}</b> ±${(t.se || 0).toFixed(2)} on Jun–Dec 2026 (unseen). <b>Lab week</b> (7–11 Dec): ${t.weekN} trades, <b class="${tone(t.week)}">${usd(t.week, true)}</b>.${v1}`;
   }
   function xvForm() {
     const st = XV.settings, risks = [0.5, 1, 1.5, 2, 3];
@@ -2529,19 +2548,20 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
           <div><dt>Risk a trade</dt><dd>${usd(B.balance * B.risk / 100)}</dd></div>
         </dl>
+        <div class="o3">${dbgStrip(B.open, B.equity, 'Daily D1 check · 4 markets')}</div>
         ${B.test ? `<p class="xv-test o3">${xvTest('w500', B.test)}</p>` : ''}
       </div>
       <div class="hero-side">
         <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
-        <div class="hero-chart" id="w500Chart" role="img" aria-label="$500 wallet test: balance since it started"></div></div>
+        <div class="hero-chart" id="w500Chart" role="img" aria-label="$500 wallet: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="w5ot">
           <div class="v3-head"><h3 class="mini" id="w5ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
           ${B.open.length ? `<ul class="v3-trades">${B.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It judges its 4 daily charts once a day, just after midnight UTC.</p>'}
         </section>
         <section class="v3-sec o5" aria-labelledby="w5ld">
           <div class="v3-head"><h3 class="mini" id="w5ld">Latest decisions</h3></div>
-          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${e.act === 'took' ? 'took it' : e.act === 'blocked' ? 'held back' : 'passed'}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
-          <p class="sub" style="margin:0">Every trade and decision: "$500 test" in Trades and decisions below.</p>
+          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => { const W5ACT = { took: 'took it', blocked: 'held back', closed: 'closed by you', 'day-target': 'day target', passed: 'passed' }; return `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${W5ACT[e.act] || esc(e.act || 'noted')}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`; }).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
+          <p class="sub" style="margin:0">Every trade and decision: "$500 wallet" in Trades and decisions below.</p>
         </section>
       </div>
     </article>`;
@@ -2736,7 +2756,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   function famLegend(CB) {
     const lg = $('legend'); if (!lg) return;
     lg.innerHTML = CB.map((b) => `<span style="--c:${COLOR[b]}"><i></i><b style="color:var(--text);font-weight:600">${esc(VER[b])}</b></span>`).join('') + '<span><i class="dash"></i>Start (0%)</span>';
-    const t = $('chartTitle'); if (t) t.textContent = `Every ${FAMS[FAM]} version, side by side`;
+    const single = CB.length <= 1;
+    const t = $('chartTitle'); if (t) t.textContent = single ? `${FAMS[FAM]} · balance change (%)` : `Every ${FAMS[FAM]} version, side by side`;
+    const sub = $('chartSub'); if (sub) sub.textContent = single
+      ? `Change since ${FAMS[FAM]} started, in % of its starting balance, after XM's spread. Each step is a closed trade.`
+      : `Compare each ${FAMS[FAM]} version since its start, in % of its starting balance, after XM's spread. Each step is a closed trade.`;
+    const hb = $('howBotsCard'), hf = $('howFairCard');
+    if (hb) hb.hidden = FAM === 'w500' || FAM === 'ewp';
+    if (hf) hf.hidden = FAM === 'w500' || FAM === 'ewp';
   }
   function famSeg() {
     const seg = document.querySelector('.trades-head .seg'); if (!seg || !FAM) return;
@@ -2768,6 +2795,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
           <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
         </dl>
+        <div class="o3">${dbgStrip(B.open, B.equity)}</div>
         ${q != null ? `<p class="funnel daily o3"><b class="${q >= 20 ? 'pos' : ''}">Today: ${q} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
         ${B.test ? `<p class="xv-test o3">${xvTest(b, B.test)}</p>` : ''}
       </div>
@@ -2844,6 +2872,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
+    if (EMBED) window.parent.postMessage({ frameStatus: last ? `Bots running on XM prices · checked ${clock(last)}${stale ? ' (late)' : ''}` : 'Waiting for first check', frameDot: $('dot').className }, location.origin);
     drawV3();
     tryOpen();
     lookHero();
@@ -2875,15 +2904,31 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
   $('checkBtn').addEventListener('click', async () => {
     const b = $('checkBtn'); b.disabled = true; b.textContent = 'Checking…';
+    let msg = '', isErr = false;
     try {
       const j = await api('run', 'POST');
       S = j.state;
       if (VIEW === 'main') render(); else { if (VIEW === 'versions') refreshAsst(); await refreshXV(); }
       const r = VIEW === 'main' ? j.run || {} : j.xv || {};
-      toast(r.skipped ? 'A check is already running. Try again in a minute.' : r.error ? `The new versions could not check: ${r.error}` : `Checked: ${r.signals || 0} new signals, ${r.opened || 0} trades opened, ${r.closed || 0} closed`);
-    } catch (e) { if (e.message !== 'locked') toast(`Check failed: ${e.message}`); }
-    finally { b.disabled = false; b.textContent = 'Check now'; }
+      msg = r.skipped ? 'A check is already running. Try again in a minute.' : r.error ? `The new versions could not check: ${r.error}` : `Checked: ${r.signals || 0} new signals, ${r.opened || 0} trades opened, ${r.closed || 0} closed`;
+      if (r.error) isErr = true;
+      toast(msg);
+    } catch (e) { if (e.message !== 'locked') { isErr = true; msg = `Check failed: ${e.message}`; toast(msg); } }
+    finally {
+      b.disabled = false; b.textContent = 'Check now';
+      if (EMBED) window.parent.postMessage({ checkDone: true, checkMsg: msg, checkErr: isErr }, location.origin);
+    }
   });
+  if (EMBED) {
+    window.addEventListener('message', (e) => {
+      if (e.origin === location.origin && e.data && e.data.checkNow) $('checkBtn').click();
+    });
+    if ('ResizeObserver' in window) {
+      let lastH = 0;
+      const sendH = () => { const h = document.body.scrollHeight; if (h > 100 && Math.abs(h - lastH) > 4) { lastH = h; window.parent.postMessage({ frameHeight: h, frameId: 'botsFrame' }, location.origin); } };
+      new ResizeObserver(sendH).observe(document.body);
+    }
+  }
   // ---- Upstash bandwidth guard (13 Dec 2026): refresh only while someone is here. On its own page: stops after 10 minutes
   // with no mouse/key/touch/scroll. Inside the desk (/trade tabs): also only while its tab is the one on screen.
   const IDLE_MS = 10 * 60000;   // EMBED is set at the top of the page

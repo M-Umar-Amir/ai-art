@@ -36,6 +36,7 @@
   }
 }
 *{box-sizing:border-box}
+html{color-scheme:light dark}
 html,body{margin:0}
 body{font:16px/1.5 var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
 button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
@@ -71,6 +72,7 @@ button{cursor:pointer}
 .seg button{border:0;background:transparent;min-height:36px;padding:0 14px;border-radius:9px;font-size:14px;font-weight:600;color:var(--text-2);white-space:nowrap}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .seg.small button{min-height:32px;font-size:13px;padding:0 10px}
+.ctl-grp{display:inline-flex;align-items:center;gap:8px;flex-wrap:nowrap;white-space:nowrap}
 .ctl-lbl{font-size:13px;color:var(--text-2)}
 
 /* ---- cards ---- */
@@ -216,10 +218,12 @@ td .mini i{position:absolute;top:0;bottom:0}
 
   <div class="controls" role="group" aria-label="Period">
     <div class="seg" id="range" role="group" aria-label="Period"></div>
-    <span class="ctl-lbl">Count trades by</span>
-    <div class="seg small" id="by" role="group" aria-label="Count trades by">
-      <button type="button" data-by="c" aria-pressed="true">when they closed</button>
-      <button type="button" data-by="o" aria-pressed="false">when they opened</button>
+    <div class="ctl-grp">
+      <span class="ctl-lbl">Count trades by</span>
+      <div class="seg small" id="by" role="group" aria-label="Count trades by">
+        <button type="button" data-by="c" aria-pressed="true">when they closed</button>
+        <button type="button" data-by="o" aria-pressed="false">when they opened</button>
+      </div>
     </div>
   </div>
 
@@ -352,7 +356,7 @@ td .mini i{position:absolute;top:0;bottom:0}
 
   function heroHtml(per) {
     const R = R0(), tot = per.reduce((a, x) => a + x.s.sum, 0), n = per.reduce((a, x) => a + x.s.n, 0);
-    const w = per.reduce((a, x) => a + x.s.w, 0), l = per.reduce((a, x) => a + x.s.l, 0);
+    const w = per.reduce((a, x) => a + x.s.w, 0), l = per.reduce((a, x) => a + x.s.l, 0), fl = Math.max(0, n - w - l);
     const openP = per.reduce((a, x) => a + x.b.open.reduce((s, p) => s + (p.pnl || 0), 0), 0), openN = per.reduce((a, x) => a + x.b.open.length, 0);
     const ranked = per.filter((x) => x.s.n || x.b.open.length).sort((a, b) => (b.s.pct || 0) - (a.s.pct || 0));
     const best = ranked[0], worst = ranked[ranked.length - 1];
@@ -361,7 +365,7 @@ td .mini i{position:absolute;top:0;bottom:0}
       <div style="position:relative">
         <div class="lbl">All bots · ${esc(R.t)}</div>
         <div class="big num">${sgn(tot)}</div>
-        <p class="line">${n} closed trade${n === 1 ? '' : 's'} ${esc(R.sub)}; ${w} won, ${l} lost${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
+        <p class="line">${n} closed trade${n === 1 ? '' : 's'} ${esc(R.sub)}; ${w} won, ${l} lost${fl ? `, ${fl} flat` : ''}${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="chips">
           <span class="chip num">Open now: ${openN} trade${openN === 1 ? '' : 's'}${per.some((x) => x.b.open.some((p) => p.pnl != null)) ? `, ${sgn(openP)}` : ''}</span>
           ${best && best.s.n ? `<span class="chip">Best: ${esc(best.b.name)} ${pctS(best.s.pct, 2)}</span>` : ''}
@@ -599,6 +603,11 @@ td .mini i{position:absolute;top:0;bottom:0}
   });
   // the age label ticks along without reading anything
   setInterval(() => { if (SNAP && SNAP.at) $('staleT').textContent = `Updated ${ago(SNAP.at)}`; }, 60000);
+  if (document.documentElement.classList.contains('embed') && 'ResizeObserver' in window) {
+    let lastH = 0;
+    const sendH = () => { const h = document.body.scrollHeight; if (h > 100 && Math.abs(h - lastH) > 4) { lastH = h; window.parent.postMessage({ frameHeight: h, frameId: 'insFrame' }, location.origin); } };
+    new ResizeObserver(sendH).observe(document.body);
+  }
   boot();
 })();
 </script>

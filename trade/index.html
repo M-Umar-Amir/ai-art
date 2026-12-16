@@ -47,6 +47,7 @@
   }
 }
 *{box-sizing:border-box}
+html{color-scheme:light dark}
 html,body{margin:0}
 body{font:16px/1.5 var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
 button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
@@ -63,7 +64,13 @@ a{color:var(--blue-text)}
    (position:fixed) inside the bar. */
 .bar{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--sep);padding-top:env(safe-area-inset-top)}
 .bar::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bar);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px)}
-.bar-in{max-width:1240px;margin:0 auto;padding:12px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:16px}
+.bar-in{max-width:1240px;margin:0 auto;padding:12px 16px;display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);align-items:center;gap:12px 16px}
+@media (min-width:768px) and (max-width:1120px){
+  .bar-in{grid-template-columns:minmax(0,1fr) auto}
+  #tabs{grid-column:1 / -1;order:3;justify-self:center;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  #tabs::-webkit-scrollbar{display:none}
+  .tabs button,.tabs .tab-link{padding:0 11px;font-size:13.5px}
+}
 .bar-in>.btn{justify-self:end}
 .brand{min-width:0}
 .bar h1{margin:0;line-height:1;font-size:inherit}
@@ -133,8 +140,10 @@ body.on-signals .layout{max-width:none;padding:0}
 .st.taken{background:var(--green-soft);color:var(--green)} .st.asked{background:var(--fill-2);color:var(--text)}
 .st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
 @media (max-width:767px){.ms-stats{grid-template-columns:repeat(2,1fr)}.ms-bot{grid-template-columns:1fr auto}.ms-bot .ms-why{grid-column:1/-1;order:3}.sig-head h2{font-size:20px}}
-#insFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
-#botsFrame,#tpFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
+body[data-tab="insights"] #scanBtn,body[data-tab="signals"] #scanBtn{display:none}
+#p-bots,#p-insights{min-width:0}
+body.on-bots .layout,body.on-insights .layout{padding-top:16px}
+#insFrame,#botsFrame,#tpFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
 .brief{font-size:13px;color:var(--text-2);margin:0 0 10px;max-width:60ch}.brief b{color:var(--text);font-weight:650}
 
 /* ---------- surfaces ---------- */
@@ -179,10 +188,11 @@ h2.group:first-child{margin-top:8px}
 .tabs .tab-link .go{font-size:12px;opacity:.7}
 .tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .tabs .short{display:none}
-/* the Insights tab in the Insights page's gradient (user 15 Dec) */
-#t-insights .tl{background:linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2);-webkit-background-clip:text;background-clip:text;color:transparent}
-.tabs #t-insights[aria-selected="true"]{background:linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2);box-shadow:0 4px 14px rgba(94,92,230,.35)}
-.tabs #t-insights[aria-selected="true"] .tl{background:none;color:#fff}
+#t-insights:hover .tl,#t-insights:focus-visible .tl{background:linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2);-webkit-background-clip:text;background-clip:text;color:transparent}
+#t-insights svg{stroke:currentColor}
+#t-insights[aria-selected="true"]{background:linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2);box-shadow:0 4px 14px rgba(94,92,230,.35)}
+#t-insights[aria-selected="true"] .tl{background:none;color:#fff}
+#t-insights[aria-selected="true"] svg{stroke:#fff}
 @media (max-width:1099px){ .tabs .long{display:none} .tabs .short{display:inline} }
 .tabs .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;text-align:center}
 @media (max-width:767px){
@@ -195,6 +205,7 @@ h2.group:first-child{margin-top:8px}
   .tabs button[aria-selected="true"]{background:transparent;box-shadow:none;color:var(--blue-text)}
   .tabs #t-insights[aria-selected="true"]{background:linear-gradient(135deg,rgba(10,132,255,.14),rgba(191,90,242,.16));box-shadow:none}
   .tabs #t-insights[aria-selected="true"] .tl{background:linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .tabs #t-insights[aria-selected="true"] svg{stroke:url(#insG)}
   .tabs .badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;line-height:18px;font-size:11px;padding:0 5px}
   .layout{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 }
@@ -633,7 +644,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="usd" id="t-usd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-1-1.7-1.5-3-1.5-1.8 0-3 .9-3 2.2 0 3 6 1.6 6 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.2-1.6M12 6v1.7M12 16.5v1.5"/></svg><span class="tl">Dollar</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="w500" id="t-w500"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/><path d="M6 6l9-3 1.5 3"/></svg><span class="tl">$500</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="ewp" id="t-ewp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 16l4-7 3 4 4-9 3 8 2-3 4 7"/></svg><span class="tl">EWP</span></button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="p-insights" tabindex="-1" data-tab="insights" id="t-insights"><svg viewBox="0 0 24 24" fill="none" stroke="url(#insG)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="insG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A84FF"/><stop offset=".55" stop-color="#5E5CE6"/><stop offset="1" stop-color="#BF5AF2"/></linearGradient></defs><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="tl">Insights</span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-insights" tabindex="-1" data-tab="insights" id="t-insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="insG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A84FF"/><stop offset=".55" stop-color="#5E5CE6"/><stop offset="1" stop-color="#BF5AF2"/></linearGradient></defs><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="tl">Insights</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
       </nav>
@@ -933,7 +944,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // ---- key ----
   function keyFromHash() {
     const k = new URLSearchParams(location.hash.slice(1)).get('k');
-    if (k) { localStorage.setItem('tradeKey', k); history.replaceState(null, '', location.pathname); }
+    if (k) { localStorage.setItem('tradeKey', k); history.replaceState(null, '', location.pathname + location.search); }
     return !!k;
   }
   keyFromHash();
@@ -960,7 +971,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     clearTimeout(timer);
   }
   $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
-  function start() { $('login').hidden = true; $('app').hidden = false; barH(); refresh(); loadInsights();
+  function start() { $('login').hidden = true; $('app').hidden = false; barH(); refresh();
     const q = new URLSearchParams(location.search);
     if (q.get('trade')) openTrade(q.get('trade')); else setTab(q.get('tab') || 'c5', { quiet: true }); }
   // ---- Signals: a setup without a trade (13 Dec, "see why for all"): its chart around the candle, what each bot did and
@@ -1121,7 +1132,6 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     try { INS = await call('insights', null, fresh ? '&fresh=1' : ''); renderInsights(); }
     catch (e) { if (e.message !== 'locked' && $('insights')) $('insights').innerHTML = `<div class="card"><p class="muted" style="margin:0">Insights unavailable: ${esc(e.message)}</p></div>`; }
   }
-  setInterval(() => key && !document.hidden && !idle() && loadInsights(), 60 * 60000);   // hourly (server cache is an hour too)
 
 
   // ---- phone alerts (13 Dec, "Not sure? Ask me": api/_lib/ask.js, /trade/sw.js, /trade/ask) ----
@@ -1131,14 +1141,32 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   async function loadAsk() {
     try {
       const j = await call('ask-list');
-      $('pushPhones').textContent = j.phones.length ? j.phones.map((p) => p.label || 'a phone').join(', ') : 'None yet.';
+      const WORD = { open: 'waiting for you', taken: 'you said yes, opened', no: 'you said no', expired: 'no answer, skipped', refused: 'you said yes, not opened' };
+      const qTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+      const fmtPhoneLabel = (lbl) => String(lbl || 'a phone').replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (_, a, b, y) => {
+        const d = Number(a) > 12 ? new Date(y, b - 1, a) : Number(b) > 12 ? new Date(y, a - 1, b) : new Date(y, b - 1, a);
+        return isNaN(d) ? `${a}/${b}/${y}` : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      });
+      $('pushPhones').textContent = j.phones.length ? j.phones.map((p) => fmtPhoneLabel(p.label)).join(', ') : 'None yet.';
       showTest(j.test);
       if (!j.ready) pushHint('Alerts are not switched on at the server yet (its keys are missing).');
-      const WORD = { open: 'waiting for you', taken: 'you said yes, opened', no: 'you said no', expired: 'no answer, skipped', refused: 'you said yes, not opened' };
-      $('askToday').innerHTML = j.questions.length ? `${j.total} of ${j.limit} today<ul class="ask-list">${j.questions.map((q) => `<li><b>${esc(q.botName)}</b>: ${q.side === 'BUY' ? 'buy' : 'sell'} ${esc(q.market)} · ${esc(WORD[q.status] || q.status)}${q.result && q.status === 'refused' ? ` (${esc(q.result)})` : ''}</li>`).join('')}</ul>` : 'None yet today.';
+      // the same question can be stored more than once (one per bot slot): show it once, with how many times
+      const grp = new Map();
+      for (const q of j.questions) {
+        const k = [q.botName || q.bot, q.side, q.market, q.status].join('|');
+        const g = grp.get(k); if (g) { g.n++; if ((q.asked_at || '') > (g.q.asked_at || '')) g.q = q; } else grp.set(k, { q, n: 1 });
+      }
+      const qs = [...grp.values()];
+      $('askToday').innerHTML = qs.length ? `${qs.length} question${qs.length === 1 ? '' : 's'} today · ${j.total} of ${j.limit} daily slots used<ul class="ask-list">${qs.map(({ q, n }) => {
+        const who = esc(q.botName || q.bot || 'Bot');
+        const what = `${q.side === 'BUY' ? 'buy' : 'sell'} ${esc(q.market || '')}`.trim();
+        const stW = esc(WORD[q.status] || q.status || '');
+        const tmW = qTime(q.asked_at);
+        return `<li><b>${who}</b>: ${what}${stW ? ` · ${stW}` : ''}${tmW ? ` · ${tmW}` : ''}${n > 1 ? ` · asked ${n}×` : ''}${q.result && q.status === 'refused' ? ` (${esc(q.result)})` : ''}</li>`;
+      }).join('')}</ul>` : 'None yet today.';
       const sub = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/trade/').then((r) => r && r.pushManager.getSubscription()).catch(() => null) : null;
       // this phone is on but the server lost it (or it was turned on before the server was ready): register it again
-      if (sub && !j.phones.length) { await call('push-sub', { sub: sub.toJSON(), label: `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString()}` }); $('pushPhones').textContent = 'This phone'; }
+      if (sub && !j.phones.length) { await call('push-sub', { sub: sub.toJSON(), label: `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` }); $('pushPhones').textContent = 'This phone'; }
       $('pushOn').textContent = sub ? 'On for this phone' : 'Turn on';
       $('pushOn').disabled = !!sub;
     } catch (e) { if (e.message !== 'locked') $('askToday').textContent = `Could not load: ${e.message}`; }
@@ -1162,7 +1190,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       // (13 Dec: Turn on hung on the user's phone and nothing reached the server). Wait for this registration instead.
       await swActive(reg);
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(vk) });
-      const label = `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString()}`;
+      const label = `${isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'} · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
       const r = await call('push-sub', { sub: sub.toJSON(), label });
       if (r && r.error) { pushHint(`Could not turn on: ${r.error}`); return; }
       pushHint(''); toast('Alerts are on for this phone'); loadAsk();
@@ -1244,14 +1272,38 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if (changed && !quiet) window.scrollTo(0, 0);
   }
   // The Signals page fills the window under the bar (and above the tab bar on phones).
+  // On desktop (>=768px), embedded bot/insights frames auto-size to their content height so there is only one page scrollbar.
+  const frameHeights = {};
   function sizeFrame() {
     if (!FRAME[tab]) return;
+    const id = FRAME[tab], fr = $(id);
     const nav = $('tabs'), fixed = getComputedStyle(nav).position === 'fixed';
-    $(FRAME[tab]).style.height = Math.max(320, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0)) + 'px';
+    const minH = Math.max(420, window.innerHeight - document.querySelector('.bar').offsetHeight - (fixed ? nav.offsetHeight : 0));
+    if (!fixed && (id === 'botsFrame' || id === 'insFrame') && frameHeights[id] > 0) {
+      fr.style.height = Math.max(minH, frameHeights[id] + 16) + 'px';
+    } else {
+      fr.style.height = minH + 'px';
+    }
   }
   window.addEventListener('resize', sizeFrame);
   // Desk links inside the Signals page switch tabs here instead of loading the desk inside the frame.
-  window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.deskTab) setTab(e.data.deskTab); });
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.deskTab) setTab(e.data.deskTab);
+    if (e.data.frameHeight && e.data.frameId && $(e.data.frameId)) {
+      frameHeights[e.data.frameId] = Number(e.data.frameHeight);
+      if (FRAME[tab] === e.data.frameId) sizeFrame();
+    }
+    if (e.data.frameStatus && FAMT.includes(tab)) {
+      $('statusText').textContent = e.data.frameStatus;
+      if (e.data.frameDot) $('dot').className = e.data.frameDot;
+    }
+    if ('checkDone' in e.data) {
+      const b = $('scanBtn');
+      b.disabled = false; b.textContent = 'Check now';
+      if (e.data.checkMsg) toast(e.data.checkMsg, e.data.checkErr ? 'err' : undefined);
+    }
+  });
   document.addEventListener('click', (e) => { const l = e.target.closest('[data-tab-link]'); if (l) { e.preventDefault(); setTab(l.dataset.tabLink); } });
 
   // ---- render: header + hero ----
@@ -2359,6 +2411,14 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 
   $('scanBtn').addEventListener('click', async () => {
     const b = $('scanBtn'); b.disabled = true; b.textContent = 'Checking…';
+    if (FAMT.includes(tab)) {
+      const fr = $('botsFrame');
+      if (fr && fr.contentWindow) {
+        fr.contentWindow.postMessage({ checkNow: true }, location.origin);
+        setTimeout(() => { if (b.disabled && b.textContent === 'Checking…') { b.disabled = false; b.textContent = 'Check now'; } }, 45000);
+        return;
+      }
+    }
     try { const out = await call('scan', {}), sm = (out && out.summary) || {}, n = (sm.created || []).length;
       toast(n ? `${n} new Tradepedia signal${n === 1 ? '' : 's'} found.` : plain(sm.note || 'Checked: nothing new from Tradepedia.')); } catch (err) { if (err.message !== 'locked') toast(plain(err.message), 'err'); }
     b.disabled = false; b.textContent = 'Check now'; refresh();
