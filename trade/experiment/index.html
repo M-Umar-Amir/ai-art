@@ -473,6 +473,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;z-index:50;max-width:calc(100% - 32px);text-align:center}
 </style>
 <link rel="stylesheet" href="/trade/ios.css">
+<link rel="stylesheet" href="/trade/look.css">
 <script src="/trade/ios.js" defer></script>
 </head>
 <body>
@@ -508,6 +509,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
   <main class="layout">
     <p class="page-note" id="started">Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.</p>
+
+    <section id="lkHero" aria-label="All bots at a glance" hidden></section>
 
     <section class="versonly xv-intro" id="versions" aria-label="The new versions"></section>
 
@@ -768,7 +771,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     w500: ['$500 test', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
     usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
-    usd4: ['Dollar V4', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],
+    usd4: ['Dollar V3', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],
     tp1: ['Tradepedia V1', 'Tradepedia signals', 'their timeframes', '1st target'],
     tp2: ['Tradepedia V2', 'Tradepedia signals', 'their timeframes', '1st target'],
     tp3: ['Tradepedia V3', 'Tradepedia signals (top 5)', 'their timeframes', '1st target'],
@@ -1643,6 +1646,50 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     renderList();
   }));
 
+  // ---- the "All bots" hero on top (16 Dec, client: "design every other panel same as insights"): Insights' hero for the
+  // bots on this view, each one's change since it started as a share of its starting money; tap a bar to go to its card ----
+  function lookHero() {
+    const box = $('lkHero'); if (!box) return;
+    if (VIEW === 'tp') { box.hidden = true; return; }
+    const rows = [], add = (b, name, eq, start, open, el) => { if (Number.isFinite(eq) && start > 0) rows.push({ b, name, eq, start, open, el }); };
+    if (VIEW === 'main') {
+      if (XV && XV.bots.w500) add('w500', '$500 test', XV.bots.w500.equity, XV.bots.w500.start, XV.bots.w500.open.length, 'w500main');
+      if (XV && XV.bots.c5v3) add('c5v3', 'Chart reader 5 V3', XV.bots.c5v3.equity, XV.bots.c5v3.start, XV.bots.c5v3.open.length, 'v3main');
+      if (S && S.bots) for (const b of ['ta', 'ta41', 'usd']) if (S.bots[b]) { const d = S.bots[b]; add(b, SHORT[b] === 'Dollar' ? 'Dollar V1' : SHORT[b], d.equity ?? d.balance, startBal(b), (d.open || []).length, `h-${b}`); }
+    } else if (XV) {
+      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'w500' && !/^tp/.test(x))) add(b, XV.bots[b].short, XV.bots[b].equity, XV.bots[b].start, XV.bots[b].open.length, `xvh-${b}`);
+    }
+    if (!rows.length) { box.hidden = true; return; }
+    for (const r of rows) { r.chg = r.eq - r.start; r.pct = (r.chg / r.start) * 100; }
+    const tot = rows.reduce((a, r) => a + r.chg, 0), money = rows.reduce((a, r) => a + r.start, 0), openN = rows.reduce((a, r) => a + r.open, 0);
+    const ranked = rows.slice().sort((a, b) => b.pct - a.pct), best = ranked[0], worst = ranked[ranked.length - 1];
+    const mx = Math.max(0.5, ...ranked.map((r) => Math.abs(r.pct)));
+    const pc = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%`;
+    box.hidden = false;
+    box.innerHTML = `<div class="lk-hero">
+      <div style="position:relative">
+        <div class="lbl">${VIEW === 'main' ? 'Your bots' : 'New versions'} · since each one started</div>
+        <div class="big2">${usd(tot, true)}</div>
+        <p class="line">${rows.length} bot${rows.length === 1 ? '' : 's'} on ${usd(money)} of paper money, open trades at XM's live prices; ${pc((tot / money) * 100)} overall.</p>
+        <div class="lk-chips">
+          <span class="lk-chip">Open now: ${openN} trade${openN === 1 ? '' : 's'}</span>
+          ${rows.length > 1 ? `<span class="lk-chip">Best: ${esc(best.name)} ${pc(best.pct)}</span>` : ''}
+          ${rows.length > 1 && worst !== best ? `<span class="lk-chip">Weakest: ${esc(worst.name)} ${pc(worst.pct)}</span>` : ''}
+        </div>
+      </div>
+      <div class="lk-lead" role="list" aria-label="Bots ranked by change as a share of their starting money">
+        ${ranked.map((r) => `<button type="button" role="listitem" data-lkgo="${esc(r.el)}" title="Go to ${esc(r.name)}"><span class="nm">${esc(r.name)}</span><span class="tr"><span class="bar2 ${r.pct >= 0 ? 'up' : 'dn'}" style="width:${((Math.abs(r.pct) / mx) * 50).toFixed(1)}%"></span></span><span class="v">${pc(r.pct)}</span></button>`).join('')}
+      </div>
+    </div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-lkgo]'); if (!g) return;
+    const el = document.getElementById(g.dataset.lkgo), card = el && (el.closest('article') || el);
+    if (!card) return;
+    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    card.classList.remove('lk-flash'); void card.offsetWidth; card.classList.add('lk-flash');
+  });
+
   // ---- page ----
   function render() {
     if (S.meta && VIEW === 'main') $('started').textContent = EMBED ? 'All paper money on XM\'s live prices and spreads. Each bot has its own account.' : `Experiment started ${when(S.meta.started_at)}. Paper money only. Separate from the desk: nothing here touches the desk's account, its settings or MT5.`;
@@ -1658,6 +1705,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     drawHero('ta'); drawHero('ta41'); drawHero('usd');
     drawChart();
     renderUsd();
+    lookHero();
     renderList();
   }
   // ---- the Trading Assistant (9 Dec): the client's setups, alerts, chat and record (exp:asst:*, no Tradepedia signals; XM's prices since 10 Dec) ----
@@ -2258,7 +2306,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return L.log.length ? `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${L.log.map((e) => `<tr><td>${when(e.at)}</td><td>${esc(e.symbol || '')}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${esc(e.status)}</td><td>${esc(e.why)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="funnel">No decisions yet.</p>';
   }
   const XV_GROUPS = [['$500 wallet', ['w500'], 'var(--c-ta)'], ['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'],
-    ['Dollar', ['usd2', 'usd3', 'usd4'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
+    ['Dollar', ['usd2', 'usd4'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
   const XV_COLOR = Object.fromEntries(XV_GROUPS.flatMap(([, bs, c]) => bs.map((b) => [b, c])));
   const per10 = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`);
   function xvTest(b, t) {
@@ -2603,7 +2651,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       if (XV.bots.w500) { $('w500main').innerHTML = w500Card(); drawBal('w500Chart', XV.bots.w500); }
       if (bot === 'w500' && S) renderList();
       if (S) drawChart();   // the $500 test's line on "Every bot, side by side"   // its trades are in the main "Trades and decisions" list (14 Dec)
-      $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); return;
+      $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); lookHero(); return;
     }
     // 14 Dec: Chart reader 5 V3 shows on the Bots tab only; Tradepedia V2-V4 on the Tradepedia tab (with V1's card)
     const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'w500' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
@@ -2627,6 +2675,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
     drawV3();
     tryOpen();
+    lookHero();
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-xvbot]');

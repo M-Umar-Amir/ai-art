@@ -11,11 +11,12 @@
 //         Scalper V2 was: the Elliott rule on 15-minute candles with the 1-hour and 4-hour trends agreeing and RSI divergence or the
 //         golden zone; half at the 1st Fibonacci level, rest Wilder (15-minute chart), break-even after. No spread (as Scalper V1).
 //   usd2  Dollar V2: the dollar lean at each closed 4-hour candle, 2% risk, Wilder + half at the 1st Fibonacci level
-//   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec)
+//   usd3  Dollar V3: the same on 1-hour candles (user amendment, 12 Dec). REMOVED 16 Dec (user: "remove dollar bot v3"; V.usd3.removed):
+//         open trades closed once at the last price seen (meta.removed.usd3); xv:usd3:* records kept, nothing trades or shows it.
 //   Double risk (user 14 Dec): the half-half profit bots (c5v2, apv3) risk twice their V1 (sc2 was doubled, then put back to
 //         0.5% the same day with its half moved to the 2nd Fibonacci level: at the 1st a win paid half of what a loss cost) so the lot is big enough to
 //         split in half (Dollar V2/V3 were already at 2%, double Dollar V1's 1%).
-//   usd4  Dollar V4 (user 12 Dec: "max 20 dollar loss on 1000"): V1's own dollar rule on 1-hour candles, trailing stop + break-even,
+//   usd4  Dollar V4, SHOWN AS "Dollar V3" since 16 Dec (user: "rename dollar bot v4 to dollar bot v3"; key stays usd4, same account) (user 12 Dec: "max 20 dollar loss on 1000"): V1's own dollar rule on 1-hour candles, trailing stop + break-even,
 //         each trade sized so its stop loses at most $20 (whatever the balance); since 13 Dec (user: "v4 + 20 trades a day") also the
 //         daily target of 20 trades like the others (extras at 0.25% risk)
 //   tp2   Tradepedia V2: the new profile (Gold, Silver, BTC, Oil, US30, US100, US500, EURUSD, GBPUSD, USDJPY; all timeframes;
@@ -100,9 +101,9 @@ const V = {
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
     about: "The dollar's lean (its 24-hour move of 0.05% or more since 14 Dec, and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. Double risk (2%, Dollar V1 risks 1%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
-  usd3: { kind: 'usd', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
+  usd3: { kind: 'usd', removed: '2026-12-16', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
     about: "The same as V2 on 1-hour candles: double risk (2%, Dollar V1 risks 1%), Wilder's exit with half at the 1st Fibonacci level." },
-  usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V4 ($20 max loss)', short: 'Dollar V4', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
+  usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V3 ($20 max loss)', short: 'Dollar V3', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
     about: "Dollar V1's own rule with a smaller move: the dollar's 24-hour move (0.05% or more since 14 Dec; V1 waits for 0.1%) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
   tp2: { kind: 'tp', removed: true, brief: "Tradepedia's new profile: 9 markets (oil dropped 14 Dec), strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
     about: 'The new profile: Gold, Silver, BTC, US30, US100, US500, EURUSD, GBPUSD, USDJPY (oil dropped on 14 Dec: its oil sells lost); every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },

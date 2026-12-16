@@ -1,0 +1,136 @@
+/* Trade Desk · the Insights look for every panel (16 Dec 2026, client: "design every other panel same as insights, we love it").
+   Loaded LAST on the desk (/trade) and the bots + experiment page (/trade/experiment), after ios.css, so Bots, Experiment,
+   Settings and Signals read like trade/insights: its colours, soft-shadow cards with a violet/blue glow, the blue-violet
+   gradient hero, gradient titles, gradient pill buttons, its segmented controls and KPI tiles. Insights keeps its own copy. */
+
+:root{
+  --bg:#F5F5F7; --surface:#FFFFFF; --fill:#E8E8ED; --fill-2:#F0F0F3; --sep:rgba(0,0,0,.08);
+  --text:#1D1D1F; --text-2:#6E6E73;
+  --blue:#0071E3; --blue-text:#0066CC; --violet:#5E5CE6;
+  --green:#1A7F37; --green-ui:#2DA44E; --green-soft:#E6F4EA;
+  --red:#D70015; --red-soft:#FDECEC; --amber:#B25000; --amber-soft:#FFF3E0;
+  --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.05);
+  --hero:linear-gradient(135deg,#0A84FF 0%,#5E5CE6 55%,#BF5AF2 100%);
+  --card-glow:radial-gradient(120% 90% at 100% 0%,rgba(94,92,230,.10),transparent 60%),radial-gradient(90% 80% at 0% 100%,rgba(10,132,255,.08),transparent 60%);
+  --grad:var(--hero); --tint-blue:color-mix(in srgb,var(--blue) 12%,transparent);
+  --r:18px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0B0B0C; --surface:#1C1C1E; --fill:#2C2C2E; --fill-2:#242426; --sep:rgba(255,255,255,.10);
+    --text:#F5F5F7; --text-2:#A1A1A6; --blue:#0A84FF; --blue-text:#4DA3FF; --violet:#7D7AFF;
+    --green:#30D158; --green-ui:#27A957; --green-soft:#12301C;
+    --red:#FF6961; --red-soft:#3A1715; --amber:#FFB340; --amber-soft:#33250F;
+    --shadow:none;
+    --hero:linear-gradient(135deg,#0A5BD6 0%,#4B49C9 55%,#8E3FC0 100%);
+    --card-glow:radial-gradient(120% 90% at 100% 0%,rgba(125,122,255,.14),transparent 60%),radial-gradient(90% 80% at 0% 100%,rgba(10,132,255,.10),transparent 60%);
+  }
+}
+body{background:var(--bg)}
+body.embed{background:transparent}
+
+/* ---------- titles: the Insights gradient ---------- */
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+  .ios-title,.sig-head h2,body.embed .brand .tag{background:var(--hero);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;width:fit-content;padding-bottom:2px}
+}
+.ios-title,.sig-head h2,body.embed .brand .tag{font-size:31px;line-height:1.15;font-weight:700;letter-spacing:-.02em}
+.sig-head .sub,.page-note,body.embed .status{font-size:14px;color:var(--text-2)}
+
+/* ---------- cards: white, soft shadow, the Insights glow (no colour strip) ---------- */
+.card,.set-group,.ms-card,details.box,.auto-strip{background-color:var(--surface);border-radius:var(--r);box-shadow:var(--shadow)}
+.card,.set-group,.ms-card{background-image:var(--card-glow)}
+.bot,.xv-card,.asst,.bot.hero{border-top:0;background-color:var(--surface);background-image:var(--card-glow);background-size:auto;background-repeat:no-repeat}
+.card h2,.xv-group>h2,.others-head h2{font-size:20px;line-height:1.25;font-weight:700;letter-spacing:-.015em}
+.hero h2{font-size:24px}
+.sub{color:var(--text-2)}
+/* the "Main bot · version 1" badge: a gradient chip */
+.eyebrow{background:var(--hero);color:#fff;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:600;letter-spacing:.04em}
+
+/* ---------- section headings (Settings groups, day headers) like Insights' "Spread watch" ---------- */
+h2.group{font-size:20px;font-weight:700;color:var(--text);text-transform:none;letter-spacing:-.015em;margin:32px 0 12px 4px}
+h2.group:first-of-type{margin-top:8px}
+h2.group .num{font-size:13px;font-weight:600;color:var(--text-2)}
+.ms-day{font-size:13px;font-weight:600;color:var(--text-2);text-transform:none;letter-spacing:0;margin:16px 0 0 4px}
+.xv-group>h2{margin:16px 0 4px}
+
+/* ---------- KPI tiles: the bots' stats ---------- */
+.stats,.xv-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;border-top:0;padding-top:0;margin:0}
+.stats>div,.xv-stats>div{background:var(--fill-2);border-radius:14px;padding:12px 16px;min-width:0}
+.stats dt,.xv-stats dt{font-size:13px;color:var(--text-2)}
+.stats dd,.xv-stats dd{margin:2px 0 0;font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2;font-variant-numeric:tabular-nums}
+.minor .stats dd{font-size:18px}
+@media (max-width:480px){.stats,.xv-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.xv-test,.rules li,.xv-form{border-radius:14px;background:var(--fill-2)}
+
+/* ---------- buttons: the Update button's gradient pill, quiet grey pills for the rest ---------- */
+.btn.primary,#checkBtn,#scanBtn,#msRefresh{background:var(--hero);color:#fff;border:0;border-radius:999px;font-weight:600;box-shadow:0 6px 20px rgba(94,92,230,.30);transition:transform .15s ease,filter .15s ease}
+.btn.primary:hover,#checkBtn:hover,#scanBtn:hover,#msRefresh:hover{filter:brightness(1.08)}
+.btn.primary:active,#checkBtn:active,#scanBtn:active,#msRefresh:active{transform:scale(.97)}
+@media (prefers-color-scheme: dark){.btn.primary,#checkBtn,#scanBtn,#msRefresh{box-shadow:none}}
+.btn:not(.primary):not(.go):not(.danger):not(.armed):not(.link):not(.ghost):not(.ks-buy):not(.ks-sell):not(#checkBtn):not(#scanBtn):not(#msRefresh){background:var(--fill);color:var(--text)}
+.why-btn,.ms-see{background:var(--fill);color:var(--text);border-radius:999px}
+.ms-see.go{background:var(--tint-blue);color:var(--blue-text)}
+
+/* ---------- segmented controls: Insights' period picker ---------- */
+.tabs:not(#tabs),.seg,.segc,.mini-seg{background:var(--fill);border-radius:12px;padding:3px}
+.seg button,.mini-seg button,.segc button,.tabs:not(#tabs) button{border-radius:9px;font-weight:600}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"],.segc button[aria-pressed="true"],.mini-seg button[aria-pressed="true"],.tabs:not(#tabs) button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+@media (prefers-color-scheme: dark){
+  .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.segc button[aria-pressed="true"],.mini-seg button[aria-pressed="true"],.tabs:not(#tabs) button[aria-selected="true"]{background:#3A3A3C;color:#fff;box-shadow:none}
+}
+.segc button[data-side="BUY"][aria-pressed="true"]{color:var(--green)}.segc button[data-side="SELL"][aria-pressed="true"]{color:var(--red)}
+
+/* ---------- filter chips (Signals): Insights' bot picker, the chosen one in the gradient ---------- */
+.filters button{background:var(--surface);border:1px solid var(--sep);border-radius:999px;box-shadow:none;color:var(--text);font-weight:600}
+.filters button[aria-pressed="true"]{background:var(--hero);border-color:transparent;color:#fff;box-shadow:0 6px 18px rgba(94,92,230,.28)}
+.filters button[aria-pressed="true"] *{color:#fff;opacity:.85}
+.ms-bar select,.find input{background:var(--surface);border:1px solid var(--sep);border-radius:12px;box-shadow:none}
+
+/* ---------- the desk's tabs: the open tab is a gradient pill, like Insights' ---------- */
+.tabs#tabs button[aria-selected="true"]{background:var(--hero);color:#fff;box-shadow:0 4px 14px rgba(94,92,230,.35)}
+.tabs#tabs button[aria-selected="true"] .tl{background:none;color:#fff;-webkit-text-fill-color:#fff}
+@media (max-width:767px){
+  .tabs#tabs button[aria-selected="true"]{background:linear-gradient(135deg,rgba(10,132,255,.14),rgba(191,90,242,.16));box-shadow:none;color:var(--violet)}
+  .tabs#tabs button[aria-selected="true"] .tl{background:var(--hero);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+}
+
+/* ---------- Signals: the four numbers become the Insights hero ---------- */
+.ms-stats{background:var(--hero);border-radius:24px;padding:24px;gap:12px;grid-template-columns:1.6fr 1fr 1fr 1fr;position:relative;overflow:hidden;box-shadow:0 12px 40px rgba(94,92,230,.25);color:#fff}
+.ms-stats::before{content:"";position:absolute;inset:-40% -10% auto auto;width:60%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%);pointer-events:none}
+.ms-stats .ms-stat{position:relative;background:rgba(255,255,255,.14);border-radius:14px;box-shadow:none;padding:12px 16px;backdrop-filter:blur(6px)}
+.ms-stats .ms-stat .v{font-family:var(--font);font-size:25px;font-weight:700;letter-spacing:-.02em;color:#fff}
+.ms-stats .ms-stat .v *{color:#fff}
+.ms-stats .ms-stat .l{color:rgba(255,255,255,.88)}
+/* the profit leads, big, like Insights' "All bots" number */
+.ms-stats .ms-stat:last-child{order:-1;background:transparent;backdrop-filter:none;padding:0 8px 0 0}
+.ms-stats .ms-stat:last-child .v{font-size:44px;line-height:1.05;letter-spacing:-.03em}
+.ms-stats .ms-stat:last-child .l{font-size:15px}
+@media (max-width:900px){.ms-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.ms-stats .ms-stat:last-child{grid-column:1/-1}}
+@media (max-width:767px){.ms-stats{grid-template-columns:repeat(3,minmax(0,1fr));padding:16px;border-radius:20px}.ms-stats .ms-stat{padding:10px 12px}.ms-stats .ms-stat .v{font-size:20px}.ms-stats .ms-stat:last-child .v{font-size:36px}}
+@media (prefers-color-scheme: dark){.ms-stats{box-shadow:none}}
+.ms-bot .res{font-family:var(--font);font-weight:700}
+.st{border-radius:999px;padding:2px 10px}
+
+/* ---------- Bots / Experiment: the "All bots" hero on top (built by trade/experiment's lookHero) ---------- */
+.lk-hero{background:var(--hero);color:#fff;border-radius:24px;padding:24px;display:grid;grid-template-columns:1.1fr 1.4fr;gap:24px;position:relative;overflow:hidden;box-shadow:0 12px 40px rgba(94,92,230,.25)}
+@media (prefers-color-scheme: dark){.lk-hero{box-shadow:none}}
+.lk-hero:before{content:"";position:absolute;inset:-40% -10% auto auto;width:60%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%);pointer-events:none}
+.lk-hero .lbl{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.85}
+.lk-hero .big2{font-size:44px;line-height:1.05;font-weight:700;letter-spacing:-.03em;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.lk-hero .line{font-size:15px;opacity:.92;margin:0}
+.lk-hero .lk-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.lk-hero .lk-chip{color:#fff;background:rgba(255,255,255,.16);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
+@media (max-width:800px){.lk-hero{grid-template-columns:1fr;padding:20px}.lk-hero .big2{font-size:36px}}
+.lk-lead{display:flex;flex-direction:column;gap:4px;position:relative;align-self:center}
+.lk-lead button{display:grid;grid-template-columns:112px 1fr 76px;align-items:center;gap:8px;border:0;background:transparent;color:#fff;padding:4px 8px;border-radius:8px;text-align:left;font-size:13px;min-height:32px}
+.lk-lead button:hover{background:rgba(255,255,255,.14)}
+.lk-lead .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.lk-lead .tr{position:relative;height:12px}
+.lk-lead .tr:before{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;border-left:1px dashed rgba(255,255,255,.45)}
+.lk-lead .bar2{position:absolute;top:0;height:12px}
+.lk-lead .bar2.up{left:50%;background:linear-gradient(90deg,rgba(255,255,255,.55),#fff);border-radius:0 4px 4px 0}
+.lk-lead .bar2.dn{right:50%;border-radius:4px 0 0 4px;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.75) 0 3px,rgba(255,255,255,.35) 3px 6px)}
+.lk-lead .v{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.lk-flash{animation:lkFlash 1.2s ease}
+@keyframes lkFlash{0%,40%{box-shadow:0 0 0 3px var(--violet)}100%{box-shadow:var(--shadow)}}
+@media (prefers-reduced-motion: reduce){.lk-flash{animation:none}}

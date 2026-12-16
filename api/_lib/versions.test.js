@@ -168,7 +168,9 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.bots.c5v3.exit, 'fibB');
   assert.equal(st.bots.tp2, undefined);   // Tradepedia V2-V4 removed 15 Dec (user)
   assert.equal(st.bots.sc2, undefined);   // Scalper V2 removed 14 Dec
-  assert.equal(st.order.length, 8);    // - Scalper V2, + the $500 wallet test (14 Dec), - Tradepedia V2-V4 (15 Dec)
+  assert.equal(st.order.length, 7);    // - Scalper V2, + the $500 wallet test (14 Dec), - Tradepedia V2-V4 (15 Dec), - Dollar V3 (16 Dec)
+  assert.equal(st.bots.usd3, undefined);   // Dollar V3 removed 16 Dec (client)
+  assert.equal(st.bots.usd4.short, 'Dollar V3');   // Dollar V4 shown as Dollar V3 since 16 Dec (same bot, key usd4)
   assert.equal(st.bots.w500.balance, 500);
   assert.equal(st.bots.w500.noExtras, true);
   // 15 Dec: the $500 wallet = Dollar V1's rule on 7 tested combinations (no GBPUSD daily)
