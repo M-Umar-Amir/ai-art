@@ -106,7 +106,7 @@
     nav.addEventListener('click', (e) => {
       const b = e.target.closest('[role=tab]');
       if (!b || b.getAttribute('aria-selected') !== 'true') return;
-      const fr = ['c5', 'ap', 'usd', 'ewp'].includes(b.dataset.tab) ? 'botsFrame' : null;   // 16 Dec: family tabs share one frame
+      const fr = ['c5', 'ap', 'usd', 'w500', 'ewp'].includes(b.dataset.tab) ? 'botsFrame' : null;   // 16 Dec: family tabs share one frame
       const w = fr ? document.getElementById(fr).contentWindow : window;
       try { w.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } catch (err) { /* frame not loaded */ }
     }, true);

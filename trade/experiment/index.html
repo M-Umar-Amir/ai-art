@@ -753,8 +753,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ?view=tp (14 Dec, user: "make a new panel at right of experiments named tradepedia"): Tradepedia V1 (the desk's card) + V2-V4
   // 16 Dec (client: "list them in a sequence, Chart 5 V1-V3, Chart A+ V1-V3, Dollar likewise, each its own tab; all versions look
   // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
-  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', ewp: 'EWP · Sir Mudassir trained' };
-  const FAM_BOTS = { c5: ['ta', 'c5v2', 'c5v3'], ap: ['ta41', 'apv2', 'apv3'], usd: ['usd', 'usd2', 'usd4', 'w500'], ewp: ['ewp'] };
+  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', w500: '$500 wallet', ewp: 'EWP · Sir Mudassir trained' };   // 16 Dec (user): $500 wallet its own tab, before EWP
+  const FAM_BOTS = { c5: ['ta', 'c5v2', 'c5v3'], ap: ['ta41', 'apv2', 'apv3'], usd: ['usd', 'usd2', 'usd4'], w500: ['w500'], ewp: ['ewp'] };
   const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2', usd4: 'V3', w500: '$500 wallet', ewp: 'EWP Udemy' };
   let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;
   const famEye = (b, rest) => `${FAMS[FAM]} · ${VER[b]}${rest ? ` · ${rest}` : ''}`;
@@ -1704,7 +1704,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     box.hidden = false;
     box.innerHTML = `<div class="lk-hero">
       <div style="position:relative">
-        <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
+        <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM === 'w500' ? '$500 wallet' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
         <div class="big2">${usd(tot, true)}</div>
         <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="lk-chips">
@@ -2510,7 +2510,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-w500">
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">${FAM ? famEye('w500', "Dollar V1\'s rule on $500") : 'Your bot · $500 wallet'}</p>
+          <p class="eyebrow">${FAM ? 'Your bot · $500 wallet · Dollar V1\'s rule on $500' : 'Your bot · $500 wallet'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">${headHTML('w500')}</h2></div>
           <p class="sub">Dollar V1's rule on daily candles: it trades the way the US dollar's 24-hour move points, on USDCAD, AUDUSD, Dow Jones and EURUSD. Quick profit taking (all at 1R, or half at 0.5R or 1R, then break-even), the rest trails. 2% risk (most trades are the smallest lot, 0.01). Day target: once the account is up 3.25% since midnight UTC, it closes every open trade. Its own trades only; about 2 trades a week.</p>
         </div></div>
