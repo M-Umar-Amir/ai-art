@@ -133,7 +133,7 @@ body.on-signals .layout{max-width:none;padding:0}
 .st.taken{background:var(--green-soft);color:var(--green)} .st.asked{background:var(--fill-2);color:var(--text)}
 .st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
 @media (max-width:767px){.ms-stats{grid-template-columns:repeat(2,1fr)}.ms-bot{grid-template-columns:1fr auto}.ms-bot .ms-why{grid-column:1/-1;order:3}.sig-head h2{font-size:20px}}
-#expFrame,#insFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
+#insFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
 #botsFrame,#tpFrame{display:block;width:100%;height:calc(100vh - 66px);border:0;background:transparent}
 .brief{font-size:13px;color:var(--text-2);margin:0 0 10px;max-width:60ch}.brief b{color:var(--text);font-weight:650}
 
@@ -628,8 +628,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
       </div>
       <nav class="tabs" role="tablist" aria-label="Sections" id="tabs">
-        <button role="tab" type="button" aria-selected="true" aria-controls="p-bots" tabindex="0" data-tab="bots" id="t-bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg><span class="tl">Bots</span></button>
-        <button role="tab" type="button" aria-selected="false" aria-controls="p-experiment" tabindex="-1" data-tab="experiment" id="t-experiment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.6 18.4A1.8 1.8 0 0 0 6.1 21h11.8a1.8 1.8 0 0 0 1.5-2.6L14 9.5V3"/><path d="M7.5 15h9"/></svg><span class="tl">Experiment</span></button>
+        <button role="tab" type="button" aria-selected="true" aria-controls="p-bots" tabindex="0" data-tab="c5" id="t-c5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v3M7 15v5M17 4v5M17 17v3"/><rect x="5" y="7" width="4" height="8" rx="1"/><rect x="15" y="9" width="4" height="8" rx="1"/></svg><span class="tl">Chart 5</span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="ap" id="t-ap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v3M7 15v5"/><rect x="5" y="7" width="4" height="8" rx="1"/><path d="M13 19l3.5-10L20 19M14.2 15.5h4.6M20 4v4M18 6h4"/></svg><span class="tl">Chart A+</span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="usd" id="t-usd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-1-1.7-1.5-3-1.5-1.8 0-3 .9-3 2.2 0 3 6 1.6 6 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.2-1.6M12 6v1.7M12 16.5v1.5"/></svg><span class="tl">Dollar</span></button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="p-bots" tabindex="-1" data-tab="ewp" id="t-ewp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 16l4-7 3 4 4-9 3 8 2-3 4 7"/></svg><span class="tl">EWP</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-insights" tabindex="-1" data-tab="insights" id="t-insights"><svg viewBox="0 0 24 24" fill="none" stroke="url(#insG)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><defs><linearGradient id="insG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A84FF"/><stop offset=".55" stop-color="#5E5CE6"/><stop offset="1" stop-color="#BF5AF2"/></linearGradient></defs><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="tl">Insights</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-settings" tabindex="-1" data-tab="settings" id="t-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg><span class="tl">Settings</span></button>
         <button role="tab" type="button" aria-selected="false" aria-controls="p-signals" tabindex="-1" data-tab="signals" id="t-signals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="12" r="1.6"/></svg><span class="tl">Signals</span></button>
@@ -820,12 +822,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       </div>
     </section>
 
-    <section class="tabpanel" id="p-bots" role="tabpanel" aria-labelledby="t-bots">
-      <iframe id="botsFrame" class="tabframe" title="Your bots: the $500 wallet test, Chart reader 5 V3, Chart reader 5, Chart reader A+ and Dollar"></iframe>
-    </section>
-
-    <section class="tabpanel" id="p-experiment" role="tabpanel" aria-labelledby="t-experiment" hidden>
-      <iframe id="expFrame" title="The experiment: the new versions of every bot and the Trading assistant"></iframe>
+    <section class="tabpanel" id="p-bots" role="tabpanel" aria-labelledby="t-c5">   <!-- 16 Dec (client): one frame for the four family tabs -->
+      <iframe id="botsFrame" class="tabframe" title="Every version of the bot: Chart reader 5, Chart reader A+, Dollar or EWP"></iframe>
     </section>
 
     <section class="tabpanel" id="p-insights" role="tabpanel" aria-labelledby="t-insights" hidden>
@@ -877,8 +875,13 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const CHART_LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/lightweight-charts.standalone.production.js';
   const $ = (id) => document.getElementById(id);
   // the tabs that are pages in a frame (14 Dec: + Tradepedia, V1's card and versions 2-4)
-  const FRAME = { bots: 'botsFrame', experiment: 'expFrame', insights: 'insFrame' };   // 15 Dec: + Insights (user)   // 15 Dec: Tradepedia tab removed (user)
-  const FRAME_SRC = { bots: '/trade/experiment?view=main&embed=1', experiment: '/trade/experiment?embed=1', insights: '/trade/insights?embed=1' };
+  // 16 Dec (client: "each will have its own tab"): Chart 5 / Chart A+ / Dollar / EWP replace Bots and Experiment; one frame, switched by message
+  const FAMT = ['c5', 'ap', 'usd', 'ewp'];
+  const FRAME = { c5: 'botsFrame', ap: 'botsFrame', usd: 'botsFrame', ewp: 'botsFrame', insights: 'insFrame' };   // 15 Dec: + Insights (user)   // 15 Dec: Tradepedia tab removed (user)
+  const FRAME_SRC = { c5: '/trade/experiment?view=c5&embed=1', ap: '/trade/experiment?view=ap&embed=1', usd: '/trade/experiment?view=usd&embed=1', ewp: '/trade/experiment?view=ewp&embed=1', insights: '/trade/insights?embed=1' };
+  // a family tab picked while the frame was still loading: tell it once it has loaded
+  document.getElementById('botsFrame').addEventListener('load', () => { if (FAMT.includes(tab)) document.getElementById('botsFrame').contentWindow.postMessage({ fam: tab }, location.origin); });
+  const famOf = (b) => { const k = String(b).replace(/^xv:/, ''); return ['ta41', 'apv2', 'apv3'].includes(k) ? 'ap' : ['usd', 'usd2', 'usd4', 'w500'].includes(k) ? 'usd' : k === 'ewp' ? 'ewp' : 'c5'; };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const show = (v) => (v === null || v === undefined || v === '' ? '–' : String(v));
   const usd = (v) => (typeof v === 'number' ? v.toLocaleString(undefined, {style:'currency', currency:'USD'}) : '–');
@@ -936,7 +939,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   let key = localStorage.getItem('tradeKey');
   window.addEventListener('hashchange', () => { if (keyFromHash()) { key = localStorage.getItem('tradeKey'); start(); } });
 
-  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'bots', tpFilter = 'all', allClosed = false, insWithState = false;
+  let skew = 0, S = null, INS = null, seen = null, timer = null, tab = 'c5', tpFilter = 'all', allClosed = false, insWithState = false;
   const armed = {};
 
   async function call(op, payload, query = '') {
@@ -958,7 +961,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); if (!key) return; localStorage.setItem('tradeKey', key); start(); });
   function start() { $('login').hidden = true; $('app').hidden = false; barH(); refresh(); loadInsights();
     const q = new URLSearchParams(location.search);
-    if (q.get('trade')) openTrade(q.get('trade')); else setTab(q.get('tab') || 'bots', { quiet: true }); }
+    if (q.get('trade')) openTrade(q.get('trade')); else setTab(q.get('tab') || 'c5', { quiet: true }); }
   // ---- Signals: a setup without a trade (13 Dec, "see why for all"): its chart around the candle, what each bot did and
   // why, and the TradingView link, in the trade sheet ----
   async function openSetup(k) {
@@ -1051,10 +1054,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // the frame opens the trade (on load from ?open=, or by message when it is already there).
   function openTrade(ref) {
     const b = String(ref).split(':').slice(0, -1).join(':') || String(ref).split(':')[0];
-    const t = /^xv:tp/.test(b) ? 'bots' : /^xv:/.test(b) && !['xv:c5v3', 'xv:w500', 'xv:ewp'].includes(b) ? 'experiment' : 'bots';
+    const t = famOf(b);
     const fr = $(FRAME[t]), base = FRAME_SRC[t];
-    if (!fr.getAttribute('src')) { if (t === 'tradepedia') fr.addEventListener('load', () => setTimeout(sendV1, 300), { once: true }); fr.src = `${base}&open=${encodeURIComponent(ref)}`; }
-    else fr.contentWindow.postMessage({ openTrade: ref }, location.origin);
+    if (!fr.getAttribute('src')) fr.src = `${base}&open=${encodeURIComponent(ref)}`;
+    else { fr.contentWindow.postMessage({ fam: t }, location.origin); fr.contentWindow.postMessage({ openTrade: ref }, location.origin); }
     setTab(t);
   }
 
@@ -1105,9 +1108,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   $('backBots').addEventListener('click', () => setTab('tradepedia'));
   function tellFrames() {
     lastTell = Date.now();
-    for (const [t, id] of Object.entries(FRAME)) {
+    for (const id of new Set(Object.values(FRAME))) {
       const fr = $(id); if (!fr || !fr.contentWindow || !fr.getAttribute('src')) continue;
-      fr.contentWindow.postMessage({ deskActive: tab === t && !document.hidden && !idle() }, location.origin);
+      fr.contentWindow.postMessage({ deskActive: FRAME[tab] === id && !document.hidden && !idle() }, location.origin);
     }
   }
   // activity inside a frame keeps the desk awake too
@@ -1209,9 +1212,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   });
 
   // ---- tabs: Trades, Rulebook & model, Settings, Signals (old links: desk/history -> trades, insights -> rulebook) ----
-  const TABS = ['bots', 'experiment', 'insights', 'settings', 'signals'];
+  const TABS = [...FAMT, 'insights', 'settings', 'signals'];
   const PANELS = ['trades', ...TABS];   // Tradepedia V1's full view has no tab of its own: it opens from its card on the Tradepedia tab (14 Dec)
-  const tabName = (t) => ({ desk: 'bots', history: 'bots', v1: 'bots', trades: 'bots', tradepedia: 'bots', rulebook: 'bots', performance: 'bots' }[t] || (PANELS.includes(t) ? t : 'bots'));
+  const tabName = (t) => ({ bots: 'c5', experiment: 'c5', desk: 'c5', history: 'c5', v1: 'c5', trades: 'c5', tradepedia: 'c5', rulebook: 'c5', performance: 'c5' }[t] || (PANELS.includes(t) ? t : 'c5'));
+  const panelOf = (t) => (FAMT.includes(t) ? 'bots' : t);
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('tabs').addEventListener('keydown', (e) => {
     const k = { ArrowRight: 1, ArrowLeft: -1, Home: -9, End: 9 }[e.key]; if (!k) return;
@@ -1224,17 +1228,18 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     for (const x of PANELS) {
       const b = $('t-' + x), on = x === t || (t === 'trades' && x === 'tradepedia');
       if (b) { b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
-      $('p-' + x).hidden = x !== t;
     }
+    for (const x of ['trades', 'bots', 'insights', 'settings', 'signals']) { const pn = $('p-' + x); if (pn) pn.hidden = x !== panelOf(t); }
+    if (FAMT.includes(t)) $('p-bots').setAttribute('aria-labelledby', 't-' + t);
     if (t === 'trades') barH();
     if (t === 'settings') { loadAsk(); loadNotif(); }
     if (t === 'signals') loadMine();
     // the main bots (12 Dec): the experiment page's main view, in a frame (same key in localStorage)
     // the experiment (12 Dec, user: "embed the experiment page into main page"): the new versions, in a frame
     // Tradepedia (14 Dec): V1's card + versions 2-4, in a frame (?view=tp); V1's numbers come from this page (sendV1)
-    if (FRAME[t]) { const fr = $(FRAME[t]); if (!fr.getAttribute('src')) { if (t === 'tradepedia') fr.addEventListener('load', () => setTimeout(sendV1, 300)); fr.src = FRAME_SRC[t]; } sizeFrame(); if (t === 'tradepedia') setTimeout(sendV1, 0); }
+    if (FRAME[t]) { const fr = $(FRAME[t]); if (!fr.getAttribute('src')) fr.src = FRAME_SRC[t]; else if (FAMT.includes(t)) fr.contentWindow.postMessage({ fam: t }, location.origin); sizeFrame(); }
     setTimeout(tellFrames, 0);
-    history.replaceState(null, '', t === 'bots' ? location.pathname : `${location.pathname}?tab=${t === 'trades' ? 'v1' : t}`);
+    history.replaceState(null, '', t === 'c5' ? location.pathname : `${location.pathname}?tab=${t === 'trades' ? 'v1' : t}`);
     if (changed && !quiet) window.scrollTo(0, 0);
   }
   // The Signals page fills the window under the bar (and above the tab bar on phones).

@@ -308,3 +308,16 @@ test('$500 wallet day target (15 Dec): up 3.25% since midnight UTC -> every open
   assert.ok(mem.get('xv:w500:day').hit);
   assert.ok((mem.get('xv:w500:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'day-target'));
 });
+
+// 16 Dec: break-even at +1R for A+ V2 (volbe) and A+ V3 (fibCbe, "both": after the take or once +1R)
+test('planOf volbe / fibCbe and walkX break-even at +1R', () => {
+  const v = require('./versions');
+  assert.deepEqual(v.planOf('volbe', []), { runner: 'vol', be: '1R', takes: [] });
+  assert.equal(v.planOf('fibCbe', [110, 120]).be, 'both');
+  const T0 = Date.parse('2026-12-14T10:00:00Z'), H = 3600000;
+  const p = { entry: 100, direction: 'BUY', spread: 0, opened_at: new Date(T0).toISOString(),
+    x: { sl0: 98, be: 'both', runner: 'none', takes: [{ px: 120, share: 0.5 }], deadline: T0 + 48 * H } };
+  const bars = [[T0, 102.5, 99.5, 102, H], [T0 + H, 101, 99.9, 100, H]];
+  const w = v.walkX(p, bars, null, T0 + 2 * H);
+  assert.equal(w.exit.reason, 'break-even');   // +1R reached in bar 1 (no take yet), back to the entry in bar 2
+});

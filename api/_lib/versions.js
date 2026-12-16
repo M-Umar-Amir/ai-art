@@ -59,6 +59,7 @@ const C5 = Object.keys(own.MARKETS);
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
   fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after',
+  volbe: "Wilder's volatility exit, break-even once +1R", fibCbe: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R',
   tp1: 'all at 1R', half05: 'half at 0.5R, rest trails, break-even after', half1: 'half at 1R, rest trails, break-even after',
 };
 // what the lab found (per $10 at risk after XM's spread; picked on 17 Jul 2024 - 31 May 2026, unseen 3 Jun - 4 Dec 2026, this week 7-11 Dec)
@@ -80,10 +81,10 @@ const V = {
     about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
   c5v3: { kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 1, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
-  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'vol',
-    about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1." },
-  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibC',
-    about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
+  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbe',
+    about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$9,860 instead of +$5,977, worst dip 28% instead of 41%)." },
+  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbe',
+    about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$6,636 instead of +$6,031, worst dip 23% instead of 34%)." },
   // w500 (user 14 Dec: "$500 wallet test - model suited for this is chart reader 5 v2 - relevant markets are oil btc and nasdaq"):
   // Chart reader 5 V2's rule on $500, Oil + Bitcoin + Nasdaq only, own rule only (no extra trades, no phone questions), shown on
   // top of the Bots tab. Gold fits about once in six months on $500 and silver never (0.01 lot too big), so they are left out.
@@ -224,6 +225,9 @@ function planOf(exit, F) {
   if (exit === 'fibA') return { runner: 'vol', be: 'first', takes: t([[F[0], 0.5]]) };
   if (exit === 'fibB') return { runner: 'vol', be: 'first', takes: t([[F[0], 1 / 3], [F[1], 1 / 3]]) };
   if (exit === 'fibC') return { runner: 'vol', be: 'first', takes: t([[F[1], 0.5]]) };
+  // 16 Dec (user: yes to break-even at +1R where the 2-year test gained: A+ V2 and A+ V3 only; ml-lab versions_lab_be.js / versions_2y_be.js)
+  if (exit === 'volbe') return { runner: 'vol', be: '1R', takes: [] };
+  if (exit === 'fibCbe') return { runner: 'vol', be: 'both', takes: t([[F[1], 0.5]]) };
   if (exit === 'trailbe') return { runner: 'trail', be: '1R', takes: [] };
   // R-based (15 Dec, $500 wallet): F = [entry + side x 0.5R, entry + side x 1R]
   if (exit === 'tp1') return { runner: 'none', be: null, takes: t([[F[1], 1]]) };
@@ -271,10 +275,10 @@ function walkX(p, bars, chart, nowMs) {
       if (tk.hit != null) { if (!firstTake) firstTake = true; return; }
       if (side > 0 ? h >= tk.px : l <= tk.px) { tk.hit = t + len; events.push({ kind: 'take', k, price: tk.px, at: Math.min(t + len, nowMs) }); firstTake = true; }
     });
-    if (x.be === 'first' && firstTake && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
+    if ((x.be === 'first' || x.be === 'both') && firstTake && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
     last = c; best = side > 0 ? Math.max(best, h) : Math.min(best, l);
     const up1R = side * (best - p.entry) >= sd;
-    if (x.be === '1R' && up1R && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
+    if ((x.be === '1R' || x.be === 'both') && up1R && !manOn) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
     if (x.runner === 'trail' && !manOn && (t + len - (x.off || 0)) % HOUR === 0 && up1R) {
       const ts = Number((best - side * 1.5 * x.atr).toPrecision(8));
       stop = side > 0 ? Math.max(stop, ts) : Math.min(stop, ts);

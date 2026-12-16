@@ -68,6 +68,10 @@ a{color:var(--blue-text)}
 .brand{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}
 .bar h1{margin:0;line-height:1;font-size:inherit}
 /* the two views (12 Dec): ?view=main = the main bots (shown inside epical.art/trade), default = the new versions */
+/* 16 Dec (client): family tabs. body.fam = view c5 | ap | usd | ewp: every version of one bot in sequence (#fam) */
+body.fam #w500main,body.fam #ewpmain,body.fam #v3main,body.fam #bots,body.fam:not(.f-usd) #usdSec,body:not(.fam) #fam{display:none!important}
+body.v-main.f-ewp #asst.versonly{display:grid!important}
+#fam{display:grid;gap:24px;min-width:0}#fam>*{min-width:0}
 body.v-main .versonly,body.v-versions .mainonly,body.v-tp .mainonly,body.v-tp .versonly:not(#versions){display:none!important}
 body.embed .bar h1,body.embed .bar-actions a.ghost{display:none}
 body.embed .bar{position:static}
@@ -218,6 +222,7 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .books-rej{margin-top:8px;font-size:13px;color:var(--text-2)}.books-rej summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--text)}.books-rej ul{margin:4px 0 0 18px;padding:0;display:grid;gap:4px}
 .rules-t td.n,.rules-t th.n{text-align:right;white-space:nowrap;padding:6px 0 6px 12px;font-variant-numeric:tabular-nums}
 .rules-t td .muted{color:var(--text-2)}
+@media (max-width:420px){.rules-t td.n,.rules-t th.n{white-space:normal;padding-left:6px}.rules-t{font-size:13px}}   /* 16 Dec: phones, the family tabs' V1 cards fit */
 .bot{display:grid;gap:16px;align-content:start;border-top:4px solid var(--c)}
 .bot-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .bot-name{display:flex;align-items:center;gap:8px}
@@ -512,6 +517,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section id="lkHero" aria-label="All bots at a glance" hidden></section>
 
+    <section class="mainonly" id="fam" aria-label="Every version"></section>
+
     <section class="versonly xv-intro" id="versions" aria-label="The new versions"></section>
 
     <section class="mainonly xv-intro" id="w500main" aria-label="$500 wallet test"></section>
@@ -647,7 +654,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div id="list" role="tabpanel"></div>
     </section>
 
-    <section class="card mainonly" aria-labelledby="usdTitle">
+    <section class="card mainonly" id="usdSec" aria-labelledby="usdTitle">
       <div class="chart-head">
         <div>
           <h2 id="usdTitle">The dollar and five markets</h2>
@@ -744,7 +751,15 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the two views (12 Dec, client email: main bots on epical.art/trade, the new versions here)
   const QS = new URLSearchParams(location.search);
   // ?view=tp (14 Dec, user: "make a new panel at right of experiments named tradepedia"): Tradepedia V1 (the desk's card) + V2-V4
-  const VIEW = QS.get('view') === 'main' || QS.get('view') === 'tp' ? 'main' : 'versions';   // 15 Dec: Tradepedia view removed (user); old links show the bots
+  // 16 Dec (client: "list them in a sequence, Chart 5 V1-V3, Chart A+ V1-V3, Dollar likewise, each its own tab; all versions look
+  // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
+  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', ewp: 'EWP · Sir Mudassir trained' };
+  const FAM_BOTS = { c5: ['ta', 'c5v2', 'c5v3'], ap: ['ta41', 'apv2', 'apv3'], usd: ['usd', 'usd2', 'usd4', 'w500'], ewp: ['ewp'] };
+  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2', usd4: 'V3', w500: '$500 wallet', ewp: 'EWP Udemy' };
+  let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;
+  const famEye = (b, rest) => `${FAMS[FAM]} · ${VER[b]}${rest ? ` · ${rest}` : ''}`;
+  const VIEW = FAM || QS.get('view') === 'main' || QS.get('view') === 'tp' ? 'main' : 'versions';
+  if (FAM) document.body.classList.add('fam', `f-${FAM}`);   // 15 Dec: Tradepedia view removed (user); old links show the bots
   document.body.classList.add(`v-${VIEW}`);
   const EMBED = !!QS.get('embed') && window.parent !== window;
   if (EMBED) document.body.classList.add('embed');
@@ -768,8 +783,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     usd: ['Dollar V1', 'Dollar move', 'H1', 'trailing stop + break-even'],
     c5v2: ['Chart reader 5 V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
     c5v3: ['Chart reader 5 V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'your rules'],
-    apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit'],
-    apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder'],
+    apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit + break-even at +1R'],
+    apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder + break-even at +1R'],
     w500: ['$500 test', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
     ewp: ['Chart reader EWP Udemy', 'Elliott wave + dollar + EW Masterclass', '41 markets · M15–D1', 'half at the Elliott target, stop follows the waves'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
@@ -804,14 +819,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const MK = ['gold', 'silver', 'btc', 'nasdaq', 'oil'];
   const MKNAME = { gold: 'Gold', silver: 'Silver', btc: 'Bitcoin', nasdaq: 'Nasdaq 100', oil: 'Crude oil (WTI)' };
   const MKCOLOR = { gold: 'var(--c-gold)', silver: 'var(--c-silver)', btc: 'var(--c-btc)', nasdaq: 'var(--c-nasdaq)', oil: 'var(--c-oil)' };
-  const startOf = (b) => Date.parse((S.meta && S.meta.bots_started && S.meta.bots_started[b]) || (S.meta && S.meta.started_at));
+  const startOf = (b) => (!BOTS.includes(b) && XV && XV.bots[b] && XV.bots[b].started_at ? Date.parse(XV.bots[b].started_at) : Date.parse((S.meta && S.meta.bots_started && S.meta.bots_started[b]) || (S.meta && S.meta.started_at)));
   const pctS = (v, d = 2) => (v == null || !Number.isFinite(v) ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
   const rTxt = (r) => (r == null ? '–' : `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)}`);
   const linkWord = (r) => { if (r == null) return 'not enough prices'; const a = Math.abs(r);
     if (a < 0.1) return 'no link'; return `${a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong'}, ${r < 0 ? 'opposite' : 'same way'}`; };
   const leanChip = (side, pts) => `<span class="lean ${side === 'BUY' ? 'buy' : 'sell'}">${side === 'BUY' ? '↑ Buy' : '↓ Sell'}${pts != null ? ` · ${pctS(pts)}` : ''}</span>`;
   const whyShort = (w) => (/too weak/.test(w || '') ? 'link too weak' : /hardly moved/.test(w || '') ? 'dollar hardly moved' : w || 'no view');
-  let key = null, S = null, bot = 'w500', tab = 'open', shown = 25, timer = null;
+  let key = null, S = null, bot = FAM ? FAM_BOTS[FAM][0] : 'w500', tab = 'open', shown = 25, timer = null;
 
   // ---- login (same key and storage as the desk) ----
   const k = new URLSearchParams(location.hash.slice(1)).get('k');
@@ -905,7 +920,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="hero-main">
         <div class="bot-head">
           <div>
-            <p class="eyebrow">${b === 'ta' ? 'Main bot · version 1' : 'Main bot · version 2'}</p>
+            <p class="eyebrow">${FAM ? famEye(b, 'main bot') : b === 'ta' ? 'Main bot · version 1' : 'Main bot · version 2'}</p>
             <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${titleOf(b)}</h2></div>
             <p class="sub">${FOLLOWS[b]}</p>
           </div>
@@ -949,7 +964,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return `<article class="card bot hero v3" style="--c:${COLOR[b]}" aria-labelledby="h-usd">
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">Main bot · $1,000</p>
+          <p class="eyebrow">${FAM ? famEye('usd', 'main bot · $1,000') : 'Main bot · $1,000'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-usd">${headHTML('usd')}</h2></div>
           <p class="sub">When gold, silver, Nasdaq, oil or Bitcoin has moved with (or against) the dollar lately and the dollar moved 0.1% in a day, it trades the way the dollar points: 1% risk, stop 1.5 average candles away, break-even and a trailing stop from +1R. Up to 20 trades a day with small 0.25% extra trades from near misses. It never uses Tradepedia's signals.</p>
         </div>${f.pill}</div>
@@ -1262,7 +1277,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ---- chart: every bot's change since its start, in % of its starting money (the chart reader starts
   // with $5,000, the others $1,000), one axis, step lines ----
   function series(b) {
-    const W5 = b === 'w500' || b === 'ewp' ? XV.bots[b] : null;   // the $500 wallet test: its own account in the versions (XV)
+    const W5 = !BOTS.includes(b) && XV && XV.bots[b] ? XV.bots[b] : null;   // the $500 wallet test: its own account in the versions (XV)
     const t0 = W5 ? Date.parse(W5.started_at || new Date().toISOString()) : startOf(b), start = W5 ? W5.start : startBal(b);
     const cl = [...(W5 ? W5.closed : phaseClosed(b))].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
     const pts = [[t0, 0, start]];
@@ -1271,7 +1286,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return pts;
   }
   function drawChart() {
-    const CB = [...BOTS, ...(XV ? ['w500', 'ewp'].filter((b) => XV.bots[b]) : [])];   // + the $500 wallet test (14 Dec, a version: XV)
+    const CB = FAM ? FAM_BOTS[FAM].filter((b) => (BOTS.includes(b) ? S.bots[b] : XV && XV.bots[b])) : [...BOTS, ...(XV ? ['w500', 'ewp'].filter((b) => XV.bots[b]) : [])];
+    if (FAM) famLegend(CB);   // + the $500 wallet test (14 Dec, a version: XV)
     const box = $('chart');
     if (!S.meta) { box.innerHTML = '<div class="chart-empty">The experiment starts at the first check.</div>'; return; }
     const W = Math.max(280, box.clientWidth), H = box.clientHeight;
@@ -1331,7 +1347,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ---- lists ----
   const mkt = (sym, dir, tf) => `<td class="mkt"><b>${esc(sym)}</b><span>${[dir ? side(dir) : '', tf ? esc(tf) : ''].filter(Boolean).join(' · ')}</span></td>`;
   function listHTML() {
-    if (bot === 'w500' || bot === 'ewp') {   // the $500 wallet test and EWP Udemy (versions, xv:*): the versions' list rows
+    if (!['ta', 'ta41', 'usd'].includes(bot)) {   // the versions (xv:*): the versions' list rows ($500 wallet, EWP, and every V2/V3 on the family tabs)
       if (!XV || !XV.bots[bot]) return '<p class="empty">Loading…</p>';
       const sb = xvBot, st = xvTab; xvBot = bot; xvTab = tab; const h = xvRows(); xvBot = sb; xvTab = st; return h;
     }
@@ -1637,12 +1653,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   $('list').addEventListener('click', (e) => { const btn = e.target.closest('[data-why]'); if (btn) openWhy(bot, btn.dataset.why); });
   const whyFromCard = (e) => { const btn = e.target.closest('[data-whybot]'); if (btn) { const l = whyList(btn.dataset.whybot); if (l.length) openWhy(btn.dataset.whybot, l[0].id); } };
   $('bots').addEventListener('click', whyFromCard);
+  $('fam').addEventListener('click', whyFromCard);
   $('others').addEventListener('click', whyFromCard);
-  document.querySelectorAll('[data-bot]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelector('.trades-head .seg').addEventListener('click', (e) => {   // delegated: the family tabs rebuild these buttons
+    const b = e.target.closest('[data-bot]'); if (!b) return;
     bot = b.dataset.bot; shown = 25;
-    document.querySelectorAll('[data-bot]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    renderList();
-  }));
+    document.querySelectorAll('.trades-head [data-bot]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    if (S) renderList();
+  });
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     tab = b.dataset.tab; shown = 25;
     document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
@@ -1665,7 +1683,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         openN: (open || []).length, openP: (open || []).reduce((a, p) => a + (p.floating ?? p.pnl ?? 0), 0), openKnown: (open || []).some((p) => (p.floating ?? p.pnl) != null) });   // versions (xv) carry it as floating
     };
     const xv = (b, el, name) => { const B = XV && XV.bots[b]; if (B) add(b, name || B.short, B.start, B.closed, B.open, el); };
-    if (VIEW === 'main') {
+    if (FAM) {
+      for (const b of FAM_BOTS[FAM]) {
+        if (BOTS.includes(b)) { if (S && S.bots[b]) add(b, VER[b], startBal(b), phaseClosed(b), S.bots[b].open, `h-${b}`); }
+        else xv(b, b === 'c5v3' ? 'h-v3' : b === 'w500' ? 'h-w500' : b === 'ewp' ? 'h-ewp' : `h-${b}`, VER[b]);
+      }
+    } else if (VIEW === 'main') {
       xv('w500', 'w500main', '$500 test'); xv('ewp', 'ewpmain', 'EWP Udemy'); xv('c5v3', 'v3main', 'Chart reader 5 V3');
       if (S && S.bots) for (const b of ['ta', 'ta41', 'usd']) if (S.bots[b]) add(b, SHORT[b] === 'Dollar' ? 'Dollar V1' : SHORT[b], startBal(b), phaseClosed(b), S.bots[b].open, `h-${b}`);
     } else if (XV) {
@@ -1681,7 +1704,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     box.hidden = false;
     box.innerHTML = `<div class="lk-hero">
       <div style="position:relative">
-        <div class="lbl">All bots · Since Mon 2pm</div>
+        <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
         <div class="big2">${usd(tot, true)}</div>
         <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="lk-chips">
@@ -1711,11 +1734,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('dot').className = `dot ${last ? (stale ? 'off' : 'on') : ''}`;
     $('status').textContent = last ? `Last check ${clock(last)}${stale ? ' (late: the next one is due)' : ''}` : 'Waiting for the first check';
     $('cadence').textContent = last ? '· runs every 15–30 min' : '';
-    $('bots').innerHTML = heroCard('ta') + heroCard('ta41') + usdCard();
+    if (FAM) renderFam(); else $('bots').innerHTML = heroCard('ta') + heroCard('ta41') + usdCard();
     const openMore = new Set([...document.querySelectorAll('#others details[open]')].map((x) => x.dataset.more));
     $('others').innerHTML = OTHERS.map(miniCard).join('');
     openMore.forEach((b) => { const x = document.querySelector(`#others details[data-more="${b}"]`); if (x) x.open = true; });
-    drawHero('ta'); drawHero('ta41'); drawHero('usd');
+    if (!FAM) { drawHero('ta'); drawHero('ta41'); drawHero('usd'); }
     drawChart();
     renderUsd();
     lookHero();
@@ -2163,7 +2186,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (p.uid) why += ` Tradepedia signal${p.strategy ? `: ${esc(p.strategy)}` : ''}${p.score != null ? `, strength ${p.score}/10` : ''}.`;
     st.push([`Why it ${buy ? 'bought' : 'sold'}`, `${esc(why || 'No reason was noted.')}${read.length ? `<br><span class="muted">What it read on the chart: ${esc(read.join('; '))}.</span>` : ''}`]);
     const o = p.own || {}, sl0 = x.sl0 ?? (o.trail && o.trail.sl0) ?? (o.vol && o.vol.sl0) ?? p.sl, risk = p.risk0 || p.risk_amount;
-    const takes = x.takes && x.takes.length ? ` It books ${x.takes.map((t) => `${Math.round(t.share * 100)}% of the trade at ${apx(t.px)}`).join(' and ')}${x.be === 'first' ? ', then moves the stop to break-even' : ''}.` : '';
+    const takes = x.takes && x.takes.length ? ` It books ${x.takes.map((t) => `${Math.round(t.share * 100)}% of the trade at ${apx(t.px)}`).join(' and ')}${x.be === 'first' || x.be === 'both' ? ', then moves the stop to break-even' : ''}${x.be === 'both' ? ' (or once the trade is one stop distance in profit)' : x.be === '1R' && x.runner === 'vol' ? ' Once the trade is one stop distance in profit, the stop goes to break-even.' : ''}.` : '';
     const runner = x.runner === 'trail' || o.trail ? ` Once the price has moved its way by the stop distance, the stop ${(o.trail && o.trail.be) || x.be === '1R' ? 'goes to break-even and then ' : ''}follows 1.5 average candles behind the best price.`
       : x.runner === 'vol' || o.vol ? ` ${x.takes && x.takes.length ? 'The rest rides' : 'It rides'} Wilder's volatility exit: a candle that closes 3 average candles back from the best close ends it.` : '';
     const deadline = x.deadline ? ` If nothing ends it by ${when(new Date(x.deadline).toISOString())}, it closes at the market price.` : '';
@@ -2438,7 +2461,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-v3">
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">Your bot · Experiment</p>
+          <p class="eyebrow">${FAM ? famEye('c5v3', 'your rules') : 'Your bot · Experiment'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-v3">${headHTML('c5v3')}</h2></div>
           <p class="sub">Chart reader 5's Elliott wave entries, run on your rules: ${st.markets.length} of ${XV.markets5.length} markets on, each with its own risk, exit plan and charts (set below).</p>
         </div></div>
@@ -2487,7 +2510,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-w500">
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">Your bot · $500 wallet</p>
+          <p class="eyebrow">${FAM ? famEye('w500', "Dollar V1\'s rule on $500") : 'Your bot · $500 wallet'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">${headHTML('w500')}</h2></div>
           <p class="sub">Dollar V1's rule on daily candles: it trades the way the US dollar's 24-hour move points, on USDCAD, AUDUSD, Dow Jones and EURUSD. Quick profit taking (all at 1R, or half at 0.5R or 1R, then break-even), the rest trails. 2% risk (most trades are the smallest lot, 0.01). Day target: once the account is up 3.25% since midnight UTC, it closes every open trade. Its own trades only; about 2 trades a week.</p>
         </div></div>
@@ -2528,7 +2551,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return `<article class="card bot hero v3" style="--c:#BF5AF2" aria-labelledby="h-ewp">
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">Your bot · $1,000 · 41 markets · M15 to D1</p>
+          <p class="eyebrow">${FAM ? 'Sir Mudassir trained · EW Masterclass · $1,000 · 41 markets · M15 to D1' : 'Your bot · $1,000 · 41 markets · M15 to D1'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-ewp">${headHTML('ewp')}</h2></div>
           <p class="sub">A mixture of the main bots with the EW Masterclass course (Udemy). <b>Chart reader 5 + A+</b>: the Elliott wave 2 / wave 4 pullback with the daily and 4-hour trends agreeing and RSI divergence or the golden zone, on all 41 markets and five charts (15 and 30 minutes, 1 hour, 4 hours, 1 day). <b>Dollar</b>: it never trades against the US dollar's move on a dollar-linked market. <b>The course</b>: it waits for the break past the end of the last wave instead of buying inside the pullback (cancelled if the stop comes first), takes half at the Elliott target, moves the stop to break-even at +1R and then under each finished swing, risks 2%, and stays out in the rollover hours and around big news.</p>
         </div></div>
@@ -2699,12 +2722,98 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     }
   });
 
+  // ---- family tabs (16 Dec, client): every version of one bot, in sequence, each in the full card ----
+  const FAM_COLOR = { c5v2: '#FF9F0A', c5v3: '#30B0C7', apv2: '#FF9F0A', apv3: '#30B0C7', usd2: '#FF9F0A', usd4: '#30B0C7', w500: '#FF375F' };
+  for (const [b, c] of Object.entries(FAM_COLOR)) if (!COLOR[b]) COLOR[b] = c;
+  for (const b of Object.keys(VER)) { if (!SHORT[b]) SHORT[b] = VER[b]; if (!NAMES[b]) NAMES[b] = VER[b]; }
+  function famLegend(CB) {
+    const lg = $('legend'); if (!lg) return;
+    lg.innerHTML = CB.map((b) => `<span style="--c:${COLOR[b]}"><i></i><b style="color:var(--text);font-weight:600">${esc(VER[b])}</b></span>`).join('') + '<span><i class="dash"></i>Start (0%)</span>';
+    const t = $('chartTitle'); if (t) t.textContent = `Every ${FAMS[FAM]} version, side by side`;
+  }
+  function famSeg() {
+    const seg = document.querySelector('.trades-head .seg'); if (!seg || !FAM) return;
+    if (!FAM_BOTS[FAM].includes(bot)) bot = FAM_BOTS[FAM][0];
+    seg.innerHTML = FAM_BOTS[FAM].map((b) => `<button type="button" data-bot="${b}" aria-pressed="${b === bot}"><span class="swatch" style="--c:${COLOR[b]}"></span>${esc(VER[b])}</button>`).join('');
+  }
+  // a version (xv:*) in the main bots' expanded card: balance, stats, its test, chart, open trades, latest decisions
+  function xvHero(b) {
+    const B = XV.bots[b], closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
+    const sum = B.closed.reduce((a, c) => a + (c.pnl || 0), 0), avg = closed.length ? sum / closed.length : null;
+    const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}</div>
+        <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
+        <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div><button class="why-btn sm" type="button" data-td="${esc(`xv:${b}:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
+    const ACT = { took: 'took it', 'took-extra': 'extra trade', blocked: 'held back', 'extra-blocked': 'held back', passed: 'passed', asked: 'asked you' };
+    const recent = (B.log || []).filter((e) => e.act !== 'extra-blocked').slice(0, 5);
+    const q = XV.snap && XV.snap.quota && !B.noExtras ? XV.snap.quota[b] || 0 : null;
+    return `<article class="card bot hero v3" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
+      <div class="hero-main">
+        <div class="bot-head o1"><div>
+          <p class="eyebrow">${esc(famEye(b, B.maxUsd ? `$${B.start.toLocaleString()} · at most ${usd(B.maxUsd)} lost a trade` : `$${B.start.toLocaleString()} · ${B.risk}% risk`))}</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-${b}">${HEAD[b] ? headHTML(b, B.name) : esc(B.name)}</h2></div>
+          <p class="sub">${esc(B.about || B.brief)}</p>
+        </div></div>
+        <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
+          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
+        <dl class="stats o3">
+          <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
+          <div><dt>Won</dt><dd>${closed.length ? Math.round(won / closed.length * 100) + '%' : '–'}</dd></div>
+          <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
+          <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
+        </dl>
+        ${q != null ? `<p class="funnel daily o3"><b class="${q >= 20 ? 'pos' : ''}">Today: ${q} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
+        ${B.test ? `<p class="xv-test o3">${xvTest(b, B.test)}</p>` : ''}
+      </div>
+      <div class="hero-side">
+        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">In dollars. Each step is a closed trade.</p></div>
+        <div class="hero-chart" id="xvChart-${b}" role="img" aria-label="${esc(B.name)}: balance since it started"></div></div>
+        <section class="v3-sec o4" aria-labelledby="ot-${b}">
+          <div class="v3-head"><h3 class="mini" id="ot-${b}">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
+          ${B.open.length ? `<ul class="v3-trades">${B.open.slice(0, 6).map(row).join('')}</ul>${B.open.length > 6 ? `<p class="sub" style="margin:0">The 6 newest of ${B.open.length}; all of them: "${esc(VER[b])}" in Trades and decisions below.</p>` : ''}` : '<p class="sub" style="margin:0">No open trades.</p>'}
+        </section>
+        <section class="v3-sec o5" aria-labelledby="ld-${b}">
+          <div class="v3-head"><h3 class="mini" id="ld-${b}">Latest decisions</h3></div>
+          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.symbol || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${ACT[e.act] || esc(e.act)}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
+          <p class="sub" style="margin:0">Every trade and decision: "${esc(VER[b])}" in Trades and decisions below.</p>
+        </section>
+      </div>
+    </article>`;
+  }
+  function renderFam() {
+    if (!FAM) return;
+    const out = [], draw = [];
+    for (const b of FAM_BOTS[FAM]) {
+      if (BOTS.includes(b)) { if (!S || !S.bots[b]) continue; out.push(b === 'usd' ? usdCard() : heroCard(b)); draw.push(() => drawHero(b)); continue; }
+      if (!XV || !XV.bots[b]) continue;
+      if (b === 'c5v3') { out.push(v3Card()); draw.push(drawV3); }
+      else if (b === 'w500') { out.push(w500Card()); draw.push(() => drawBal('w500Chart', XV.bots.w500)); }
+      else if (b === 'ewp') { out.push(ewpCard()); draw.push(() => drawBal('ewpChart', XV.bots.ewp)); }
+      else { out.push(xvHero(b)); draw.push(() => drawBal(`xvChart-${b}`, XV.bots[b])); }
+    }
+    const openMk = [...document.querySelectorAll('#fam details[open]')].map((d) => d.id).filter(Boolean);
+    $('fam').innerHTML = out.join('') || '<p class="empty">Loading…</p>';
+    openMk.forEach((id) => { const d = document.getElementById(id); if (d) d.open = true; });
+    draw.forEach((f) => { try { f(); } catch (e) { /* drawn at the next refresh */ } });
+  }
+  function setFam(f) {
+    if (!FAMS[f] || f === FAM) return;
+    document.body.classList.remove(`f-${FAM}`); FAM = f; document.body.classList.add(`f-${f}`);
+    $('viewTag').textContent = FAMS[f];
+    famSeg(); shown = 25;
+    renderFam(); if (S) { drawChart(); renderList(); } lookHero();
+    if (f === 'ewp') refreshAsst();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.fam) setFam(e.data.fam); });
+  famSeg();
+
   function renderXV() {
     if (!XV) return;
     if (VIEW === 'main') {   // the bots home: the $500 wallet test on top (14 Dec), then V3 (13 Dec), then the main bots
+      if (FAM) { renderFam(); if (!['ta', 'ta41', 'usd'].includes(bot) && S) renderList(); if (S) drawChart(); tryOpen(); lookHero(); return; }
       if (XV.bots.w500) { $('w500main').innerHTML = w500Card(); drawBal('w500Chart', XV.bots.w500); }
       if (XV.bots.ewp) { $('ewpmain').innerHTML = ewpCard(); drawBal('ewpChart', XV.bots.ewp); }
-      if ((bot === 'w500' || bot === 'ewp') && S) renderList();
+      if (!['ta', 'ta41', 'usd'].includes(bot) && S) renderList();
       if (S) drawChart();   // the $500 test's line on "Every bot, side by side"   // its trades are in the main "Trades and decisions" list (14 Dec)
       $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); lookHero(); return;
     }
@@ -2752,6 +2861,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   async function refresh() {
     if (VIEW === 'versions') { refreshAsst(); return refreshXV(); }
     if (VIEW === 'tp') return refreshXV();
+    if (FAM === 'ewp') refreshAsst();
     refreshXV();
     try { S = await api('state'); render(); tryOpen(); }
     catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
@@ -2786,7 +2896,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   onWake = () => refresh();
   function start() {
     $('login').hidden = true; $('app').hidden = false;
-    $('viewTag').textContent = VIEW === 'main' ? (EMBED ? 'Your bots' : 'Main bots') : VIEW === 'tp' ? 'Tradepedia' : 'New versions';
+    $('viewTag').textContent = FAM ? FAMS[FAM] : VIEW === 'main' ? (EMBED ? 'Your bots' : 'Main bots') : VIEW === 'tp' ? 'Tradepedia' : 'New versions';
     if (VIEW === 'tp') $('started').textContent = 'Tradepedia V1 is the desk (its own account; it can copy trades to MT5). Versions 2–4 are paper money only and touch nothing else.';
     else if (VIEW !== 'main') $('started').textContent = 'Paper money only. Separate from the desk and from the main bots: nothing here touches their accounts, settings or MT5.';
     refresh();
@@ -2794,7 +2904,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     timer = setInterval(() => { if (live()) refresh(); }, 120000);   // 2 min (Upstash bandwidth, 15 Dec; was 1 min)
   }
   let rT = null;
-  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { drawHero('ta'); drawHero('ta41'); drawHero('usd'); drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } if (XV && VIEW !== 'main') drawV3(); }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (S && VIEW === 'main') { if (FAM) renderFam(); else { drawHero('ta'); drawHero('ta41'); drawHero('usd'); } drawChart(); drawUsd(); if (whyAt && whyX && !whyX.legacy) drawWhy(whyX); } if (XV && VIEW !== 'main') drawV3(); }, 150); });
   document.addEventListener('visibilitychange', () => { if (key && live()) refresh(); });
   if (key) start(); else lock('');
 })();
