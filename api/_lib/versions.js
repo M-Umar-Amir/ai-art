@@ -1297,6 +1297,8 @@ async function seedEwp({ fetchChart = require('./market').fetchChart, nowMs = Da
   }
 }
 
+// 17 Dec: EWP trades opened before today carry no chart symbol; fill it from the market list so 'See why' can draw the chart
+const withY = (p) => (p && p.x && !p.x.yahoo && p.x.mk && own.ALL[p.x.mk] ? { ...p, x: { ...p.x, yahoo: own.ALL[p.x.mk].yahoo } } : p);
 async function state({ closedN = 200, logN = 80 } = {}) {
   const [meta, snap, pick, settings, ...rest] = await Promise.all([db().get(X.meta), db().get(X.snap), db().get(X.pick), db().get(X.settings),
     ...BOTS.flatMap((b) => [db().get(X.bal(b)), db().hgetall(X.pos(b)), db().lrange(X.closed(b), 0, closedN - 1), db().lrange(X.log(b), 0, logN - 1)])]);
@@ -1314,12 +1316,12 @@ async function state({ closedN = 200, logN = 80 } = {}) {
       const sp = p.direction === 'SELL' && snap && snap.spreads && snap.spreads[p.symbol] != null ? snap.spreads[p.symbol] : p.spread || 0;
       if (mk != null) { try { f = round(pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + sp), 2); } catch (e) { f = null; } }
       if (f != null) floating += f;
-      return { ...p, mark: mk ?? null, floating: f };
+      return { ...withY(p), mark: mk ?? null, floating: f };
     }).sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
     const { kind, name, short, brief, start, risk, about, exit, tf, maxUsd = null, noExtras = false } = V[b];
     bots[b] = { kind, name, short, brief, start, maxUsd, noExtras, risk: b === 'c5v3' ? cleanSettings(settings).risk : risk, about, exit: b === 'c5v3' ? cleanSettings(settings).exit : exit, tf,
       balance, equity: round(balance + floating, 2), floating: round(floating, 2), open: openList,
-      closed: (rest[4 * i + 2] || []).map(parse), log: (rest[4 * i + 3] || []).map(parse), test: TESTS[b] || null,
+      closed: (rest[4 * i + 2] || []).map(parse).map(withY), log: (rest[4 * i + 3] || []).map(parse), test: TESTS[b] || null,
       started_at: meta && meta.bots_started ? meta.bots_started[b] || null : null };
   });
   return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, order: BOTS, exits: EXIT_NAMES, markets5: C5.map((k) => ({ key: k, name: own.MARKETS[k].name })),

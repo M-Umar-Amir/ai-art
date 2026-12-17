@@ -2220,6 +2220,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const runner = x.runner === 'trail' || o.trail ? ` Once the price has moved its way by the stop distance, the stop ${(o.trail && o.trail.be) || x.be === '1R' ? 'goes to break-even and then ' : ''}follows 1.5 average candles behind the best price.`
       : x.runner === 'vol' || o.vol ? ` ${x.takes && x.takes.length ? 'The rest rides' : 'It rides'} Wilder's volatility exit: a candle that closes 3 average candles back from the best close ends it.` : '';
     const deadline = x.deadline ? ` If nothing ends it by ${when(new Date(x.deadline).toISOString())}, it closes at the market price.` : '';
+    if (x.course === 'mudassir') {   // 17 Dec (user): EWP gets the same detail as the other bots
+      const W = x.waves || [], wp = (i) => (W[i] ? `${apx(W[i][1])} (${when(new Date(W[i][0]).toISOString())})` : '–');
+      st.push(['The waves it counted', `Wave 1 started at ${wp(0)} and ended at ${wp(1)}; wave 2 ended at ${wp(2)}. Elliott's rules held: wave 2 did not go past the start of wave 1.${x.kind === 'w5' ? ' This is a wave 5 trade: it aims for the 2-4 channel.' : ` It ${buy ? 'bought' : 'sold'} when the price broke the end of wave 1 (${apx(x.w1)}) and the base channel: Sir Mudassir's sign that wave 3 has started.`}`]);
+      st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots. <b>Stop at ${apx(x.sl0 ?? p.sl)}</b>, beyond the end of wave 2: if the price gets there it gets out, losing about ${usd(p.risk0 || p.risk_amount)}. No fixed target: once wave 3 is over the stop moves to the end of wave 1, then behind each finished wave 4. Closes in profit at 10 pm Pakistan time and before big news.${x.deadline ? ` If nothing ends it by ${when(new Date(x.deadline).toISOString())}, it closes at the market price.` : ''}`]);
+    } else
     st.push(['The plan', `${buy ? 'Buy' : 'Sell'} at ${apx(p.entry)} with ${p.volume} lots${parts.length ? ` (${x.takes ? 'first' : 'at the start'} ${p.vol0 || ''})` : ''}. <b>Stop at ${apx(sl0)}</b>: if the price gets there it gets out, losing about ${usd(risk)}.${p.tp != null ? ` <b>Target ${apx(p.tp)}</b>.` : ''}${takes}${runner}${stepTxt}${deadline}${x.slMan && x.slMan.none ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} it has no stop: you removed it</b>; only Wilder's exit, the time limit or you can end it.` : x.slMan ? ` <b>Since ${when(new Date(x.slMan.at).toISOString())} the stop is yours (${apx(x.slMan.px)})</b>: the bot no longer moves it.` : ''}${x.takesOff ? ` <b>You removed its profit taking</b> on ${when(new Date(x.takesOff.at).toISOString())}.` : ''}`]);
     const ev = parts.map((c) => `${when(c.closed_at)}: ${c.volume} lots closed at ${apx(c.exit)} (${esc(endWord(c.reason))}), <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span>`);
     if (p._open) ev.push(`Still open with ${p.volume} lots.${p.floating != null ? ` At the last check: <span class="${tone(p.floating)}">${usd(p.floating, true)}</span>.` : ''}`);
@@ -2283,6 +2288,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const x = p.x || {}, o = p.own || {}, lines = [];
     const add = (price, color, style, title) => { if (price == null || !Number.isFinite(Number(price))) return; c.series.createPriceLine({ price: Number(price), color, lineWidth: 2, lineStyle: style, axisLabelVisible: true, title }); lines.push(Number(price)); };
     add(p.entry, KC.entry, 0, 'Entry');
+    if (x.course === 'mudassir' && x.waves) [['Wave 1 start', 0], ['Wave 1 end', 1], ['Wave 2 end', 2]].forEach(([t, i]) => { if (x.waves[i]) add(x.waves[i][1], '#BF5AF2', 1, t); });
     const sl0 = x.sl0 ?? (o.trail && o.trail.sl0) ?? (o.vol && o.vol.sl0);
     if (sl0 != null && Number(sl0) !== Number(p.sl)) add(sl0, KC.stop, 2, 'First stop');
     add(p.sl, KC.stop, 0, x.slMan ? 'Your stop' : p._open ? 'Stop now' : 'Last stop');

@@ -180,7 +180,7 @@ async function step(acct, S, ctx) {
     const p = { id: o.id, symbol: sym, market: m.name, direction: o.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(o.stop, dg), tp: null,
       target: o.kind === 'w5' ? "wave 5: the 2-4 channel (throw-over), stop under wave 4" : "wave 3: stop to wave 1's end once wave 3 is over, then under each finished wave 4",
       risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: iso(fill.at), tf: o.tfName, spread,
-      x: { mk: o.mk, tf: o.tf, kind: o.kind, sl0: round(o.stop, dg), atr: Number(o.atr.toPrecision(8)), w1: o.w1 ?? null, tgt: o.tgt || null, cap: o.cap ?? null, l24: o.l24 || null,
+      x: { mk: o.mk, yahoo: m.yahoo, tf: o.tf, kind: o.kind, sl0: round(o.stop, dg), atr: Number(o.atr.toPrecision(8)), w1: o.w1 ?? null, tgt: o.tgt || null, cap: o.cap ?? null, l24: o.l24 || null,
         deadline: fill.at + HOLD * o.tf * 60000, candle: o.e.at, waves: o.P, course: 'mudassir' },
       ta: o.info, why: o.why };
     acct.positions.push(p); out.marks[p.id] = d.price ?? p.entry; out.opens.push(p);
