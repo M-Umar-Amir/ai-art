@@ -521,6 +521,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 .sb-card .xv-test{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)}
 .sb-card .why-btn{background:rgba(255,255,255,.14)}.sb-card .why-btn:hover{background:rgba(255,255,255,.22)}
 .sb-card .hero-chart .tip{background:#1B0F2E;color:#fff;border-color:rgba(255,255,255,.2)}
+.sb-drl{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sb-dr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
+.sb-dr .nm{font-weight:600}.sb-dr .t2{grid-column:1/-1;font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.sb-drsep{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2);margin-top:6px}
+.sb-st{color:var(--text)}.sb-st-ok{background:rgba(48,209,88,.22)}.sb-st-watch{background:rgba(255,214,10,.24)}.sb-st-drift{background:rgba(255,69,58,.3)}.sb-st-early{background:rgba(255,255,255,.12)}
 .sb-pend .lim{font-variant-numeric:tabular-nums}
 .sb-pill{color:var(--text)}.sb-pill.sb-C{background:color-mix(in srgb,#FF375F 24%,transparent)}.sb-pill.sb-A{background:color-mix(in srgb,#BF5AF2 26%,transparent)}.sb-pill.sb-P{background:color-mix(in srgb,#0A84FF 26%,transparent)}
 @keyframes sb-spin{to{--sb-a:360deg}}
@@ -2594,6 +2599,26 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the $500 wallet test (14 Dec, user: "expanded style like chart reader v3"): V3's layout without the per-market settings
   // ---- the Superbot (17 Dec): Chart reader 5 V1 + A+ V1 + the Fibonacci large-candle pullback in one $2,000 wallet ----
   const SB_PART = { C: 'Chart 5', A: 'A+', P: 'Pullback' };
+  // live vs lab (17 Dec, api/_lib/drift.js): the same check for the main bots, on the lists the page already has
+  function driftOf(closed, L, from) {
+    const xs = (closed || []).filter((c) => !c.part && Date.parse(c.closed_at) >= from).map((c) => (L.unit === '%' ? (c.balance_after - c.pnl > 0 ? c.pnl / (c.balance_after - c.pnl) * 100 : null)
+      : c.r != null ? Number(c.r) : c.risk_amount > 0 ? c.pnl / c.risk_amount : null)).filter((v) => v != null && Number.isFinite(v));
+    const n = xs.length, sum = xs.reduce((a, x) => a + x, 0), z = n ? (sum - n * L.mu) / (Math.sqrt(n) * L.sd) : 0;
+    return { name: L.name, unit: L.unit, n, avg: n ? sum / n : null, lab: L.mu, z, status: n < 5 ? 'early' : z >= -1 ? 'ok' : z >= -1.96 ? 'watch' : 'drift' };
+  }
+  const DRIFT_WORD = { ok: ['🟢', 'In line'], watch: ['🟡', 'Watch'], drift: ['🔴', 'Drifting'], early: ['⚪', 'Too early'] };
+  function driftHTML() {
+    const D = XV.drift; if (!D) return '';
+    const from = Date.parse(D.from), main = [];
+    if (S && S.bots) for (const [b, k, nm] of [['ta', 'C', 'Chart reader 5 V1'], ['ta41', 'A', 'Chart reader A+ V1']]) if (S.bots[b]) main.push({ ...driftOf(S.bots[b].closed, D.lab[k], from), name: nm });
+    const f = (v, u) => (v == null ? '–' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(u === '%' ? 3 : 2)}${u === '%' ? '%' : 'R'}`);
+    const row = (x) => { const [dot, word] = DRIFT_WORD[x.status];
+      return `<li class="sb-dr"><span class="nm">${esc(x.name)}</span><span class="pill sb-st sb-st-${x.status}"><span aria-hidden="true">${dot}</span> ${word}</span>
+        <span class="t2">${x.status === 'early' ? `${x.n} of 5 trades needed` : `${x.n} trades · live ${f(x.avg, x.unit)} a trade vs lab ${f(x.lab, x.unit)}`}</span></li>`; };
+    return `<section class="v3-sec o3 sb-drift" aria-labelledby="sbdr"><div class="v3-head"><h3 class="mini" id="sbdr">Live vs lab</h3></div>
+      <ul class="sb-drl">${D.sb.map(row).join('')}${main.length ? `<li class="sb-drsep">Main bots</li>${main.map(row).join('')}` : ''}</ul>
+      <p class="sub" style="margin:0;font-size:12.5px">Trades closed since ${when(D.from)} against the 2-year lab trades of the same rule. 🟡 = worse than about 5 in 6 lab runs of that length, 🔴 = worse than 39 in 40: something has probably changed (costs, the market, or the code). It only watches; it never trades.</p></section>`;
+  }
   function sbCard() {
     const B = XV.bots.sb, closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
     const seed = XV.meta && XV.meta.sb_seeded && XV.meta.sb_seeded.sb, pend = XV.sb_pend || [];
@@ -2617,7 +2642,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="bot-head o1"><div>
           <p class="eyebrow"><span class="sb-spark" aria-hidden="true">✦</span>Superbot · $2,000 · one wallet · three strategies</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-sb">${headHTML('sb')}</h2></div>
-          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.5% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.5% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 1.618 times the normal move, strong and with the daily trend, and places a limit order at its 61.8% retracement for 12 hours; risk 1% from 3x, 0.25% from 2.5x, 0.1% below. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
+          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.5% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.5% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 1.618 times the normal move, strong and with the daily trend, and places a limit order at its 61.8% retracement for 12 hours; risk 1% from 3x, 0.25% from 2.5x, 0.1% below. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped, and all open trades together may risk 6.28% of the wallet at most. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
         </div></div>
         <div class="o2"><div class="label"><span class="sb-live" aria-hidden="true"></span>Account value</div><div class="big sb-big">${usd(B.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> (${chg >= 0 ? '+' : '−'}${Math.abs(chg / B.start * 100).toFixed(2)}%) on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
@@ -2632,6 +2657,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
           <div><dt>Waiting orders</dt><dd>${pend.length}</dd></div>
         </dl>
+        ${driftHTML()}
         ${B.test ? `<p class="xv-test o3">${xvTest('sb', B.test)}</p>` : ''}
         ${seed ? `<p class="xv-test o3">Its trades from ${when(seed.from)} to ${when(seed.at)} were replayed on the candles of that time with the same code it runs live (no hindsight: each check saw only the candles closed by then); since ${when(seed.at)} it trades live.</p>` : ''}
       </div>

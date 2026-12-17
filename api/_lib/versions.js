@@ -50,7 +50,8 @@ const evening = require('./evening');
 const news = require('./news');
 const family = require('./family');
 const inverse = require('./inverse');
-const pullback = require('./pullback');   // 17 Dec: the Superbot's large-candle pullback (Fibonacci version)
+const pullback = require('./pullback');
+const DRIFT = require('./drift');   // 17 Dec: live vs lab   // 17 Dec: the Superbot's large-candle pullback (Fibonacci version)
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -64,6 +65,7 @@ const OIL = ['OILCash', 'BRENTCash', 'OIL', 'BRENT'];   // user 14 Dec: Tradeped
 const USD_RULE = { minMovePct: 0.05 };
 const C5 = Object.keys(own.MARKETS);
 // the Superbot's chart parts (17 Dec): Chart reader 5's markets are its C part, the other A+ markets its A part
+const SB_RISK_CAP = 6.28;   // % of the balance, all open Superbot trades together (17 Dec; user: "change 8% to 6.28%")
 const sbPartOf = (mk) => (C5.includes(mk) ? 'C' : 'A');
 const side1 = (s) => (s === 'BUY' ? 'buy' : 'sell');
 const EXIT_NAMES = {
@@ -577,6 +579,10 @@ async function run(opts = {}) {
       // ForexFactory (17 Dec): the A+ versions open nothing within an hour of big news for the market
       const nw = (news.NO_ENTRY.includes(b) || (b === 'sb' && p.sbPart === 'A')) && news.blockWhy((p.x || {}).mk, newsEv, nowMs, own.ALL);
       if (nw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: nw }); return false; }
+      // the Superbot's safety net (17 Dec, ml-lab superbot4.js RISKCAP=6.28): the open trades' risk at entry may total 6.28% of
+      // the balance at most; lab 2 years: skipped 20 CR5 + 35 pullback trades, profit per dip 1.51 -> 1.50, worst fall -21% -> -19%
+      if (b === 'sb' && !p.extra) { const tot = accts.sb.positions.reduce((a, q) => a + (q.risk0 || 0), 0) + (p.risk0 || 0);
+        if (tot > SB_RISK_CAP / 100 * accts.sb.balance) { writes.logs[b].push({ ...logEntry, act: 'blocked', why: `the open trades would risk ${(tot / accts.sb.balance * 100).toFixed(1)}% of the wallet together (${SB_RISK_CAP}% at most)` }); return false; } }
       const fw = family.blockWhy(b, accts[b].positions, (p.x || {}).mk, p.direction);   // linked markets (17 Dec): Dollar V2/V3
       if (fw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: fw }); return false; }
       if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry }); };
@@ -1446,8 +1452,12 @@ async function state({ closedN = 200, logN = 80 } = {}) {
   // the Superbot's waiting pullback orders (17 Dec)
   const sbPend = BOTS.includes('sb') ? Object.entries((await db().get(X.sbPend)) || {}).map(([id, o]) => ({ id, market: (own.ALL[o.mk] || {}).name || o.mk, mk: o.mk, side: o.side,
     limit: o.limit, stop: o.stop, big: o.big, risk: o.risk, candle_at: isoOf(o.t + HOUR), until: isoOf(o.until) })).sort((a, b) => Date.parse(b.candle_at) - Date.parse(a.candle_at)) : [];
+  // live vs lab (17 Dec, drift.js): the Superbot's parts and the main Chart reader 5 V1 / A+ V1 bots (same lab rules)
+  // (the main bots' lists are already in the page's other data: it applies drift.lab to them itself, no extra reads)
+  const sbc = bots.sb ? bots.sb.closed : [];
+  const drift = { from: isoOf(DRIFT.FROM), lab: DRIFT.LAB, sb: ['C', 'A', 'P'].map((k) => DRIFT.check(sbc.filter((c) => c.sbPart === k), k)) };
   return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, order: BOTS, exits: EXIT_NAMES, markets5: C5.map((k) => ({ key: k, name: own.MARKETS[k].name })),
-    settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend };
+    settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend, drift };
 }
 
 module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
