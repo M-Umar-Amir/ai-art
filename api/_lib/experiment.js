@@ -49,6 +49,7 @@ const { explainTrade } = require('./explaintrade');
 const BOTS = ['usd', 'ta', 'ta41'];
 const evening = require('./evening');
 const news = require('./news');
+const family = require('./family');
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
 // Tradepedia off for every experiment bot (user 15 Dec: "make sure tradepedia doesnt influence any bots except tradepedia
@@ -465,6 +466,8 @@ async function run(opts = {}) {
     // candidate for the extra trades (score = the move it points to, in %). Stop 1.5 average candles; version 2's exit.
     const usdTrade = (mk, m, cand, px, side, atr, { extra = false, why, rules = RULES_X, dry = false } = {}) => {
       const acct = accts.usd, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, s = side === 'BUY' ? 1 : -1;
+      const fw = family.blockWhy('usd', acct.positions, mk, side);   // linked markets (17 Dec): one per family and direction
+      if (fw) return { why: fw };
       const stop = px.price - s * USD_STOP_ATR * atr, id = `usd-${mk}-H1-${cand.t}${extra ? '-x' : ''}`;
       const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: liveSp(m.symbol, m.spread), sellSpreadInRisk: false, rules }, now);
       if (!size.ok) return { why: size.why };

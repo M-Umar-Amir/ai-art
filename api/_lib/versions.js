@@ -46,6 +46,7 @@ const ask = require('./ask');
 const ewp = require('./ewp');
 const evening = require('./evening');
 const news = require('./news');
+const family = require('./family');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -529,6 +530,8 @@ async function run(opts = {}) {
       // ForexFactory (17 Dec): the A+ versions open nothing within an hour of big news for the market
       const nw = news.NO_ENTRY.includes(b) && news.blockWhy((p.x || {}).mk, newsEv, nowMs, own.ALL);
       if (nw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: nw }); return false; }
+      const fw = family.blockWhy(b, accts[b].positions, (p.x || {}).mk, p.direction);   // linked markets (17 Dec): Dollar V2/V3
+      if (fw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: fw }); return false; }
       if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
     const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
@@ -819,6 +822,7 @@ async function run(opts = {}) {
         if (want <= 0) break;
         if (b === 'c5v3' && againstView(manual, c.mk, c.side, nowMs)) continue;
         if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
+        if (family.blockWhy(b, accts[b].positions, c.mk, c.side)) continue;   // linked markets (17 Dec)
         const r = await extraTrade(c);
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
@@ -869,7 +873,7 @@ async function run(opts = {}) {
     if (!opts.noAsk) for (const b of BOTS) {
       if (!['chart', 'usd'].includes(V[b].kind) || V[b].noExtras) continue;   // own-rule-only bots ask nothing (14 Dec: $500 test)
       const c = quota.rank(cands[b]).find((x) => ask.closeCall(x, V[b].kind) && !accts[b].positions.some((p) => p.id === `${x.e.id}-x` || p.id === `${x.e.id}-a`)
-        && !(b === 'c5v3' && againstView(manual, x.mk, x.side, nowMs)));
+        && !(b === 'c5v3' && againstView(manual, x.mk, x.side, nowMs)) && !family.blockWhy(b, accts[b].positions, x.mk, x.side));
       if (!c) continue;
       try {
         if (!(await ask.allowed(b, c.m.name, c.side, nowMs))) continue;
