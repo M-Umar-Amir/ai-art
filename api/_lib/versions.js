@@ -34,7 +34,8 @@ const deskRules = require('./rules');
 const registry = require('./registry');
 const experiment = require('./experiment');
 const own = require('./ownsignals');
-const hispread = require('./hispread');   // 17 Dec (user): high-spread markets
+const hispread = require('./hispread');
+const brake = require('./brake');   // 17 Dec (user): A+ V2 losing-streak brake   // 17 Dec (user): high-spread markets
 const xmlive = require('./xmlive');
 const xmspread = require('./xmspread');
 const chartread = require('./chartread');
@@ -594,7 +595,8 @@ async function run(opts = {}) {
     } catch (err) { console.error('[versions] inverse queue', err.message); }
     const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
     // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
-    const rulesOf = (b, mk) => capUsd(rulesFor(riskOf(b, mk), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
+    const BRK = await brake.load(db, 'xv:brake', (b) => X.closed(b), brake.BOTS.filter((b) => BOTS.includes(b) && !V[b].removed));   // 17 Dec: losing streaks
+    const rulesOf = (b, mk) => capUsd(rulesFor(riskOf(b, mk) * (BRK[b] != null && brake.on(BRK[b]) ? brake.FACTOR : 1), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
     const chartBots = BOTS.filter((b) => V[b].kind === 'chart');
     for (const mk of Object.keys(chartMkts)) {
       const d = px[mk], m = own.ALL[mk];
@@ -1002,6 +1004,7 @@ async function run(opts = {}) {
       await db().lpush(X.closed(c.b), c.rec);
       closed++;
     }
+    { const upd = {}; for (const b of Object.keys(BRK)) upd[b] = brake.step(BRK[b], writes.closes.filter((c) => c.b === b && c.rec).map((c) => c.rec)); try { await brake.save(db, 'xv:brake', upd); } catch (err) { console.error('[versions] brake', err.message); } }
     const closedIds = new Set(writes.closes.filter((c) => !c.part).map((c) => c.id));
     for (const b of BOTS) {
       const keep = [...writes.opens.filter((o) => o.b === b).map((o) => o.p), ...writes.moves.filter((o) => o.b === b).map((o) => o.p)]

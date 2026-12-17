@@ -38,7 +38,8 @@ const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const dollar = require('./dollar');
 const own = require('./ownsignals');
-const hispread = require('./hispread');   // 17 Dec (user): high-spread markets
+const hispread = require('./hispread');
+const brake = require('./brake');   // 17 Dec (user): A+ V1 losing-streak brake   // 17 Dec (user): high-spread markets
 const xmlive = require('./xmlive');
 const scalper = require('./scalper');
 const quota = require('./quota');
@@ -344,6 +345,7 @@ async function run(opts = {}) {
     // the chart reader's own trades: Yahoo prices (also what it reads for new trades, step 4)
     let ownPx = null;
     const trailMoves = [];
+    const BRK = await brake.load(db, 'exp:brake', (b) => X.closed(b), brake.BOTS.filter((b) => BOTS.includes(b)));   // 17 Dec: losing streaks
     // version 2 reads the A+ markets (8 Dec night) plus any market where a trade is still open
     const ownMkts = { ...own.V2, ...Object.fromEntries(ownOpen.map((x) => [x.p.own.mk, own.ALL[x.p.own.mk]]).filter(([, m]) => m)) };
     try { ownPx = await own.load({ fetchChart: opts.fetchChart, nowMs, markets: ownMkts, fine: [...new Set(ownOpen.map((x) => x.p.own.mk))] }); } catch (e) { ownPx = null; }
@@ -451,7 +453,8 @@ async function run(opts = {}) {
       const spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg));
       why = own.spreadCheck(jd, px.price, spread);                        // the fix (8 Dec evening): spread <= 10% of the stop
       if (why) return pass(why);
-      const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false }, now);
+      const braked = BRK[b] != null && brake.on(BRK[b]);   // 17 Dec: after 3 losses in a row, 1% until a win
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false, ...(braked ? { rules: RULES_1PCT } : {}) }, now);
       if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); candidate(); return; }
       const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
         sl: round(jd.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
@@ -679,6 +682,7 @@ async function run(opts = {}) {
       await db().lpush(X.closed(c.b), c.rec);
       closed++;
     }
+    { const upd = {}; for (const b of Object.keys(BRK)) { const n = brake.step(BRK[b], writes.closes.filter((c) => c.b === b).map((c) => c.rec)); upd[b] = n; } try { await brake.save(db, 'exp:brake', upd); } catch (err) { console.error('[trade-exp] brake', err.message); } }
     const closedNow = new Set(writes.closes.map((c) => c.id));
     for (const { b, p } of trailMoves) if (!closedNow.has(p.id) && accts[b].positions.some((x) => x.id === p.id)) await db().hset(X.pos(b), { [p.id]: p });
     for (const b of BOTS) {
