@@ -61,7 +61,7 @@ const USD_RULE = { minMovePct: 0.05 };
 const C5 = Object.keys(own.MARKETS);
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
-  fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after',
+  fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after', fibCs: 'half at the 2nd Fibonacci level, rest Wilder, break-even after, step lock from +2R',
   volbe: "Wilder's volatility exit, break-even once +1R", volbes: "Wilder's volatility exit, break-even once +1R, step lock from +2R", fibCbes: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R, step lock from +2R', fibCbe: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R',
   tp1: 'all at 1R', half05: 'half at 0.5R, rest trails, break-even after', half1: 'half at 1R, rest trails, break-even after',
 };
@@ -80,8 +80,8 @@ const TESTS = {
   tp4: { week: -698, weekN: 137, won: 29, v1: { week: -864, weekN: 146, won: 27 } },
 };
 const V = {
-  c5v2: { kind: 'chart', brief: "Chart reader 5's entries; half the profit taken at the 2nd Fibonacci level, the rest rides Wilder's exit; double risk (2%)", name: 'Chart reader 5 · V2', short: '5 V2', start: 5000, risk: 2, markets: C5, tfs: ['H1', 'H4'], exit: 'fibC',
-    about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
+  c5v2: { kind: 'chart', brief: "Chart reader 5's entries; half the profit taken at the 2nd Fibonacci level, the rest rides Wilder's exit; step lock from +2R (since 17 Dec); double risk (2%)", name: 'Chart reader 5 · V2', short: '5 V2', start: 5000, risk: 2, markets: C5, tfs: ['H1', 'H4'], exit: 'fibCs',
+    about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take; since 17 Dec from +2R the stop also follows 1R behind the best whole R (step lock). Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
   c5v3: { kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 1, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
   apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
@@ -228,6 +228,8 @@ function planOf(exit, F) {
   if (exit === 'fibA') return { runner: 'vol', be: 'first', takes: t([[F[0], 0.5]]) };
   if (exit === 'fibB') return { runner: 'vol', be: 'first', takes: t([[F[0], 1 / 3], [F[1], 1 / 3]]) };
   if (exit === 'fibC') return { runner: 'vol', be: 'first', takes: t([[F[1], 0.5]]) };
+  // 17 Dec (user: "add to all 3", ml-lab stop_lab.js + stop_overlay.js): Chart reader 5 V2 + the step lock from +2R
+  if (exit === 'fibCs') return { runner: 'vol', be: 'first', takes: t([[F[1], 0.5]]), step: true };
   // 16 Dec (user: yes to break-even at +1R where the 2-year test gained: A+ V2 and A+ V3 only; ml-lab versions_lab_be.js / versions_2y_be.js)
   if (exit === 'volbe') return { runner: 'vol', be: '1R', takes: [] };
   if (exit === 'fibCbe') return { runner: 'vol', be: 'both', takes: t([[F[1], 0.5]]) };

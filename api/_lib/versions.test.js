@@ -387,3 +387,9 @@ test('step lock: from +2R the stop sits 1R behind the best whole R, in walkX and
   const p2 = { ...p, own: { ...p.own, step: undefined } };
   assert.notEqual((own.walk(p2, { hourly, five: [], price: 104 }, T0 + 3 * H).exit || {}).price, 104, 'without the flag the 1.5-ATR trail (99) is the stop');
 });
+
+test('Chart reader 5 V2 (17 Dec): half at the 2nd Fibonacci level + break-even after + step lock from +2R', () => {
+  assert.equal(versions.V.c5v2.exit, 'fibCs');
+  const pl = versions.planOf('fibCs', [1.1, 1.2]);
+  assert.deepEqual(pl, { runner: 'vol', be: 'first', takes: [[1.2, 0.5]], step: true });
+});
