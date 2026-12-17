@@ -365,7 +365,7 @@ async function openTrade(s, price, { nowMs, fetchChart, onXm }) {
   try { const r = await registry.ensure(mk.symbol, { ref: price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
   const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = spreadOf(mk, price, dg);
   const acct = { balance: all.balance, positions: all.positions };
-  const size = experiment.sizeCore(acct, {}, { sym, label: mk.name, direction: s.direction, en: price, sl: s.sl, tp: s.tp1, spread, sellSpreadInRisk: false }, new Date(nowMs));
+  const size = experiment.sizeCore(acct, {}, { sym, label: mk.name, direction: s.direction, en: price, sl: s.sl, tp: s.tp1, spread, sellSpreadInRisk: false, rules: experiment.RULES_1PCT }, new Date(nowMs));
   if (!size.ok) return { error: size.why };
   let atr = null;
   if (s.trail.kind === 'atr') { try { const { rows } = await candlesFor(mk, s.tf, fetchChart, nowMs); atr = chartread.atr(rows); } catch (e) { atr = null; } }

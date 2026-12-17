@@ -100,7 +100,7 @@ test('activate: a skipped setup of the last day opens at today\'s price with the
   assert.equal(r.ok, true, r.error);
   const p = r.position;
   assert.equal(p.direction, 'BUY'); assert.equal(p.activated, true); assert.ok(p.sl < 3800 && p.sl > 3780, `stop ${p.sl}`);
-  assert.ok(p.risk_amount > 30 && p.risk_amount <= 60, `risk ${p.risk_amount}`);   // 1% of $5,000 (lot steps)
+  assert.ok(p.risk_amount > 60 && p.risk_amount <= 120, `risk ${p.risk_amount}`);   // 2% of $5,000 (lot steps; 2% since 17 Dec)
   assert.ok(mem.get('xv:c5v3:pos')[p.id]);
   assert.match((await versions.activate('c5v3', 'c5v3-GOLD-H1-' + U(11, 15), { fetchChart, nowMs: now })).error, /already (opened|has an open trade)/);
   assert.match((await versions.activate('c5v3', 'c5v3-SILVER-H1-1', { fetchChart, nowMs: now })).error, /over a day old/);

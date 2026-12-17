@@ -47,6 +47,7 @@ const ewp = require('./ewp');
 const evening = require('./evening');
 const news = require('./news');
 const family = require('./family');
+const inverse = require('./inverse');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -61,7 +62,7 @@ const USD_RULE = { minMovePct: 0.05 };
 const C5 = Object.keys(own.MARKETS);
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
-  fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after', fibCs: 'half at the 2nd Fibonacci level, rest Wilder, break-even after, step lock from +2R',
+  fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after', fibCs: 'half at the 2nd Fibonacci level, rest Wilder, break-even after, step lock from +2R', vols: "Wilder's volatility exit, step lock from +2R", trailbes: 'trailing stop + break-even once +1R, step lock from +2R',
   volbe: "Wilder's volatility exit, break-even once +1R", volbes: "Wilder's volatility exit, break-even once +1R, step lock from +2R", fibCbes: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R, step lock from +2R', fibCbe: 'half at the 2nd Fibonacci level, rest Wilder, break-even after or once +1R',
   tp1: 'all at 1R', half05: 'half at 0.5R, rest trails, break-even after', half1: 'half at 1R, rest trails, break-even after',
 };
@@ -81,13 +82,13 @@ const TESTS = {
 };
 const V = {
   c5v2: { kind: 'chart', brief: "Chart reader 5's entries; half the profit taken at the 2nd Fibonacci level, the rest rides Wilder's exit; step lock from +2R (since 17 Dec); double risk (2%)", name: 'Chart reader 5 · V2', short: '5 V2', start: 5000, risk: 2, markets: C5, tfs: ['H1', 'H4'], exit: 'fibCs',
-    about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take; since 17 Dec from +2R the stop also follows 1R behind the best whole R (step lock). Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half." },
-  c5v3: { kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 1, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
+    about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take; since 17 Dec from +2R the stop also follows 1R behind the best whole R (step lock). 2% a trade (since 17 Dec all bots risk 2%), so the lot can be split in half." },
+  c5v3: { kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 2, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
-  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 1, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
+  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$9,860 instead of +$5,977, worst dip 28% instead of 41%)." },
   apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); step lock from +2R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbes',
-    about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. Double risk (2% a trade, V1 risks 1%), so the lot size doubles and can be split in half. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$6,636 instead of +$6,031, worst dip 23% instead of 34%)." },
+    about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. 2% a trade (since 17 Dec all bots risk 2%), so the lot can be split in half. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$6,636 instead of +$6,031, worst dip 23% instead of 34%)." },
   // w500 (user 14 Dec: "$500 wallet test - model suited for this is chart reader 5 v2 - relevant markets are oil btc and nasdaq"):
   // Chart reader 5 V2's rule on $500, Oil + Bitcoin + Nasdaq only, own rule only (no extra trades, no phone questions), shown on
   // top of the Bots tab. Gold fits about once in six months on $500 and silver never (0.01 lot too big), so they are left out.
@@ -111,9 +112,9 @@ const V = {
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
-    about: "The dollar's lean (its 24-hour move of 0.05% or more since 14 Dec, and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. Double risk (2%, Dollar V1 risks 1%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
+    about: "The dollar's lean (its 24-hour move of 0.05% or more since 14 Dec, and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. 2% risk (since 17 Dec all bots risk 2%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
   usd3: { kind: 'usd', removed: '2026-12-16', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
-    about: "The same as V2 on 1-hour candles: double risk (2%, Dollar V1 risks 1%), Wilder's exit with half at the 1st Fibonacci level." },
+    about: "The same as V2 on 1-hour candles: 2% risk (since 17 Dec all bots risk 2%), Wilder's exit with half at the 1st Fibonacci level." },
   usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V3 ($20 max loss)', short: 'Dollar V3', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
     about: "Dollar V1's own rule with a smaller move: the dollar's 24-hour move (0.05% or more since 14 Dec; V1 waits for 0.1%) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
   tp2: { kind: 'tp', removed: true, brief: "Tradepedia's new profile: 9 markets (oil dropped 14 Dec), strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
@@ -122,7 +123,23 @@ const V = {
     about: 'Only the 5 best market + strategy + timeframe combinations of the last 5 trading days (after XM\'s spread, at least 3 finished signals each), picked again every day. The desk\'s rulebook; closes on Tradepedia\'s record.' },
   tp4: { kind: 'tp', removed: true, brief: "PAUSED 14 Dec (down to $183): every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2, paused: '2026-12-14',
     about: 'PAUSED on 14 Dec: $1,000 had fallen to $183 (2 of 20 won that morning). It takes no new trades, extras included; open trades still close on Tradepedia\'s record. Rule: every market, timeframes M5 to H1 only, the desk\'s rulebook.' },
+  // inverse accounts (17 Dec, inverse.js): the opposite of each bot's rejected setups, 2% risk, the parent's exit
+  i_ta: { kind: 'inv', parent: 'ta', name: 'Chart reader 5 · V1 inverse', short: '5 V1 inv', start: 5000, risk: 2, exit: 'vols', noExtras: true },
+  i_c5v2: { kind: 'inv', parent: 'c5v2', name: 'Chart reader 5 · V2 inverse', short: '5 V2 inv', start: 5000, risk: 2, exit: 'fibCs', noExtras: true },
+  i_c5v3: { kind: 'inv', parent: 'c5v3', name: 'Chart reader 5 · V3 inverse', short: '5 V3 inv', start: 5000, risk: 2, exit: 'vol', noExtras: true },
+  i_ta41: { kind: 'inv', parent: 'ta41', name: 'Chart reader A+ · V1 inverse', short: 'A+ V1 inv', start: 5000, risk: 2, exit: 'trailbes', noExtras: true },
+  i_apv2: { kind: 'inv', parent: 'apv2', name: 'Chart reader A+ · V2 inverse', short: 'A+ V2 inv', start: 5000, risk: 2, exit: 'volbes', noExtras: true },
+  i_apv3: { kind: 'inv', parent: 'apv3', name: 'Chart reader A+ · V3 inverse', short: 'A+ V3 inv', start: 5000, risk: 2, exit: 'fibCbes', noExtras: true },
+  i_usd: { kind: 'inv', parent: 'usd', name: 'Dollar · V1 inverse', short: 'Dollar V1 inv', start: 1000, risk: 2, exit: 'trailbe', noExtras: true },
+  i_usd2: { kind: 'inv', parent: 'usd2', name: 'Dollar · V2 inverse', short: 'Dollar V2 inv', start: 1000, risk: 2, maxRisk: 11, exit: 'fibA', noExtras: true },
+  i_usd4: { kind: 'inv', parent: 'usd4', name: 'Dollar · V3 inverse ($20 max loss)', short: 'Dollar V3 inv', start: 1000, risk: 2, maxUsd: 20, exit: 'trailbe', noExtras: true },
 };
+const PARENT_NAMES = { ta: 'Chart reader 5 V1', ta41: 'Chart reader A+ V1', usd: 'Dollar V1' };
+for (const [b, v] of Object.entries(V)) if (v.kind === 'inv') {
+  const pn = (V[v.parent] && V[v.parent].name) || PARENT_NAMES[v.parent];
+  v.brief = `The opposite of ${pn}'s rejected setups: is "wrong" really wrong?`;
+  v.about = `Since 17 Dec: every setup ${pn}'s own chart rule rejects (${/usd/.test(v.parent) ? "the dollar's lean too weak" : 'no clean wave 2/4, the candle against it, the stop or target out of range, the daily/4-hour trend disagreeing, no RSI divergence or Fibonacci zone'}) opens here the other way: a rejected buy becomes a sell and the reverse. Same stop distance mirrored (the setup's own, else 1.5 average candles), ${pn}'s exit, 2% risk${v.maxUsd ? `, at most $${v.maxUsd} lost a trade` : ''}. Safety skips (news, wide spread, an open trade, the linked-markets limit) are not inverted. One trade per market and chart at a time.`;
+}
 const BOTS = Object.keys(V).filter((b) => !V[b].removed);
 const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalper V2
 // the main bots on epical.art/trade (user, 12 Dec: "for every bot write its one line brief explanation in brackets")
@@ -152,7 +169,7 @@ const capUsd = (r, usd, balance) => { if (!usd) return r; const pc = (usd / Math
   return { ...r, targetPct: pc, maxPct: pc, minPct: pc * 0.8, nearest: false }; };
 
 // ---- the user's rules for Chart reader 5 V3 ----
-const MANUAL_DEFAULT = { risk: 1, exit: 'vol', markets: C5, tfs: ['H1', 'H4'] };
+const MANUAL_DEFAULT = { risk: 2, exit: 'vol', markets: C5, tfs: ['H1', 'H4'] };   // 2% since 17 Dec (user: "for all bots do 2% risk")
 // views (user 13 Dec: "add a consider buy/sell option in it"): per market { side, until (ISO or null), set_at, price }. While
 // one is on, Chart reader 5 V3 takes no trade the other way on that market (its own, extra or asked); like the desk's kill switch.
 const VIEW_HOURS = [4, 24, 168, 0];
@@ -242,6 +259,9 @@ function planOf(exit, F) {
   if (exit === 'half05') return { runner: 'ctrail', be: 'first', takes: t([[F[0], 0.5]]) };
   if (exit === 'half1') return { runner: 'ctrail', be: 'first', takes: t([[F[1], 0.5]]) };
   if (exit === 'ctrailbe') return { runner: 'ctrail', be: null, takes: [] };
+  // 17 Dec, inverse accounts of the V1 bots: Chart reader 5 V1 = Wilder + step lock, A+ V1 = trail + break-even + step lock
+  if (exit === 'vols') return { runner: 'vol', be: null, takes: [], step: true };
+  if (exit === 'trailbes') return { runner: 'trail', be: '1R', takes: [], step: true };
   return { runner: 'vol', be: null, takes: [] };
 }
 
@@ -438,7 +458,7 @@ async function run(opts = {}) {
     const exitFor = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).exit : V[b].exit);
 
     // prices: hourly (6 months) of the A+ markets + the 5, 5-minute of markets with an open trade
-    const openChart = BOTS.filter((b) => V[b].kind === 'chart' || V[b].kind === 'usd').flatMap((b) => accts[b].positions.map((p) => p.x.mk));
+    const openChart = BOTS.filter((b) => V[b].kind === 'chart' || V[b].kind === 'usd' || V[b].kind === 'inv').flatMap((b) => accts[b].positions.map((p) => p.x.mk));
     const comboMkts = BOTS.flatMap((b) => (V[b].combos ? [...V[b].combos.map((c) => c.mk), 'DXY'] : []));
     const chartMkts = { ...own.V2, ...own.MARKETS, ...Object.fromEntries([...openChart, ...comboMkts].map((mk) => [mk, own.ALL[mk]]).filter(([, m]) => m)) };
     let px = {};
@@ -536,6 +556,39 @@ async function run(opts = {}) {
       if (fw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: fw }); return false; }
       if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
+    // inverse accounts (17 Dec, inverse.js): the opposite of a rejected setup; c = { mk, tf, tfName, t, price, side, stop, atr, why, w?, off?, kind? }
+    const invOpen = async (parent, c) => {
+      const ib = inverse.PARENT[parent], m = own.ALL[c.mk];
+      if (!ib || !V[ib] || !accts[ib] || !m) return null;
+      const iv = inverse.of(c.side, c.price, c.stop, c.atr), acct = accts[ib];
+      if (!iv || acct.positions.some((p) => p.x && p.x.mk === c.mk && p.x.tf === c.tf)) return null;
+      const id = `${ib}-${c.mk}-${c.tfName}-${c.t}`;
+      let sym = m.symbol;
+      try { const r = await registry.ensure(m.symbol, { ref: c.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
+      const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * c.price, dg));
+      if (spread > 0.25 * iv.sd) return null;   // a safety skip: XM's spread too wide for the stop
+      const size = experiment.sizeCore(acct, marks, { sym, label: m.name, direction: iv.side, en: c.price, sl: iv.stop, tp: null, spread, sellSpreadInRisk: false,
+        rules: capUsd(rulesFor(V[ib].risk, V[ib].maxRisk), V[ib].maxUsd, acct.balance) }, now);
+      if (!size.ok) return null;
+      const ex = parent === 'c5v3' ? exitFor('c5v3', c.mk) : V[ib].exit, s1 = iv.side === 'BUY' ? 1 : -1;
+      const F = c.w ? fibSwing(c.w, s1, c.atr, c.price) : [], pl = planOf(ex, F);
+      const pn = (V[parent] && V[parent].name) || PARENT_NAMES[parent];
+      const p = { id, symbol: sym, market: m.name, direction: iv.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(iv.stop, dg), tp: null,
+        target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: c.tfName, spread, inverse: true,
+        x: { mk: c.mk, yahoo: m.yahoo, tf: c.tf, off: c.off || 0, candle: isoOf(c.t), exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(iv.stop, dg),
+          atr: Number(c.atr.toPrecision(8)), takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })),
+          deadline: nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * c.tf * 60000, fib: F.map((v) => round(v, dg)) },
+        why: `the opposite of ${pn}'s rejected ${c.side.toLowerCase()} (${c.why || 'its rule said no'})` };
+      acct.positions.push(p); marks[p.id] = c.price; writes.opens.push({ b: ib, p });
+      writes.logs[ib].push({ id, at: isoOf(c.t), sym: m.symbol, market: m.name, side: iv.side, tf: c.tfName, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry, why: p.why });
+      return p;
+    };
+    // the V1 bots' rejected setups (experiment.js runs just before, inverse.QUEUE)
+    try {
+      const q = ((await db().lrange(inverse.QUEUE, 0, -1)) || []).map(parse);
+      if (q.length) await db().del(inverse.QUEUE);
+      for (const c of q) { const d = px[c.mk]; await invOpen(c.parent, { ...c, price: d && d.price > 0 ? d.price : c.price }); }
+    } catch (err) { console.error('[versions] inverse queue', err.message); }
     const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
     // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
     const rulesOf = (b, mk) => capUsd(rulesFor(riskOf(b, mk), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
@@ -560,6 +613,8 @@ async function run(opts = {}) {
           const e = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName };
           const nearC = () => { if (V[b].markets === 'aplus' && own.skip41(m.group)) return;
             const n = own.near(jd, cand.window, d.hourly, cand.t, d.off || 0, d.price); if (n) cands[b].push({ kind: 'chart', ...n, b, mk, m, tfName, tf, t: cand.t, d, w: cand.window, e }); };
+          if (!jd.take && jd.side && !(V[b].markets === 'aplus' && own.skip41(m.group)))   // inverse accounts (17 Dec)
+            await invOpen(b, { mk, tf, tfName, t: cand.t, price: d.price, side: jd.side, stop: jd.stop ?? null, atr: jd.atr || chartread.atr(cand.window), why: jd.why, w: cand.window, off: d.off || 0 });
           let why = jd.take ? null : jd.why;
           if (!why && V[b].markets === 'aplus') why = own.skip41(m.group);
           if (!why && b === 'c5v3' && againstView(manual, mk, jd.side, nowMs)) { pass(b, e, `${viewWord(cleanViews(manual.views, nowMs)[mk])} on ${m.name}`); continue; }
@@ -623,7 +678,9 @@ async function run(opts = {}) {
         const nearU = (why) => { if (lean && atr > 0) cands[b].push({ kind: 'usd', b, mk, m, tf, tfName, t: cand.t, d, w: cand.window, e, side: lean, atr, score: Math.abs(L.points),
           closeUsd: ask.closeUsd(L),
           why: `extra trade (near miss): the dollar's move points ${lean === 'BUY' ? 'up' : 'down'} for ${m.name} (${L.points > 0 ? '+' : ''}${L.points}%), but ${why}` }); };
-        if (!L.side) { pass(b, e, L.why); nearU(L.why || 'the rule did not take it'); continue; }
+        if (!L.side) { pass(b, e, L.why); nearU(L.why || 'the rule did not take it');
+          if (lean && atr > 0) await invOpen(b, { mk, tf, tfName, t: cand.t, price: d.price, side: lean, stop: null, atr, why: L.why || "the dollar's lean was too weak", w: cand.window, off: d.off || 0, kind: 'usd' });   // inverse (17 Dec)
+          continue; }
         if (accts[b].positions.some((p) => p.x.mk === mk && !p.extra)) { pass(b, e, `a trade on ${m.name} is still open`); nearU(`a trade on ${m.name} is still open`); continue; }
         if (!(atr > 0)) { pass(b, e, 'the candles have no range'); continue; }
         const s = L.side === 'BUY' ? 1 : -1, stop = d.price - s * 1.5 * atr, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5;

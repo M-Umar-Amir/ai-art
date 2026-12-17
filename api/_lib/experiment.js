@@ -50,6 +50,7 @@ const BOTS = ['usd', 'ta', 'ta41'];
 const evening = require('./evening');
 const news = require('./news');
 const family = require('./family');
+const inverse = require('./inverse');
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
 // Tradepedia off for every experiment bot (user 15 Dec: "make sure tradepedia doesnt influence any bots except tradepedia
@@ -65,7 +66,7 @@ const CHART_READERS = ['ta', 'ta41'];                             // version 1 (
 // Platinum (version 2): XM files XPTUSD under "Derivatives", which the desk's spec builder does not model. The experiment
 // adds the spec in its own memory only (never written to inst:dyn), so the desk is unchanged.
 if (!INSTRUMENTS.XPTUSD) register('XPTUSD', { cls: 'metal', digits: 2, tick: 0.01, contract: 100, min: 0.01, max: 50, step: 0.01, leverage: 50, quote: 'USD', yahoo: 'PL=F', spread: 0.6 });
-const RISK_PCT = 1;                // the stop-loss loses 1% of the balance (lot steps: 0.8-1.2%)
+const RISK_PCT = 2;                // the stop-loss loses 2% of the balance (lot steps: 1.6-2.4%); 1% until 17 Dec (user: "for all bots do 2% risk")
 const MAX_OPEN_RISK = 20;          // at most 20% of the balance at risk at once
 const LOOKBACK_MS = 6 * 3600000;   // cards older than this are not picked up (missed runs catch up within it)
 const DETAIL_AGE_MS = 4 * 60000;   // Tradepedia's record for open trades: at most 4 minutes old
@@ -101,6 +102,8 @@ const RULES_X = { ...deskRules.riskRules(RULES, { riskPct: RISK_PCT, maxOpenRisk
 const RULES_SC = { ...deskRules.riskRules(RULES, { riskPct: scalper.RULE.riskPct, maxOpenRisk: MAX_OPEN_RISK }),
   maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
 // the extra trades of the daily target (quota.js, user 10 Dec): 0.25% risk, any lot step between 0.1% and 0.5%
+// the Trading assistant keeps 1% (it is not one of the bots; user 17 Dec: "for all bots do 2% risk")
+const RULES_1PCT = { ...deskRules.riskRules(RULES, { riskPct: 1, maxOpenRisk: MAX_OPEN_RISK }), maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
 const RULES_EXTRA = { ...RULES_X, targetPct: quota.EXTRA_RISK.riskPct, minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct, nearest: true };
 // the dollar bot's own hourly signal (10 Dec): 1.5 average candles of the hourly chart to the stop, then version 2's exit
 // (trailing 1.5 average candles behind the best price from +1R, stop to break-even at +1R), 48 hourly candles at most
@@ -326,6 +329,7 @@ async function run(opts = {}) {
     const qh = (await db().hgetall(X.quota)) || {};
     const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
     const ownCands = { usd: [], ta: [], ta41: [] };       // near misses of this run, for the extra trades
+    const invQ = [];                                      // rejected setups for the inverse accounts (17 Dec, inverse.js)
     // The dollar reading (Yahoo, refreshed at most every 30 minutes; the page shows it too)
     let usdSnap = null;
     try { usdSnap = await (opts.dollarLoad || dollar.load)(); } catch (e) { usdSnap = null; }
@@ -429,6 +433,8 @@ async function run(opts = {}) {
       const entry = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName, edge: null, risk_usd: riskUsd, ...(jd.info ? { ta: jd.info } : {}) };
       stats[b].seen++;
       if (jd.none) { stats[b].no_score++; writes.logs[b].push({ ...entry, act: 'no-score', why: jd.none }); return; }
+      if (!jd.take && jd.side && !(b === 'ta41' && own.skip41(m.group)))   // inverse accounts (17 Dec, versions.js opens them)
+        invQ.push({ parent: b, mk, tf, tfName, t: cand.t, price: px.price, side: jd.side, stop: jd.stop ?? null, atr: jd.atr || chartread.atr(cand.window), why: jd.why, off: off || 0 });
       let why = jd.take ? null : jd.why;
       if (!why && b === 'ta41') why = own.skip41(m.group);                // the fix (8 Dec evening): no currencies
       if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
@@ -494,6 +500,7 @@ async function run(opts = {}) {
       const candidate = () => { if (lean && atr > 0) ownCands.usd.push({ b: 'usd', mk, m, t: cand.t, px, cand, side: lean, atr, score: Math.abs(L.points), closeUsd: ask.closeUsd(L),
         why: `extra trade (near miss): the dollar's move points ${lean === 'BUY' ? 'up' : 'down'} for ${m.name} (${L.points > 0 ? '+' : ''}${L.points}%), but ${L.why || 'the rule did not take it'}`, entry }); };
       let why = L.side ? null : L.why;
+      if (!L.side && lean && atr > 0) invQ.push({ parent: 'usd', mk, tf: 60, tfName: 'H1', t: cand.t, price: px.price, side: lean, stop: null, atr, why: L.why || "the dollar's lean was too weak", off: px.off || 0, kind: 'usd' });   // inverse (17 Dec)
       if (!why && !(atr > 0)) why = 'the candles have no range';
       if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && !p.extra)) why = `a trade on ${m.name} is still open`;
       if (why) { stats.usd.passed++; writes.logs.usd.push({ ...entry, act: 'passed', why }); candidate(); return; }
@@ -633,6 +640,9 @@ async function run(opts = {}) {
           why: `closed in profit (+$${profit.toFixed(2)}) before ${news.label(e)} at ${new Date(e.t).toISOString().slice(11, 16)} UTC (ForexFactory, high impact)` });
       }
     }
+
+    // inverse accounts (17 Dec): hand the V1 bots' rejected setups to versions.js, which runs next
+    if (invQ.length) { try { await db().rpush(inverse.QUEUE, ...invQ); await db().expire(inverse.QUEUE, 7200); } catch (err) { console.error('[trade-exp] inverse queue', err.message); } }
 
     // 4b. the scalper (10 Dec) was removed 14 Dec (REMOVED_SC); scalpStep below is no longer called
     const sc = null;
@@ -875,4 +885,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };
+module.exports = { RULES_1PCT, floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };

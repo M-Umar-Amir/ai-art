@@ -17,6 +17,8 @@ const redis = {
   hdel: async (k, f) => { const h = mem.get(k) || {}; const had = f in h; delete h[f]; return had ? 1 : 0; },
   lpush: async (k, ...vs) => { const l = mem.get(k) || []; for (const v of vs) l.unshift(clone(v)); mem.set(k, l); return l.length; },
   lrange: async (k, a, b) => clone((mem.get(k) || []).slice(a, b < 0 ? undefined : b + 1)),
+  rpush: async (k, ...vs) => { const l = mem.get(k) || []; for (const v of vs) l.push(clone(v)); mem.set(k, l); return l.length; },
+  expire: async () => 1,
   ltrim: async (k, a, b) => { mem.set(k, (mem.get(k) || []).slice(a, b + 1)); return 'OK'; },
   zadd: async (k, ...ms) => { const z = zget(k).filter((x) => !ms.some((m) => m.member === x.member)); z.push(...ms); mem.set(k, z); return ms.length; },
   zrange: async (k, min, max, o = {}) => {
@@ -168,7 +170,7 @@ test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   assert.equal(st.bots.c5v3.exit, 'fibB');
   assert.equal(st.bots.tp2, undefined);   // Tradepedia V2-V4 removed 15 Dec (user)
   assert.equal(st.bots.sc2, undefined);   // Scalper V2 removed 14 Dec
-  assert.equal(st.order.length, 8);    // - Scalper V2, + the $500 wallet test (14 Dec), - Tradepedia V2-V4 (15 Dec), - Dollar V3, + EWP Udemy (16 Dec)
+  assert.equal(st.order.length, 17);    // + 9 inverse accounts (17 Dec); - Scalper V2, + the $500 wallet test (14 Dec), - Tradepedia V2-V4 (15 Dec), - Dollar V3, + EWP Udemy (16 Dec)
   assert.equal(st.bots.ewp.start, 1000);
   assert.equal(st.bots.ewp.noExtras, true);
   assert.equal(st.bots.usd3, undefined);   // Dollar V3 removed 16 Dec (client)
@@ -392,4 +394,17 @@ test('Chart reader 5 V2 (17 Dec): half at the 2nd Fibonacci level + break-even a
   assert.equal(versions.V.c5v2.exit, 'fibCs');
   const pl = versions.planOf('fibCs', [1.1, 1.2]);
   assert.deepEqual(pl, { runner: 'vol', be: 'first', takes: [[1.2, 0.5]], step: true });
+});
+
+test('inverse accounts (17 Dec): a V1 rejected buy queued by experiment.js opens a SELL in the inverse account, at 2% risk', async () => {
+  mem.clear();
+  const now = U(10, 13, 10);
+  mem.set('xv:invq', [{ parent: 'ta', mk: 'GOLD', tf: 60, tfName: 'H1', t: now - 20 * 60000, price: 3700, side: 'BUY', stop: 3690, atr: 6, why: 'no wave 2 or wave 4 pullback', off: 0 }]);
+  await run({ now: new Date(now) });
+  const pos = Object.values(mem.get('xv:i_ta:pos') || {}).map((x) => (typeof x === 'string' ? JSON.parse(x) : x));
+  assert.equal(pos.length, 1, JSON.stringify(mem.get('xv:i_ta:log')));
+  assert.equal(pos[0].direction, 'SELL');
+  assert.ok(Math.abs(pos[0].sl - 3710) < 0.5, String(pos[0].sl));
+  assert.ok(pos[0].risk_amount > 80 && pos[0].risk_amount <= 120, String(pos[0].risk_amount));
+  assert.equal(mem.get('xv:invq'), undefined);
 });

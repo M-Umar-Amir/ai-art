@@ -689,7 +689,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <p class="how-p">The <b>chart reader</b> is the main bot, in two versions with $5,000 of paper money each. It does not use Tradepedia: it finds its own trades with Elliott waves. Since 8 Dec it reads the big picture first (the daily and 4-hour charts), then looks for the entry, and lets profits run with a trailing stop. <b>Version 1</b> trades gold, silver, the Nasdaq, crude oil and Bitcoin. <b>Version 2</b> (since 8 Dec) uses the same rule on the markets ChatGPT graded A+ in its watchlist (its top 20, since the night of 8 Dec; it started on all 41 that XM offers): the same five plus the S&amp;P 500, the Dow, the DAX, the Nikkei, the dollar index, copper, Ethereum, Nvidia, Apple, Microsoft and Amazon. It reads the four A+ currencies but does not trade them. One smaller test runs beside them: the <b>dollar bot</b> sees the same Tradepedia signals as the desk and decides by itself whether to trade, on its own $1,000, by following the <b>US dollar</b>. The point is to see which one would actually make money. The model bot and the learned points bot were removed on the night of 8 Dec; their open trades closed at the last price then. On 9 Dec both chart readers were checked against two trading books (Wilder's <i>New Concepts in Technical Trading Systems</i> and Frost &amp; Prechter's <i>Elliott Wave Principle</i>) and KG Trading's latest videos: version 1 now exits on Wilder's volatility stop, version 2 locks in break-even once a trade is one stop distance in profit. Every other tool from the books was tested too and left out because it did not hold up (the table under each version shows them).</p>
         <ul class="rules">
           <li><b>When it buys or sells</b>Chart reader: 15 minutes after a 1-hour or 4-hour candle closes (Yahoo's prices run about 10 minutes late, so it waits for the whole candle), when the daily and 4-hour trends both agree with the trade, the price is in a likely wave 2 or wave 4 pullback that shows RSI divergence or sits in the Fibonacci golden zone, and the last candle is not against it. Its stop starts where the wave count would be proven wrong, and it skips the trade when XM's spread would be more than a tenth of that stop distance. Dollar bot: only gold, silver, Bitcoin, Nasdaq and WTI crude signals, when the dollar's move points the same way.</li>
-          <li><b>How much it risks</b>The stop-loss loses 1% of its balance. At most 20% of the balance is at risk at once, so version 2 holds about 20 trades at most.</li>
+          <li><b>How much it risks</b>The stop-loss loses 2% of its balance (1% until 17 Dec). At most 20% of the balance is at risk at once, so version 2 holds about 20 trades at most.</li>
           <li><b>When it closes</b>Chart reader: at its stop, which trails behind the best price by 1.5 times the size of an average candle once the trade is up by its stop distance, or after 48 candles. Dollar bot: on Tradepedia's own record (target 1, the stop, or Tradepedia closing early), the same as the desk's paper account.</li>
         </ul>
       </details>
@@ -756,8 +756,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // 16 Dec (client: "list them in a sequence, Chart 5 V1-V3, Chart A+ V1-V3, Dollar likewise, each its own tab; all versions look
   // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
   const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', w500: '$500 wallet', ewp: 'EWP · Sir Mudassir trained' };   // 16 Dec (user): $500 wallet its own tab, before EWP
-  const FAM_BOTS = { c5: ['ta', 'c5v2', 'c5v3'], ap: ['ta41', 'apv2', 'apv3'], usd: ['usd', 'usd2', 'usd4'], w500: ['w500'], ewp: ['ewp'] };
-  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2', usd4: 'V3', w500: '$500 wallet', ewp: 'EWP Udemy' };
+  // 17 Dec (user): each family also shows its inverse accounts (the opposite of every setup the bot's chart rule rejected)
+  const FAM_BOTS = { c5: ['ta', 'c5v2', 'c5v3', 'i_ta', 'i_c5v2', 'i_c5v3'], ap: ['ta41', 'apv2', 'apv3', 'i_ta41', 'i_apv2', 'i_apv3'], usd: ['usd', 'usd2', 'usd4', 'i_usd', 'i_usd2', 'i_usd4'], w500: ['w500'], ewp: ['ewp'] };
+  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2', usd4: 'V3', w500: '$500 wallet', ewp: 'EWP Udemy',
+    i_ta: 'V1 inverse', i_c5v2: 'V2 inverse', i_c5v3: 'V3 inverse', i_ta41: 'V1 inverse', i_apv2: 'V2 inverse', i_apv3: 'V3 inverse', i_usd: 'V1 inverse', i_usd2: 'V2 inverse', i_usd4: 'V3 inverse' };
   let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;
   const famEye = (b, rest) => `${FAMS[FAM]} · ${VER[b]}${rest ? ` · ${rest}` : ''}`;
   const VIEW = FAM || QS.get('view') === 'main' || QS.get('view') === 'tp' ? 'main' : 'versions';
@@ -871,7 +873,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (/risk below/.test(s)) return 'the largest size would risk less than 0.8% of the balance';
     if (/through the stop-loss/.test(s)) return "XM's spread is wider than the stop: it would be stopped at once";
     if (/no price details|registry/.test(s)) return 'the desk has no price details for this market';
-    if (/no .*-lot step|rounded risk/.test(s)) return 'no lot size lands near 1% of the balance';
+    if (/no .*-lot step|rounded risk/.test(s)) return 'no lot size lands near its risk share of the balance';
     if (/no wave 2 or wave 4 shape/.test(s)) return 'no wave 2 or wave 4 shape to set a stop and target';
     return s;
   }
@@ -989,7 +991,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="bot-head o1"><div>
           <p class="eyebrow">${FAM ? famEye('usd', 'main bot · $1,000') : 'Main bot · $1,000'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-usd">${headHTML('usd')}</h2></div>
-          <p class="sub">When gold, silver, Nasdaq, oil or Bitcoin has moved with (or against) the dollar lately and the dollar moved 0.1% in a day, it trades the way the dollar points: 1% risk, stop 1.5 average candles away, break-even and a trailing stop from +1R. Up to 20 trades a day with small 0.25% extra trades from near misses. It never uses Tradepedia's signals.</p>
+          <p class="sub">When gold, silver, Nasdaq, oil or Bitcoin has moved with (or against) the dollar lately and the dollar moved 0.1% in a day, it trades the way the dollar points: 2% risk (1% until 17 Dec), stop 1.5 average candles away, break-even and a trailing stop from +1R. Up to 20 trades a day with small 0.25% extra trades from near misses. It never uses Tradepedia's signals.</p>
         </div>${f.pill}</div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(D.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(f.start)} · balance ${usd(D.balance)}</div></div>
@@ -1447,11 +1449,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const res = x.closed_at ? `<dd class="${tone(pnl)}">${usd(pnl, true)}<span>${esc(ENDS[x.reason] || x.reason || '')}</span></dd>` : `<dd class="${tone(pnl)}">${pnl == null ? 'Open' : usd(pnl, true)}<span>Still open${pnl == null ? '' : ', so far'}</span></dd>`;
     return `<dl class="why-facts">
       <div><dt><i style="--c:var(--text)"></i>${buy ? 'Bought at' : 'Sold at'}</dt><dd>${px(x.entry)}<span>${when(x.opened_at)}</span></dd></div>
-      ${x.vol ? `<div><dt><i class="dash" style="--c:var(--x-stop)"></i>Wave-count stop</dt><dd>${px(x.vol.sl0)}<span>${usd(-risk, true)} if hit (1%)</span></dd></div>
+      ${x.vol ? `<div><dt><i class="dash" style="--c:var(--x-stop)"></i>Wave-count stop</dt><dd>${px(x.vol.sl0)}<span>${usd(-risk, true)} if hit</span></dd></div>
       <div><dt><i class="dot3" style="--c:var(--x-stop)"></i>Volatility stop</dt><dd>${x.vol.at != null ? px(x.vol.at) : '–'}<span>${x.vol.at != null ? `a ${tfWord(x.tf)} candle closing ${x.direction === 'BUY' ? 'below' : 'above'} it closes the trade` : 'set when the first candle closes'}</span></dd></div>`
-      : x.trail ? `<div><dt><i class="dash" style="--c:var(--x-stop)"></i>Stop at the start</dt><dd>${px(x.trail.sl0)}<span>${usd(-risk, true)} if hit (1%)</span></dd></div>
+      : x.trail ? `<div><dt><i class="dash" style="--c:var(--x-stop)"></i>Stop at the start</dt><dd>${px(x.trail.sl0)}<span>${usd(-risk, true)} if hit</span></dd></div>
       <div><dt><i class="dot3" style="--c:var(--x-stop)"></i>Trailing stop</dt><dd>${px(x.sl)}<span>${x.sl !== x.trail.sl0 ? (x.closed_at ? 'where it ended' : 'where it is now') : `starts moving at ${px(trailFrom(x))}`}</span></dd></div>`
-      : `<div><dt><i class="dash" style="--c:var(--x-stop)"></i>Stop</dt><dd>${px(x.sl)}<span>${usd(-risk, true)} if hit (1%)</span></dd></div>
+      : `<div><dt><i class="dash" style="--c:var(--x-stop)"></i>Stop</dt><dd>${px(x.sl)}<span>${usd(-risk, true)} if hit</span></dd></div>
       <div><dt><i class="dash" style="--c:var(--x-target)"></i>Target</dt><dd>${px(x.tp)}<span>about ${usd(reward, true)} if reached</span></dd></div>`}
       <div><dt>Result</dt>${res}</div></dl>`;
   }
@@ -2752,7 +2754,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   });
 
   // ---- family tabs (16 Dec, client): every version of one bot, in sequence, each in the full card ----
-  const FAM_COLOR = { c5v2: '#FF9F0A', c5v3: '#30B0C7', apv2: '#FF9F0A', apv3: '#30B0C7', usd2: '#FF9F0A', usd4: '#30B0C7', w500: '#FF375F' };
+  const FAM_COLOR = { c5v2: '#FF9F0A', c5v3: '#30B0C7', apv2: '#FF9F0A', apv3: '#30B0C7', usd2: '#FF9F0A', usd4: '#30B0C7', w500: '#FF375F',
+    i_ta: '#8E8E93', i_c5v2: '#AC8E68', i_c5v3: '#64D2FF', i_ta41: '#8E8E93', i_apv2: '#AC8E68', i_apv3: '#64D2FF', i_usd: '#8E8E93', i_usd2: '#AC8E68', i_usd4: '#64D2FF' };
   for (const [b, c] of Object.entries(FAM_COLOR)) if (!COLOR[b]) COLOR[b] = c;
   for (const b of Object.keys(VER)) { if (!SHORT[b]) SHORT[b] = VER[b]; if (!NAMES[b]) NAMES[b] = VER[b]; }
   function famLegend(CB) {
