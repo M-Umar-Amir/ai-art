@@ -757,7 +757,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
   const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', w500: '$500 wallet', ewp: 'EWP · Sir Mudassir trained' };   // 16 Dec (user): $500 wallet its own tab, before EWP
   // 17 Dec (user): each family also shows its inverse accounts (the opposite of every setup the bot's chart rule rejected)
-  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'apv3', 'i_ta41', 'i_apv2', 'i_apv3'], usd: ['usd', 'usd4', 'i_usd', 'i_usd4'], w500: ['w500'], ewp: ['ewp'] };   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
+  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'i_ta41', 'i_apv2'], usd: ['usd', 'i_usd'], w500: ['w500'], ewp: ['ewp'] };   // later 17 Dec: Dollar V2 (usd4) and A+ V3 removed (user)   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
   const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2 (old)', usd4: 'V2', w500: '$500 wallet', ewp: 'EWP Udemy',
     i_ta: 'V1 inverse', i_c5v2: 'V2 inverse', i_c5v3: 'V3 inverse', i_ta41: 'V1 inverse', i_apv2: 'V2 inverse', i_apv3: 'V3 inverse', i_usd: 'V1 inverse', i_usd2: 'V2 (old) inverse', i_usd4: 'V2 inverse' };
   let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;

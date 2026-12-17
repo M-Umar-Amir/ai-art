@@ -88,7 +88,7 @@ const V = {
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
   apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
     about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$9,860 instead of +$5,977, worst dip 28% instead of 41%)." },
-  apv3: { kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); step lock from +2R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbes',
+  apv3: { removed: '2026-12-17', kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); step lock from +2R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbes',
     about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. 2% a trade (since 17 Dec all bots risk 2%), so the lot can be split in half. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$6,636 instead of +$6,031, worst dip 23% instead of 34%)." },
   // w500 (user 14 Dec: "$500 wallet test - model suited for this is chart reader 5 v2 - relevant markets are oil btc and nasdaq"):
   // Chart reader 5 V2's rule on $500, Oil + Bitcoin + Nasdaq only, own rule only (no extra trades, no phone questions), shown on
@@ -116,7 +116,7 @@ const V = {
     about: "The dollar's lean (its 24-hour move of 0.05% or more since 14 Dec, and its link with each market) at each closed 4-hour candle of gold, silver, Nasdaq, oil and Bitcoin. 2% risk (since 17 Dec all bots risk 2%), stop 1.5 average candles; half at the 1st Fibonacci level, the rest on Wilder's exit." },
   usd3: { kind: 'usd', removed: '2026-12-16', brief: "Follows the US dollar's move on 1-hour candles; double risk (2%), Wilder + Fibonacci exit", name: 'Dollar · V3', short: 'Dollar V3', start: 1000, risk: 2, tf: 60, exit: 'fibA',
     about: "The same as V2 on 1-hour candles: 2% risk (since 17 Dec all bots risk 2%), Wilder's exit with half at the 1st Fibonacci level." },
-  usd4: { kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V2 ($20 max loss)', short: 'Dollar V2', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
+  usd4: { removed: '2026-12-17', kind: 'usd', brief: "Dollar V1's own rule on 1-hour candles; each of its own trades loses at most $20; plus extra trades up to 20 a day", name: 'Dollar · V2 ($20 max loss)', short: 'Dollar V2', start: 1000, risk: 2, maxUsd: 20, noExtras: false, tf: 60, exit: 'trailbe',
     about: "Dollar V1's own rule with a smaller move: the dollar's 24-hour move (0.05% or more since 14 Dec; V1 waits for 0.1%) and its clear link with gold, silver, Nasdaq, oil or Bitcoin, at each closed 1-hour candle. Stop 1.5 average candles, trailing stop + break-even. Each trade is sized so its stop loses at most $20 (lot rounded down; if even the smallest lot would lose more, it skips the trade). Like the other versions it aims for 20 trades a day: when its own rule is behind, it adds extra trades at 0.25% risk (about $2.50 each), Monday-Friday until 20:30 UTC." },
   tp2: { kind: 'tp', removed: true, brief: "Tradepedia's new profile: 9 markets (oil dropped 14 Dec), strength 7-10, the desk's rulebook", name: 'Tradepedia · V2', short: 'Tradepedia V2', start: 1000, risk: 2,
     about: 'The new profile: Gold, Silver, BTC, US30, US100, US500, EURUSD, GBPUSD, USDJPY (oil dropped on 14 Dec: its oil sells lost); every timeframe; strength 7-10. The desk\'s rulebook (target 1 at least 2x the stop, 2% risk); closes on Tradepedia\'s record.' },
@@ -130,10 +130,10 @@ const V = {
   i_c5v3: { removed: '2026-12-17', kind: 'inv', parent: 'c5v3', name: 'Chart reader 5 · V3 inverse', short: '5 V3 inv', start: 5000, risk: 2, exit: 'vol', noExtras: true },
   i_ta41: { kind: 'inv', parent: 'ta41', name: 'Chart reader A+ · V1 inverse', short: 'A+ V1 inv', start: 5000, risk: 2, exit: 'trailbes', noExtras: true },
   i_apv2: { kind: 'inv', parent: 'apv2', name: 'Chart reader A+ · V2 inverse', short: 'A+ V2 inv', start: 5000, risk: 2, exit: 'volbes', noExtras: true },
-  i_apv3: { kind: 'inv', parent: 'apv3', name: 'Chart reader A+ · V3 inverse', short: 'A+ V3 inv', start: 5000, risk: 2, exit: 'fibCbes', noExtras: true },
+  i_apv3: { removed: '2026-12-17', kind: 'inv', parent: 'apv3', name: 'Chart reader A+ · V3 inverse', short: 'A+ V3 inv', start: 5000, risk: 2, exit: 'fibCbes', noExtras: true },
   i_usd: { kind: 'inv', parent: 'usd', name: 'Dollar · V1 inverse', short: 'Dollar V1 inv', start: 1000, risk: 2, exit: 'trailbe', noExtras: true },
   i_usd2: { removed: '2026-12-17', kind: 'inv', parent: 'usd2', name: 'Dollar · V2 inverse', short: 'Dollar V2 inv', start: 1000, risk: 2, maxRisk: 11, exit: 'fibA', noExtras: true },
-  i_usd4: { kind: 'inv', parent: 'usd4', name: 'Dollar · V2 inverse ($20 max loss)', short: 'Dollar V2 inv', start: 1000, risk: 2, maxUsd: 20, exit: 'trailbe', noExtras: true },
+  i_usd4: { removed: '2026-12-17', kind: 'inv', parent: 'usd4', name: 'Dollar · V2 inverse ($20 max loss)', short: 'Dollar V2 inv', start: 1000, risk: 2, maxUsd: 20, exit: 'trailbe', noExtras: true },
 };
 const PARENT_NAMES = { ta: 'Chart reader 5 V1', ta41: 'Chart reader A+ V1', usd: 'Dollar V1' };
 for (const [b, v] of Object.entries(V)) if (v.kind === 'inv') {
@@ -142,7 +142,7 @@ for (const [b, v] of Object.entries(V)) if (v.kind === 'inv') {
   v.about = `Since 17 Dec: every setup ${pn}'s own chart rule rejects (${/usd/.test(v.parent) ? "the dollar's lean too weak" : 'no clean wave 2/4, the candle against it, the stop or target out of range, the daily/4-hour trend disagreeing, no RSI divergence or Fibonacci zone'}) opens here the other way: a rejected buy becomes a sell and the reverse. Same stop distance mirrored (the setup's own, else 1.5 average candles), ${pn}'s exit, 2% risk${v.maxUsd ? `, at most $${v.maxUsd} lost a trade` : ''}. Safety skips (news, wide spread, an open trade, the linked-markets limit) are not inverted. One trade per market and chart at a time.`;
 }
 const BOTS = Object.keys(V).filter((b) => !V[b].removed);
-const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalper V2; 17 Dec (user: "remove under 1.1 except $500 and ewp", profit factor since 14 Dec): Chart reader 5 V2 1.01, V3 1.06, Dollar V2 0.33 + their inverse accounts; Dollar V3 renamed Dollar V2
+const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalper V2; 17 Dec (user: "remove under 1.1 except $500 and ewp", profit factor since 14 Dec): Chart reader 5 V2 1.01, V3 1.06, Dollar V2 0.33 + their inverse accounts; Dollar V3 renamed Dollar V2; later 17 Dec (user: "then drop dollar v2 and a+ v3"): Dollar V2 (usd4) and A+ V3 + their inverse accounts
 // the main bots on epical.art/trade (user, 12 Dec: "for every bot write its one line brief explanation in brackets")
 const MAIN_BRIEF = {
   desk: "Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop, 2% risk",
