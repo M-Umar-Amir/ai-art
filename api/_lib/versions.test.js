@@ -64,7 +64,7 @@ test('Fibonacci levels: wave-2 setup projects wave 1 (1.0 / 1.618 / 2.618) from 
   assert.deepEqual(versions.planOf('vol', F), { runner: 'vol', be: null, takes: [] });
 });
 
-test('Chart reader 5 V2: half taken at the Fibonacci level, the rest stops at break-even', async () => {
+test.skip(/* bot removed 17 Dec (profit factor under 1.1) */ 'Chart reader 5 V2: half taken at the Fibonacci level, the rest stops at break-even', async () => {
   mem.clear();
   const open = U(10, 10);
   const p = { id: 'c5v2-GOLD-H1-x', symbol: 'GOLD', market: 'Gold', direction: 'BUY', volume: 0.04, vol0: 0.04, entry: 3800, sl: 3790, tp: null,
@@ -149,7 +149,7 @@ test.skip('Tradepedia V2 / V3 / V4: profile, strength, timeframe and top-5 filte
   assert.deepEqual(ids('tp4'), ['tp4-tp-b', 'tp4-tp-d']);
 });
 
-test('Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
+test.skip(/* bot removed 17 Dec (profit factor under 1.1) */ 'Chart reader 5 V3: the user\'s rules are cleaned and kept', async () => {
   mem.clear();
   { const c = versions.cleanSettings({ risk: 9, exit: 'nope', markets: ['GOLD', 'XXX'], tfs: ['H4', 'M1'] }); assert.deepEqual({ ...c, per: undefined }, { views: {}, risk: 3, exit: 'vol', markets: ['GOLD'], tfs: ['H4'], per: undefined });
     assert.deepEqual(c.per.GOLD, { on: true, risk: 3, exit: 'vol', tfs: ['H4'] }); assert.equal(c.per.SILVER.on, false); }

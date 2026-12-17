@@ -757,9 +757,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
   const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', w500: '$500 wallet', ewp: 'EWP · Sir Mudassir trained' };   // 16 Dec (user): $500 wallet its own tab, before EWP
   // 17 Dec (user): each family also shows its inverse accounts (the opposite of every setup the bot's chart rule rejected)
-  const FAM_BOTS = { c5: ['ta', 'c5v2', 'c5v3', 'i_ta', 'i_c5v2', 'i_c5v3'], ap: ['ta41', 'apv2', 'apv3', 'i_ta41', 'i_apv2', 'i_apv3'], usd: ['usd', 'usd2', 'usd4', 'i_usd', 'i_usd2', 'i_usd4'], w500: ['w500'], ewp: ['ewp'] };
-  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2', usd4: 'V3', w500: '$500 wallet', ewp: 'EWP Udemy',
-    i_ta: 'V1 inverse', i_c5v2: 'V2 inverse', i_c5v3: 'V3 inverse', i_ta41: 'V1 inverse', i_apv2: 'V2 inverse', i_apv3: 'V3 inverse', i_usd: 'V1 inverse', i_usd2: 'V2 inverse', i_usd4: 'V3 inverse' };
+  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'apv3', 'i_ta41', 'i_apv2', 'i_apv3'], usd: ['usd', 'usd4', 'i_usd', 'i_usd4'], w500: ['w500'], ewp: ['ewp'] };   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
+  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2 (old)', usd4: 'V2', w500: '$500 wallet', ewp: 'EWP Udemy',
+    i_ta: 'V1 inverse', i_c5v2: 'V2 inverse', i_c5v3: 'V3 inverse', i_ta41: 'V1 inverse', i_apv2: 'V2 inverse', i_apv3: 'V3 inverse', i_usd: 'V1 inverse', i_usd2: 'V2 (old) inverse', i_usd4: 'V2 inverse' };
   let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;
   const famEye = (b, rest) => `${FAMS[FAM]} · ${VER[b]}${rest ? ` · ${rest}` : ''}`;
   const VIEW = FAM || QS.get('view') === 'main' || QS.get('view') === 'tp' ? 'main' : 'versions';
@@ -793,7 +793,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     ewp: ['Chart reader EWP Udemy', 'Sir Mudassir’s EW Masterclass only', '41 markets · 1h and 4h · wave 3', 'enter on the base-channel break, stop follows the waves'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
     usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
-    usd4: ['Dollar V3', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],
+    usd4: ['Dollar V2', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],   // shown as V2 since 17 Dec
     tp1: ['Tradepedia V1', 'Tradepedia signals', 'their timeframes', '1st target'],
     tp2: ['Tradepedia V2', 'Tradepedia signals', 'their timeframes', '1st target'],
     tp3: ['Tradepedia V3', 'Tradepedia signals (top 5)', 'their timeframes', '1st target'],

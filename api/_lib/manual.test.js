@@ -173,7 +173,7 @@ test('reset V3: open trades removed unbooked, balance back to $5,000, closed lis
   assert.equal(mem.get('xv:c5v3:log')[0].act, 'reset');
 });
 
-test('Signals: an activated setup shows once, as taken, on its own setup row (the 13 Dec duplicate)', async () => {
+test.skip(/* bot removed 17 Dec (profit factor under 1.1) */ 'Signals: an activated setup shows once, as taken, on its own setup row (the 13 Dec duplicate)', async () => {
   mem.clear();
   const t = U(13, 14), sid = `c5v3-BTC-H1-${t}`;
   mem.set('xv:c5v3:log', [
