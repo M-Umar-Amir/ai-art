@@ -34,6 +34,7 @@ const deskRules = require('./rules');
 const registry = require('./registry');
 const experiment = require('./experiment');
 const own = require('./ownsignals');
+const hispread = require('./hispread');   // 17 Dec (user): high-spread markets
 const xmlive = require('./xmlive');
 const xmspread = require('./xmspread');
 const chartread = require('./chartread');
@@ -294,6 +295,7 @@ function walkX(p, bars, chart, nowMs) {
   for (const [t, h, l, c, len] of bars) {
     if (t < Date.parse(p.opened_at)) continue;
     if (t + len > x.deadline) break;
+    if (x.hs && !manOn) stop = hispread.floor(x.hs, t, stop, side);   // 17 Dec: high-spread protection
     if (man && !manOn && t >= man.at) { stop = man.none ? null : man.px; manOn = true; }
     if (stop != null && (side > 0 ? l <= stop : h >= stop)) {
       const why = manOn ? 'your-stop' : stop === x.sl0 ? 'stop-loss' : Math.abs(stop - beAt) < 1e-12 ? 'break-even' : 'trailing-stop';
@@ -567,6 +569,7 @@ async function run(opts = {}) {
       try { const r = await registry.ensure(m.symbol, { ref: c.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * c.price, dg));
       if (spread > 0.25 * iv.sd) return null;   // a safety skip: XM's spread too wide for the stop
+      if (hispread.entryWhy(spread, c.atr)) return null;   // 17 Dec: high-spread market
       const size = experiment.sizeCore(acct, marks, { sym, label: m.name, direction: iv.side, en: c.price, sl: iv.stop, tp: null, spread, sellSpreadInRisk: false,
         rules: capUsd(rulesFor(V[ib].risk, V[ib].maxRisk), V[ib].maxUsd, acct.balance) }, now);
       if (!size.ok) return null;
@@ -684,6 +687,7 @@ async function run(opts = {}) {
         if (accts[b].positions.some((p) => p.x.mk === mk && !p.extra)) { pass(b, e, `a trade on ${m.name} is still open`); nearU(`a trade on ${m.name} is still open`); continue; }
         if (!(atr > 0)) { pass(b, e, 'the candles have no range'); continue; }
         const s = L.side === 'BUY' ? 1 : -1, stop = d.price - s * 1.5 * atr, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5;
+        { const hw = hispread.entryWhy(liveSp(m.symbol, m.spread), atr); if (hw) { pass(b, e, hw); continue; } }   // 17 Dec: high-spread market
         const size = sizeIt(b, m.symbol, m.name, L.side, d.price, stop, liveSp(m.symbol, m.spread));
         if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); nearU(size.why); continue; }
         const F = fibSwing(cand.window, s, atr, d.price), pl = planOf(V[b].exit, F);
@@ -727,6 +731,7 @@ async function run(opts = {}) {
         try { const r = await registry.ensure(m.symbol, { ref: d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeIt says so */ }
         const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * d.price, dg));
         const s = L.side === 'BUY' ? 1 : -1, sd = 1.5 * atr, stop = d.price - s * sd;
+        { const hw = hispread.entryWhy(spread, atr); if (hw) { pass(b, e, hw); continue; } }   // 17 Dec: high-spread market
         const size = sizeIt(b, sym, m.name, L.side, d.price, stop, spread, c.mk);
         if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: size.why }); continue; }
         const ex = c.exit === 'trailbe' ? 'ctrailbe' : c.exit, pl = planOf(ex, [d.price + s * 0.5 * sd, d.price + s * sd]);
@@ -790,6 +795,24 @@ async function run(opts = {}) {
         const r = closeAll(b, acct, p, mk, news.REASON, nowMs, false);
         if (r) { writes.closes.push(r); writes.logs[b].push({ id: `${p.id}-news`, at: isoOf(nowMs), market: p.market, side: p.direction, act: 'news',
           why: `closed in profit (${r.profit >= 0 ? '+' : '-'}$${Math.abs(r.profit).toFixed(2)}) before ${news.label(e)} at ${new Date(e.t).toISOString().slice(11, 16)} UTC (ForexFactory, high impact)` }); }
+      }
+    }
+
+    // 3f. high-spread markets (user 17 Dec, hispread.js): a trade open where XM's live spread is over 25% of a normal candle
+    // keeps its stop; once clearly in profit its stop goes to break-even + the spread, then trails 1 candle behind the price.
+    {
+      const gone = new Set(writes.closes.filter((c) => !c.part).map((c) => c.id));
+      for (const b of BOTS.filter((x) => !V[x].removed && accts[x])) {
+        for (const p of accts[b].positions) {
+          if (gone.has(p.id) || (p.x && p.x.slMan)) continue;
+          const sl = hispread.guard(p, marks[p.id], LS[p.symbol]);
+          if (sl == null) continue;
+          const from = p.sl;
+          p.sl = sl; p.x = { ...(p.x || {}), hs: { at: isoOf(nowMs), sl, from: (((p.x || p.own || {}).hs || {}).from ?? from), spread: LS[p.symbol] } };
+          if (!writes.moves.some((o) => o.p === p)) writes.moves.push({ b, p });
+          writes.logs[b].push({ id: `${p.id}-hs-${nowMs}`, at: isoOf(nowMs), act: 'moved', market: p.market,
+            why: `high spread (XM ${LS[p.symbol]}): stop tightened from ${from} to ${sl} to protect the profit` });
+        }
       }
     }
 
@@ -915,6 +938,7 @@ async function run(opts = {}) {
         spread = c.m.spread != null ? c.m.spread : round(c.m.bp / 1e4 * en, dg0);
         const sd = Math.abs(en - stop);
         if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
+        { const hw = hispread.entryWhy(liveSp(sym, spread), atr); if (hw) return { why: hw }; }
         ex = c.kind === 'usd' ? V[b].exit : exitFor(b, c.mk); F = fibSwing(c.w, s, c.atr, en); deadline = nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * tf * 60000;
       }
       const size = experiment.sizeCore(acct, marks, { sym, label: c.m.name, direction: c.side, en, sl: stop, tp: null, spread, sellSpreadInRisk: false, rules: rx }, now);

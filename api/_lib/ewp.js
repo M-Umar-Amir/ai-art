@@ -89,6 +89,7 @@ function walk(p, d, nowMs) {
   let last = null;
   for (const [t, , h, l, c, len] of barsFrom(d, Date.parse(p.opened_at))) {
     if (t + len > x.deadline) break;
+    if (x.hs) tr.stop = require('./hispread').floor(x.hs, t, tr.stop, side);   // 17 Dec: high-spread protection
     if (side > 0 ? l <= tr.stop : h >= tr.stop) {
       const why = tr.stop === x.sl0 ? 'stop-loss' : 'wave-stop';
       return { events: [], exit: { price: tr.stop, reason: why, at: Math.min(t + len, nowMs) }, sl: tr.stop };
@@ -173,6 +174,7 @@ async function step(acct, S, ctx) {
     const sym = o.sym, dg = dgOf(sym), spread = sprd(sym, m, fill.price);
     const sd = side * (fill.price - o.stop);
     if (!(sd >= 0.3 * o.atr)) { log({ ...o.e, act: 'passed', why: 'the break came too close to the stop' }); continue; }
+    { const hw = require('./hispread').entryWhy(spread, o.atr); if (hw) { log({ ...o.e, act: 'passed', why: hw }); continue; } }   // 17 Dec: high-spread market
     if (spread > 0 && spread / sd > own.MAX_SPREAD_OF_STOP + 1e-9) { log({ ...o.e, act: 'passed', why: `XM's spread would be ${Math.round((spread / sd) * 100)}% of the stop distance (the limit is 10%)` }); continue; }
     const size = experiment.sizeCore(acct, out.marks, { sym, label: m.name, direction: o.side, en: fill.price, sl: o.stop, tp: null, spread, sellSpreadInRisk: false,
       rules: ctx.rules }, new Date(fill.at));

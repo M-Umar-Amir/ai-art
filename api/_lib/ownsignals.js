@@ -224,7 +224,8 @@ function spreadCheck(j, price, spread) {
   if (!(spread > 0) || !(sd > 0)) return null;
   const share = spread / sd;
   return share > MAX_SPREAD_OF_STOP + 1e-9
-    ? `XM's spread would be ${Math.round(share * 100)}% of the stop distance (the limit is ${Math.round(MAX_SPREAD_OF_STOP * 100)}%)` : null;
+    ? `XM's spread would be ${Math.round(share * 100)}% of the stop distance (the limit is ${Math.round(MAX_SPREAD_OF_STOP * 100)}%)`
+    : require('./hispread').entryWhy(spread, j.atr);   // 17 Dec (user): and no more than 25% of a normal candle
 }
 // Version 2 only: a group of markets it reads but does not trade (the fix, 8 Dec evening).
 function skip41(group) {
@@ -370,6 +371,7 @@ function walk(p, px, nowMs) {
   }
   for (const [t, h, l, cl, len] of bars) {
     if (t + len > deadline) break;
+    if (p.own.hs) stop = require('./hispread').floor(p.own.hs, t, stop, side);   // 17 Dec: high-spread protection
     if (side > 0 ? l <= stop : h >= stop) {
       const why = stop === sl0 ? 'stop-loss' : tr && tr.be && stop === beAt ? 'break-even' : 'trailing-stop';
       return close(stop, why, t + len);

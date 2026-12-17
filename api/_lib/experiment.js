@@ -38,6 +38,7 @@ const registry = require('./registry');
 const tradepedia = require('./tradepedia');
 const dollar = require('./dollar');
 const own = require('./ownsignals');
+const hispread = require('./hispread');   // 17 Dec (user): high-spread markets
 const xmlive = require('./xmlive');
 const scalper = require('./scalper');
 const quota = require('./quota');
@@ -474,6 +475,7 @@ async function run(opts = {}) {
       const acct = accts.usd, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, s = side === 'BUY' ? 1 : -1;
       const fw = family.blockWhy('usd', acct.positions, mk, side);   // linked markets (17 Dec): one per family and direction
       if (fw) return { why: fw };
+      { const hw = hispread.entryWhy(liveSp(m.symbol, m.spread), atr); if (hw) return { why: hw }; }   // 17 Dec: high-spread market
       const stop = px.price - s * USD_STOP_ATR * atr, id = `usd-${mk}-H1-${cand.t}${extra ? '-x' : ''}`;
       const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: liveSp(m.symbol, m.spread), sellSpreadInRisk: false, rules }, now);
       if (!size.ok) return { why: size.why };
@@ -520,6 +522,7 @@ async function run(opts = {}) {
       const spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg));
       const sd = Math.abs(px.price - c.stop);
       if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
+      { const hw = hispread.entryWhy(spread, c.atr); if (hw) return { why: hw }; }   // 17 Dec: high-spread market
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: c.side, en: px.price, sl: c.stop, tp: null, spread, sellSpreadInRisk: false, rules }, now);
       if (!size.ok) return { why: size.why };
       const p = { id: c.id, symbol: sym, market: m.name, direction: c.side, volume: size.volume, entry: round(size.fill, dg),
@@ -638,6 +641,19 @@ async function run(opts = {}) {
         delete marks[p.id];
         writes.logs[b].push({ id: `${p.id}-news`, at: isoOf(nowMs), market: p.market, side: p.direction, act: 'news',
           why: `closed in profit (+$${profit.toFixed(2)}) before ${news.label(e)} at ${new Date(e.t).toISOString().slice(11, 16)} UTC (ForexFactory, high impact)` });
+      }
+    }
+
+    // 4a4. high-spread markets (user 17 Dec, hispread.js): once clearly in profit, stop to break-even + spread, then 1 candle behind
+    for (const b of BOTS) {
+      for (const p of accts[b].positions) {
+        const sl = hispread.guard(p, marks[p.id], LS[p.symbol]);
+        if (sl == null) continue;
+        const from = p.sl;
+        p.sl = sl; p.own = { ...(p.own || {}), hs: { at: isoOf(nowMs), sl, from: (((p.x || p.own || {}).hs || {}).from ?? from), spread: LS[p.symbol] } };
+        if (!trailMoves.some((t) => t.p === p)) trailMoves.push({ b, p });
+        writes.logs[b].push({ id: `${p.id}-hs-${nowMs}`, at: isoOf(nowMs), act: 'moved', market: p.market,
+          why: `high spread (XM ${LS[p.symbol]}): stop tightened from ${from} to ${sl} to protect the profit` });
       }
     }
 
