@@ -2574,14 +2574,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}</div>
         <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
         <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div><button class="why-btn sm" type="button" data-td="${esc(`xv:ewp:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
-    const act = { took: 'took it', blocked: 'held back', waiting: 'waiting for the break', passed: 'passed' };
+    const act = { took: 'took it', blocked: 'held back', waiting: 'waiting for the break', passed: 'passed', evening: 'evening close' };
     const recent = (B.log || []).slice(0, 5);
     return `<article class="card bot hero v3" style="--c:#BF5AF2" aria-labelledby="h-ewp">
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">${FAM ? 'Sir Mudassir trained · EW Masterclass · $1,000 · 41 markets · M15 to D1' : 'Your bot · $1,000 · 41 markets · M15 to D1'}</p>
+          <p class="eyebrow">${FAM ? 'Sir Mudassir trained · EW Masterclass only · $1,000 · 41 markets · 1h and 4h' : 'Your bot · $1,000 · 41 markets · 1h and 4h'}</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-ewp">${headHTML('ewp')}</h2></div>
-          <p class="sub">A mixture of the main bots with the EW Masterclass course (Udemy). <b>Chart reader 5 + A+</b>: the Elliott wave 2 / wave 4 pullback with the daily and 4-hour trends agreeing and RSI divergence or the golden zone, on all 41 markets and five charts (15 and 30 minutes, 1 hour, 4 hours, 1 day). <b>Dollar</b>: it never trades against the US dollar's move on a dollar-linked market. <b>The course</b>: it waits for the break past the end of the last wave instead of buying inside the pullback (cancelled if the stop comes first), takes half at the Elliott target, moves the stop to break-even at +1R and then under each finished swing, risks 2%, and stays out in the rollover hours and around big news.</p>
+          <p class="sub"><b>Sir Mudassir's EW Masterclass only</b> (since 17 Dec: no Chart reader 5 / A+ rule, no Dollar check, no KG). It counts the waves on the 1-hour and 4-hour charts of the 41 markets and keeps Elliott's three rules (wave 2 never past the start of wave 1, wave 4 never into wave 1, wave 3 never the shortest). It trades <b>wave 3</b> only: with waves 1 and 2 in place it waits for the price to break wave 1's end <b>and the base channel</b> (start of wave 1 to end of wave 2, drawn again through the end of wave 1: the course's sign that wave 3 has started); cancelled if the stop comes first. Stop beyond wave 2, then to wave 1's end once wave 3 is over, then under each finished wave 4. 2% risk; no opening in the rollover hours or around big news. Trades in profit close at 10 pm Pakistan time (all bots).</p>
         </div></div>
         <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
