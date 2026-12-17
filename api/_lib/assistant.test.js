@@ -93,7 +93,7 @@ test('it alerts when the count is invalidated, and on the confirmation; nothing 
   assert.deepEqual(await asst.eaAlerts(U(10, 52)), []);
 });
 
-test('a red flag when an hourly candle closes back through the confirmation; a closed trade\'s setup is not watched again', async () => {
+test('the confirmation alert once; no KG red flag when an hourly candle closes back through it (removed 17 Dec)', async () => {
   mem.clear();
   const hourly = goldHours(), last = hourly[hourly.length - 1][4];
   const feed = { hourly: hourly.slice(), five: [], price: last };
@@ -104,24 +104,9 @@ test('a red flag when an hourly candle closes back through the confirmation; a c
   assert.match((await asst.state()).alerts[0].text, /^Confirmation/);
   feed.hourly.push([U(10), last, last + 16, last - 2, last + 10]);           // the 10:00 candle closes back below
   await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 5) });
-  let st = await asst.state();
-  assert.match(st.alerts[0].text, /^Red flag: Gold closed back below/);
-  assert.ok(st.setups.find((x) => x.id === s.id).red_flag);
-  await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 20) });
-  assert.equal((await asst.state()).alerts.filter((a) => a.kind === 'redflag').length, 1, 'once');
-
-  // a trade stopped out past the invalidation stays "closed" (the waiting-setups pass does not re-mark it)
-  mem.clear();
-  feed.five = []; feed.price = last;
-  const { setup: s2 } = await asst.addSetup({ market: 'GOLD', direction: 'BUY', tf: 'H1', entry_type: 'market', sl: last - 20, invalidation: last - 18 }, { fetchChart: yahoo(feed), nowMs: U(11, 30) });
-  feed.five = [[U(11, 25), last, last + 1, last - 1, last]];
-  assert.ok(!(await asst.act({ id: s2.id, act: 'trade' }, { fetchChart: yahoo(feed), nowMs: U(11, 31) })).error);
-  feed.five.push([U(11, 35), last, last, last - 22, last - 21]);
-  await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 45) });
-  st = await asst.state();
-  assert.equal(st.setups[0].status, 'closed');
-  assert.equal(st.setups[0].result.reason, 'stop-loss');
-  assert.equal(st.alerts.filter((a) => a.kind === 'invalidated').length, 0);
+  const st = await asst.state();
+  assert.equal(st.alerts.filter((a) => a.kind === 'redflag').length, 0);
+  assert.ok(!st.setups.find((x) => x.id === s.id).red_flag);
 });
 
 test('entry reached: it asks first; "Trade it" opens a 1% paper trade; break-even at +1R; the take profit closes it and the record learns', async () => {
@@ -180,7 +165,7 @@ test('the chart readers\' new setups become alerts the client can copy; chat ans
   let st = await asst.state({ nowMs: U(10, 30) });
   const reader = st.alerts.filter((a) => a.kind === 'reader');
   assert.equal(reader.length, 1, 'version 1 and 2 taking the same setup is one alert');
-  assert.deepEqual([reader[0].data.market, reader[0].data.invalidation, reader[0].data.confirmation, reader[0].data.tp1], ['GOLD', 3681, 3720, 3760]);
+  assert.deepEqual([reader[0].data.market, reader[0].data.invalidation, reader[0].data.confirmation, reader[0].data.tp1], ['GOLD', undefined, undefined, undefined], 'no KG levels');
   await asst.check({ fetchChart: async () => { throw new Error('offline'); }, nowMs: U(10, 45) });
   assert.equal((await asst.state()).alerts.filter((a) => a.kind === 'reader').length, 1, 'not again');
 
@@ -190,7 +175,8 @@ test('the chart readers\' new setups become alerts the client can copy; chat ans
   const r = await asst.chat({ message: 'What about this one? https://www.tradingview.com/x/AbCdEf12/' }, { fetchImpl, fetchChart: async () => { throw new Error('offline'); }, nowMs: U(10, 50) });
   assert.equal(r.reply.text, 'Looks fine.');
   assert.match(sent.messages[0].content, /Only buy gold after a 0\.618 pullback/);
-  assert.match(sent.messages[0].content, /invalidation level/);
+  assert.match(sent.messages[0].content, /Sir Mudassir/);
+  assert.doesNotMatch(sent.messages[0].content, /\bKG\b/);
   // the free AI writer cannot see pictures (10 Dec): the words go, and the note says so
   assert.equal(typeof sent.messages[sent.messages.length - 1].content, 'string');
   assert.match(r.reply.note, /cannot see pictures/);
@@ -240,8 +226,8 @@ test('XM\'s prices: Yahoo\'s futures move onto XM\'s; a stop on the wrong side o
       own: { mk: 'GOLD', tf: 60, wave: 2 }, levels: { invalid: 3681, confirm: 3720, target: 3760 } } });
     await asst.check({ fetchChart: yahoo(feed), nowMs: U(11, 5) });
     const r = (await asst.state()).alerts.find((a) => a.kind === 'reader');
-    assert.deepEqual([r.data.entry, r.data.sl, r.data.invalidation, r.data.confirmation, r.data.tp1], [3674, 3654, 3655, 3694, 3734]);
-    assert.match(r.text, /at 3674, stop 3654, invalidation 3655, confirmation 3694 \(XM prices\)$/);
+    assert.deepEqual([r.data.entry, r.data.sl], [3674, 3654]);
+    assert.match(r.text, /at 3674, stop 3654 \(XM prices\)$/);
   } finally { asst.io.quote = async () => null; }
 });
 

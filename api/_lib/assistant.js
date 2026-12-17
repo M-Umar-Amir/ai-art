@@ -16,7 +16,7 @@
 //   - learning: every closed trade and every invalidated count is kept, and the page shows what has worked for the client
 //     (by market, wave, chart, side, and whether the chart reader agreed); the client's own written rules are kept too;
 //   - a chat (the free AI writer, Pollinations, as Brand Studio uses), given the client's rules, setups, record, alerts,
-//     the method (Elliott, KG, Wilder: what the tests kept and dropped) and the chart reader's reading of the markets named.
+//     the method (Elliott, Sir Mudassir's EW Masterclass, Wilder: what the tests kept and dropped; KG removed 17 Dec) and the chart reader's reading of the markets named.
 // Alerts also reach the MT5 Expert Advisor (api/trade.js ea-sync ALERT lines: Alert() and a push to the MT5 phone app).
 // 10 Dec, after the client's first use (a gold sell on 9 Dec, stopped in the Fed press-conference spike; in the chat the
 // assistant said it could not see the chart): everything is in XM's prices (Yahoo's gold futures sat $26 above XM's gold);
@@ -117,8 +117,8 @@ async function gapFor(k, y, nowMs, ref) {
 }
 const shift = (rows, gap, dg) => (gap ? rows.map(([t, o, h, l, c]) => [t, round(o + gap, dg), round(h + gap, dg), round(l + gap, dg), round(c + gap, dg)]) : rows);
 
-// ---- big news (10 Dec): ForexFactory's free weekly calendar, high impact only, cached 6 hours (it's rate-limited: 429s). KG stays aside around
-// rate decisions and jobs reports, and the client's 9 Dec gold sell went in 18 minutes after the Fed's decision and was
+// ---- big news (10 Dec): ForexFactory's free weekly calendar, high impact only, cached 6 hours (it's rate-limited: 429s). The course (Sir Mudassir)
+// says wait out big news, and the client's 9 Dec gold sell went in 18 minutes after the Fed's decision and was
 // stopped in the press-conference spike. The chart readers' tests dropped a news-day rule, so it warns and never blocks. ----
 const CAL_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
 async function calendar(nowMs) {
@@ -289,7 +289,7 @@ async function opinion(s, { fetchChart, nowMs, rec, equity, events }) {
   }
   if (events) {
     const N = newsFor(s.mk, events, nowMs, HOUR, 24 * HOUR), near = N.filter((e) => Math.abs(e.t - nowMs) <= HOUR);
-    if (near.length) C(false, `Big news: ${newsList(near, nowMs)}. Prices jump around news and can hit a stop in the spike; KG stays aside around rate decisions and jobs reports.`);
+    if (near.length) C(false, `Big news: ${newsList(near, nowMs)}. Prices jump around news and can hit a stop in the spike; the course says wait it out and enter after it.`);
     else if (N.length) C(null, `Big news in the next day: ${newsList(N.slice(0, 6), nowMs)}.`);
   }
   if (rec) { const sim = similar(rec, s); if (sim.length) C(null, `Your record: ${sim.join('; ')}.`); }
@@ -455,9 +455,9 @@ async function act({ id, act: what }, { fetchChart, nowMs = Date.now() } = {}) {
   return { error: 'Unknown action.' };
 }
 
-// KG's confirmation and red flag, for a setup still waiting or with its trade open: the confirmation level taken (any
-// five-minute bar since the last check), then an hourly candle closing back through it = a red flag ("we don't want to
-// see the 44.9 taken again ... this might turn into a red flag": it can still be an expanding flat). Alerts once each.
+// The client's confirmation level, for a setup still waiting or with its trade open: alerts once when it is taken (any five-minute
+// bar since the last check). (KG's "red flag" when an hourly candle closed back through it was removed on 17 Dec: user, "remove KG
+// influence" from the assistant.)
 async function countWatch(s, P, say, nowMs) {
   if (s.confirmation == null) return false;
   const side = s.direction === 'BUY' ? 1 : -1, from = Date.parse(s.checked_at || s.created_at);
@@ -468,14 +468,6 @@ async function countWatch(s, P, say, nowMs) {
       s.confirmed = iso(nowMs); s.confirmed_bar = b[0]; changed = true;
       event(s, nowMs, `Confirmation: the price took ${s.confirmation}.`);
       await say({ kind: 'confirmed', setup: s.id, text: `Confirmation: ${s.market} took ${s.confirmation}, your ${side > 0 ? 'buy' : 'sell'} count is confirmed` });
-    }
-  }
-  if (s.confirmed_bar && !s.red_flag) {
-    const hit = P.hourly.find((x) => x[0] + HOUR > s.confirmed_bar + 300000 && x[0] + HOUR <= nowMs && side * (x[4] - s.confirmation) < 0);
-    if (hit) {
-      s.red_flag = iso(hit[0] + HOUR); changed = true;
-      event(s, nowMs, `Red flag: an hourly candle closed back ${side > 0 ? 'below' : 'above'} the confirmation (${s.confirmation}).`);
-      await say({ kind: 'redflag', setup: s.id, text: `Red flag: ${s.market} closed back ${side > 0 ? 'below' : 'above'} ${s.confirmation} after confirming your ${side > 0 ? 'buy' : 'sell'} count. It can still be an expanding flat: be careful.` });
     }
   }
   return changed;
@@ -574,14 +566,13 @@ async function check({ fetchChart, nowMs = Date.now() } = {}) {
       const k = `${p.own.mk}|${p.tf}|${p.direction}`;
       if (seenKey.has(k)) continue;           // version 1 and 2 often take the same one
       seenKey.add(k);
-      // the chart readers work on Yahoo's prices: their levels are passed on in XM's
-      const L = p.levels || {}, m = own.ALL[p.own.mk];
+      // the chart readers work on Yahoo's prices: entry and stop are passed on in XM's (KG's three levels no longer, 17 Dec)
+      const m = own.ALL[p.own.mk];
       let gap = 0;
       if (m) { let y = null; try { y = await fc(m.yahoo, '5m', '1d'); } catch (e) { y = null; } gap = (await gapFor(p.own.mk, y, nowMs, p.entry)).gap; }
       const dg = m ? dgOf(m, p.entry) : 5, mv = (v) => (v == null ? null : gap ? round(v + gap, dg) : v);
-      await say({ kind: 'reader', text: `Chart reader setup: ${p.direction === 'BUY' ? 'buy' : 'sell'} ${p.market} on the ${p.tf} chart (wave ${p.own.wave}) at ${mv(p.entry)}, stop ${mv(p.sl)}${L.invalid != null ? `, invalidation ${mv(L.invalid)}, confirmation ${mv(L.confirm)}` : ''}${gap ? ' (XM prices)' : ''}`,
-        data: { market: p.own.mk, direction: p.direction, tf: p.tf, entry: mv(p.entry), sl: mv(p.sl), wave: String(p.own.wave || ''), invalidation: mv(L.invalid ?? null), confirmation: mv(L.confirm ?? null),
-          tp1: mv(L.target ?? null), bot: p.bot, ...(gap ? { gap } : {}) } });
+      await say({ kind: 'reader', text: `Chart reader setup: ${p.direction === 'BUY' ? 'buy' : 'sell'} ${p.market} on the ${p.tf} chart (wave ${p.own.wave}) at ${mv(p.entry)}, stop ${mv(p.sl)}${gap ? ' (XM prices)' : ''}`,
+        data: { market: p.own.mk, direction: p.direction, tf: p.tf, entry: mv(p.entry), sl: mv(p.sl), wave: String(p.own.wave || ''), bot: p.bot, ...(gap ? { gap } : {}) } });
     }
     await db().set(A.seen, nowMs);
     // 4. big news in the next 40 minutes on a market with a live setup or an open trade: one alert per release
@@ -633,7 +624,7 @@ async function setRules({ add, remove }) {
 // ---- chat: the free AI writer with the client's context ----
 const METHOD = `How the experiment trades (tested, per $10 at risk after XM's spread):
 - Elliott (Frost & Prechter): wave 2 never goes past the start of wave 1; wave 3 is never the shortest; wave 4 never enters wave 1's range. Wave 2 usually retraces 50-61.8% (sharp), wave 4 about 38.2% (sideways): alternation. Corrections are never fives. Keep a preferred and an alternate count; the pattern gives the stop.
-- KG Trading: every count has an invalidation level (the stop goes just beyond it) and a confirmation level (the high/low of the last move taken again, or the 1:1). Five waves up, three down, then the high taken = signal of strength. Probabilities in 5% steps: +10% when the confirmation is taken, +5% when the 1:1 is reached, 70% once it breaks decisively; 50/50 once an invalidation is taken, and back to 50/50 (wait, take neither side) when a new low comes right after nearly confirming. After a confirmation, the price taking the confirmation level back is a red flag (it can be an expanding flat). A wave 2 that lasts much longer than a fast wave 1 lowers the odds; a double 4-5 after a double 1-2 is what separates an impulse from a zigzag. Wave-2 boxes 0.5-0.618 (0.786 limit), wave 4 0.382 and the previous fourth, wave 5 = wave 1, zigzag C = A then 1.236/1.382. Stay aside around rate decisions and jobs reports. Lock profits.
+- Sir Mudassir's EW Masterclass (EWTIC Global; the course the client follows): trade only impulse legs (wave 3, wave 5, wave C on big charts), never inside corrections, triangles or combinations. Conservative entry: with waves 1 and 2 in place, enter on the break of wave 1's end or of the wave-2 channel; stop beyond wave (2) (beyond (4) for a wave 5). Kennedy channels: base channel (start of 1 to end of 2, parallel through 1; a decisive break confirms wave 3), acceleration channel (1 to 3, parallel through 2: the wave-4 zone), the wave-4 channel (its break = wave 5 under way), the 2-4 line parallel through 3 (or 1) = wave 5's target, often with a brief throw-over; a break of the 2-4 line after five waves = the move is over. Trail by structure: after wave 3 the stop goes to wave 1's end, after wave 4 to wave 4's end. RSI(14) divergence confirms, never alone. 2% risk; avoid the session open/close and big news; higher timeframes, 1 hour and up. Keep a backup count; if the count is wrong, get out.
 - Wilder: ADX/ADXR, DMI, Parabolic SAR, the Volatility System (best close -/+ 3 x ATR(7), on closes), RSI 70/30 and divergence.
 - What the chart readers' tests kept: daily and 4-hour trends agreeing, a wave 2/4 pullback, RSI divergence or the golden zone, XM's spread under 10% of the stop; version 1 exits on Wilder's volatility stop, version 2 trails 1.5 average candles with a break-even lock at +1R. Dropped (did worse): ADX/ADXR and DMI filters, Parabolic SAR, taking profit at the Elliott target or the 1:1, entering only on the confirmation break, the news-day rule.
 - The rulebook: 1% risk per trade, target 1 at least 1:2 against the stop.`;

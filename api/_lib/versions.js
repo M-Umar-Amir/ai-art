@@ -25,8 +25,8 @@
 //   tp4   Tradepedia V4: every market, timeframes M5 to H1
 // The Tradepedia versions use the desk's rulebook (Activated only, target 1 at least 2x the stop, 2% risk) and close on
 // Tradepedia's record, like the desk.
-//   ewp   Chart reader EWP Udemy (user 16 Dec): $1,000, the A+ / 5 Elliott rule on all 41 markets, M15-D1, the Dollar bot's check and
-//         the EW Masterclass rules; its own module (ewp.js), replayed once from 14 Dec 09:00 UTC (seedEwp) and live from then on. Lab: trading-automation/ml-lab/scripts/versions_lab.js, tradepedia_versions.js.
+//   ewp   Chart reader EWP Udemy: $1,000, since 17 Dec Sir Mudassir's EW Masterclass only (ewpcore.js: wave 3 on H1/H4 of the 41
+//         markets, base-channel break entry; no other bot's rule, no KG); its own module (ewp.js), replayed once from 14 Dec 09:00 UTC (seedEwp) and live from then on. Lab: trading-automation/ml-lab/scripts/versions_lab.js, tradepedia_versions.js.
 const { K, db } = require('./store');
 const { INSTRUMENTS, pnl, round } = require('./instruments');
 const { RULES } = require('./risk');
@@ -44,6 +44,7 @@ const universe = require('./universe41');
 const quota = require('./quota');
 const ask = require('./ask');
 const ewp = require('./ewp');
+const evening = require('./evening');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -101,10 +102,10 @@ const V = {
       // 15 Dec (user: "yes" to daily only at 1%): S&P 500 H4, EURUSD H1, GBPUSD H1 removed; they made the 57% drop (lab w500_drawdown.js)
     ],
     about: "Dollar V1's rule on daily candles: when a market has moved with (or against) the US dollar over the last 30 and 7 days and the dollar moved at least 0.1% in 24 hours, it trades the way the dollar points, with the stop 1.5 average daily candles away and 2% risk (on $500 most trades are the smallest lot, 0.01). Four markets, each with the profit taking that tested best: USDCAD (all at 1R), AUDUSD and EURUSD (half at 0.5R, rest trails), Dow Jones (half at 1R, rest trails). After a half is taken the stop goes to break-even; the rest trails 1.5 average candles behind the best close from +1R. A trade lasts at most 10 days. At 0.01 lot a half cannot be split, so the whole trade closes at that level. It judges each market once a day, just after midnight UTC. Day target: once the account (closed and open trades) is up 3.25% since midnight UTC, it closes every open trade and locks in the day. The 1-hour and 4-hour charts were removed on 15 Dec: they caused a 57% drop in the test. Its own trades only: no extra trades, no phone questions." },
-  // ewp (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
+  // ewp: Sir Mudassir only since 17 Dec (ewpcore.js). Was (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
   // timeframes from M15 to D1, include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm")
   ewp: { kind: 'ewp', brief: ewp.BRIEF, name: 'Chart reader EWP Udemy', short: 'EWP Udemy', start: ewp.START, risk: ewp.RISK, noExtras: true, exit: 'ewp',
-    about: "A mixture of the main bots with the EW Masterclass course (Udemy, sections 8-10). Entries: Chart reader 5 and A+'s Elliott rule (a wave 2 or wave 4 pullback in a clear trend, the daily and 4-hour trends agreeing, RSI divergence or the Fibonacci golden zone) on all 41 markets and five charts: 15 and 30 minutes, 1 hour, 4 hours, 1 day. The Dollar bot's check: on a market with a clear link to the US dollar it does not trade against the dollar's move. The course's rules: it does not buy inside the pullback but waits for the break past the end of the previous wave (up to 6 candles; cancelled if the stop is reached first, the count was wrong); the stop sits beyond the start of the pullback; half is taken at the Elliott target, the stop goes to break-even at +1R and then steps under each finished swing of its chart (the stop follows the waves). 2% risk; no new entries 21:00-23:00 UTC (wide spreads) or within an hour of big news for the market's currency; XM's spread at most 10% of the stop. One trade or order per market. Its own trades only: no extra trades, no phone questions. Trades from 14 Dec 2pm PKT (09:00 UTC) until it went live on 16 Dec were replayed on the candles of that time with the same code it runs live." },
+    about: "Sir Mudassir's EW Masterclass only (since 17 Dec; before that it mixed in Chart reader 5 / A+, the Dollar check and KG's levels). It counts the waves of the 1-hour and 4-hour charts of the 41 markets and checks Elliott's three hard rules (wave 2 never past the start of wave 1, wave 4 never into wave 1, wave 3 never the shortest). It trades only wave 3: with waves 1 and 2 in place it waits for the break of wave 1's end and of the base channel (a line from the start of wave 1 to the end of wave 2, drawn again through the end of wave 1: the course's sign that wave 3 has started), for up to 12 candles; cancelled if the stop is reached first (the count was wrong). The stop sits beyond the end of wave 2; once wave 3 is over it moves to wave 1's end (wave 4 cannot overlap wave 1), then under each finished wave 4. 2% risk; no opening 21:00-23:00 UTC (wide spreads) or within an hour of big news for the market's currency; XM's spread at most 10% of the stop. One trade or order per market. In the 2-year test, wave-5 trades and the daily chart lost money, so they are off. Its own trades only. Trades since 14 Dec 2pm PKT (09:00 UTC) were replayed with the new rules on the candles of that time." },
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
@@ -132,7 +133,7 @@ const MAIN_BRIEF = {
 const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * HOUR;
 const X = {
   quota: 'xv:quota',   // hash bot -> { day, own, extra }: the daily target of 20 trades (quota.js; user 12 Dec: "minimum 20 trades a day")
-  ewpPend: 'xv:ewp:pend', ewpSeen: 'xv:ewp:seen',
+  ewpPend: 'xv:ewp:pend', ewpSeen: 'xv:ewp:seen', eve: 'xv:eve',   // eve: the UTC day of the last evening close (evening.js)
   meta: 'xv:meta', lock: 'xv:lock', seen: 'xv:seen', done: 'xv:done', snap: 'xv:snap', pick: 'xv:tp3:pick', settings: 'xv:c5v3:settings',
   bal: (b) => `xv:${b}:balance`, pos: (b) => `xv:${b}:pos`, closed: (b) => `xv:${b}:closed`, log: (b) => `xv:${b}:log`, day: (b) => `xv:${b}:day`,
 };
@@ -691,6 +692,22 @@ async function run(opts = {}) {
       await db().set(X.day(b), rec, { ex: 3 * DAY / 1000 });
       writes.logs[b].push({ id: `${b}-day-${today}`, at: isoOf(nowMs), act: 'day-target', market: 'All trades',
         why: `day target reached: the account is up ${round(up, 2)}% since midnight UTC (target ${V[b].dayTarget}%), so ${n} open trade${n === 1 ? '' : 's'} closed` });
+    }
+
+    // 3d. evening close (user 17 Dec, all bots): at the first check from 17:00 UTC (10 pm PKT) the trades in profit close at the
+    // current price; losing trades keep their stops. Once a day (xv:eve).
+    const eveDay = evening.dayDue(nowMs);
+    if (eveDay != null && Number(await db().get(X.eve)) !== eveDay) {
+      for (const b of BOTS.filter((x) => !V[x].removed && accts[x])) {
+        const acct = accts[b];
+        const fl = (p) => { const mk = marks[p.id]; if (mk == null) return null; try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (e) { return null; } };
+        const g = evening.greens(acct.positions, fl);
+        let sum = 0;
+        for (const p of g) { const r = closeAll(b, acct, p, marks[p.id], evening.REASON, nowMs, false); if (r) { writes.closes.push(r); sum += r.profit; } }
+        if (g.length) writes.logs[b].push({ id: `${b}-eve-${eveDay}`, at: isoOf(nowMs), act: 'evening', market: 'Trades in profit',
+          why: `evening close at 10 pm PKT: ${g.length} trade${g.length === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)}); losing trades keep their stops` });
+      }
+      await db().set(X.eve, eveDay, { ex: 3 * 86400 });
     }
 
     // 4. scalper V2: 15-minute candles closed 10-40 minutes ago, entered at the next 5-minute open (no spread), then replayed

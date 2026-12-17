@@ -47,6 +47,7 @@ const chartread = require('./chartread');
 const { explainTrade } = require('./explaintrade');
 
 const BOTS = ['usd', 'ta', 'ta41'];
+const evening = require('./evening');
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
 // Tradepedia off for every experiment bot (user 15 Dec: "make sure tradepedia doesnt influence any bots except tradepedia
@@ -73,6 +74,7 @@ const ENDED = /stop|clos|expir|exit|cancel|invalid|target 3/i;
 // 0-30 minutes until meta.ta_settle.from (7 Dec evening).
 
 const X = {
+  eve: 'exp:eve',                  // the UTC day of the last evening close (evening.js, 17 Dec)
   meta: 'exp:meta',                // { started_at, rules, bots_started: { usd } }
   lock: 'exp:lock',
   done: 'exp:done',                // zset: card ids already judged (score = when)
@@ -578,6 +580,30 @@ async function run(opts = {}) {
         writes.logs[b].push({ ...(c.entry || {}), id: p.id, side: c.side, act: 'asked', why: `close call, asked you on your phone (${q.sent && q.sent.sent ? 'sent' : 'no phone has alerts on'}): ${p.why}` });
         asked[b] = q.id;
       } catch (err) { console.error('[trade-exp] ask', b, err.message); }
+    }
+
+    // 4a. evening close (user 17 Dec, all bots): at the first run from 17:00 UTC (10 pm PKT) the trades in profit close at the
+    // current price (a sell pays the spread, as floatOf counts it); losing trades keep their stops. Once a day (exp:eve).
+    const eveDay = evening.dayDue(nowMs);
+    if (eveDay != null && Number(await db().get(X.eve)) !== eveDay) {
+      for (const b of BOTS) {
+        const acct = accts[b];
+        const g = evening.greens(acct.positions, (p) => (marks[p.id] == null ? null : floatOf(p, marks[p.id])));
+        let sum = 0;
+        for (const p of g) {
+          const mk = marks[p.id], exit = p.direction === 'BUY' ? mk : round(mk + spreadOfPos(p), 8);
+          let profit = 0;
+          try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, exit), 2); } catch (err) { continue; }
+          acct.positions.splice(acct.positions.indexOf(p), 1);
+          acct.balance = round(acct.balance + profit, 2); sum += profit;
+          const risk = p.risk_amount > 0 ? p.risk_amount : null;
+          writes.closes.push({ b, id: p.id, profit, rec: { ...p, exit, pnl: profit, reason: evening.REASON, r: risk ? round(profit / risk, 2) : null, closed_at: isoOf(nowMs), balance_after: acct.balance } });
+          delete marks[p.id];
+        }
+        if (g.length) writes.logs[b].push({ id: `${b}-eve-${eveDay}`, at: isoOf(nowMs), act: 'evening', market: 'Trades in profit',
+          why: `evening close at 10 pm PKT: ${g.length} trade${g.length === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)}); losing trades keep their stops` });
+      }
+      await db().set(X.eve, eveDay, { ex: 3 * 86400 });
     }
 
     // 4b. the scalper (10 Dec) was removed 14 Dec (REMOVED_SC); scalpStep below is no longer called

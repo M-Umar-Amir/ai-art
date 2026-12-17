@@ -1,26 +1,19 @@
-// Chart reader EWP Udemy (user 16 Dec 2026: "$1000 bot, mixture of A+ 5 dollar, 41 markets, all timeframes from M15 to D1,
-// include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm"). Shown under the $500 wallet on the
-// Bots tab (xv key "ewp"). Its own paper account (xv:ewp:*), its own trades only (no extras, no phone questions).
-//
-// The mixture:
-//   - Chart reader 5 / A+: the Elliott rule (ownsignals.judge: a wave 2 or wave 4 pullback in a clear trend) checked top-down
-//     (ownsignals.topDown: the daily and 4-hour trends agree, plus RSI divergence or the Fibonacci golden zone), on all 41
-//     markets and five charts: 15 and 30 minutes, 1 hour, 4 hours, 1 day.
-//   - Dollar: on a market with a clear link to the US dollar (Dollar V1's lean), no trade when the dollar points the other way.
-//   - EW Masterclass (Udemy, sections 8-10; docs/ew-masterclass-s8-10-notes.md):
-//       entry   conservative: not inside the pullback but on the break past the end of the previous impulse leg (the end of
-//               wave 1 for a wave-3 trade, of wave 3 for a wave-5 trade); the order waits up to 6 candles of its chart and is
-//               cancelled if the price reaches the stop first (the count was wrong)
-//       stop    beyond the start of the pullback (the wave 2 / wave 4 end), as the rule already puts it
-//       exit    half at the Elliott target ("take most of wave 3"), stop to break-even once +1R (wave 4 cannot overlap
-//               wave 1), then stepped under each finished swing of its chart (the stop follows the wave structure)
-//       risk    2% of equity a trade; no new entries in the rollover hours (21:00-23:00 UTC, wide spreads) or within an hour
-//               of high-impact news for the market's currency; XM's spread at most 10% of the stop distance
-//   One trade (or waiting order) per market at a time. 48 candles of its chart at most.
-// The same step() runs live (versions.run, every check) and in the replay from 14 Dec 09:00 UTC (seed(): each 15 minutes
-// from then to now, on the candles up to that moment), so the replayed trades are what the live bot would have done.
+// Chart reader EWP Udemy: Sir Mudassir's EW Masterclass ONLY (user 17 Dec 2026: "for ewp only sir mudassir, no influence from
+// other bots", "study full course", "do channeling", "remove kg influence"). Was (16 Dec): Chart reader 5 / A+ judge + Dollar check
+// + KG levels + course rules. Now the rules are api/_lib/ewpcore.js alone (notes: trading-automation/docs/ew-masterclass-full-notes.md).
+// Its own paper account (xv:ewp:*), its own trades only (no extras, no phone questions).
+//   setups  wave 3 only (waves 1 and 2 in place, the three hard rules), on the 1-hour and 4-hour charts of the 41 markets.
+//           2-year lab (ml-lab scripts/ewp_mudassir_lab.js, variant 'loose'): wave-5 trades and the daily chart lost on the months
+//           the rules were picked on (and on the unseen months), so they are off (KINDS / TFS); RSI-must-confirm and higher-chart-
+//           must-agree cut the result to a loss on the unseen months, so the count, channels and exits stand on their own.
+//   entry   on the break of wave 1's end AND of the base channel (start of 1 -> end of 2, parallel through the end of 1), within
+//           12 candles of its chart; cancelled if the price reaches the stop first (the count was wrong).
+//   stop    beyond the end of wave 2; once wave 3 is over -> to wave 1's end; then under each finished wave-4 low.
+//   risk    2% of equity a trade; no opening in the rollover hours (21:00-23:00 UTC) or within an hour of high-impact news for
+//           the market's currency; XM's spread at most 10% of the stop distance. One trade (or order) per market. 200 candles max.
+// The same step() runs live (versions.run, every check) and in the replay from 14 Dec 09:00 UTC (seed()).
 const own = require('./ownsignals');
-const chartread = require('./chartread');
+const core = require('./ewpcore');
 const experiment = require('./experiment');
 const registry = require('./registry');
 const { INSTRUMENTS, pnl, round } = require('./instruments');
@@ -28,9 +21,12 @@ const { INSTRUMENTS, pnl, round } = require('./instruments');
 const M15 = 900000, HOUR = 3600000, DAY = 86400000;
 const START_AT = '2026-12-14T09:00:00.000Z';   // Mon 14 Dec 2pm PKT, the Signals tab's start
 const START = 1000, RISK = 2;
-const TFS = { M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
-const SETTLE = 15 * 60000, FRESH = 45 * 60000, WAIT_CANDLES = 6, HOLD = 48;
-const BRIEF = "Chart reader 5 + A+ Elliott entries on all 41 markets, 15 minutes to daily, with the Dollar bot's check and the EW Masterclass (Udemy) rules: enter on the break, half at the Elliott target, stop follows the waves";
+const TFS = { H1: 60, H4: 240 };
+const HI = { 60: 240, 240: 1440 };
+const KINDS = ['w3'];
+const OPT = { ...core.DEF, rsi: false, hi: false };
+const SETTLE = 15 * 60000, FRESH = 45 * 60000, WAIT_CANDLES = OPT.wait, HOLD = OPT.hold;
+const BRIEF = "Sir Mudassir's EW Masterclass only: wave-3 trades on the 1-hour and 4-hour charts of 41 markets, entered on the break of wave 1 and the base channel, stop beyond wave 2, then to wave 1's end and under each finished wave 4";
 
 const iso = (ms) => new Date(ms).toISOString();
 const dgOf = (sym) => (INSTRUMENTS[sym] || {}).digits ?? 5;
@@ -83,41 +79,30 @@ function barsFrom(d, from) {
   return [...d.hourly.filter((b) => b[0] >= from && b[0] + HOUR <= f0).map((b) => [...b, HOUR]), ...d.q15.filter((b) => b[0] >= from).map((b) => [...b, M15])];
 }
 
-// ---- an open trade, replayed from its open: stop first, then the half at the Elliott target, break-even from +1R, then the
-// stop stepped under each finished swing of its chart; 48 candles at most ----
+// ---- an open trade, replayed from its open: the stop first, then on every close of its chart the course's exits (ewpcore.onClose:
+// stop to wave 1's end once wave 3 is over, under each finished wave-4 low; for a wave-5 trade the throw-over / 2-4 line) ----
 function walk(p, d, nowMs) {
-  const x = p.x, side = p.direction === 'BUY' ? 1 : -1, sd = Math.abs(p.entry - x.sl0), sp = p.spread || 0;
-  const beAt = side > 0 ? p.entry : p.entry - sp;
+  const x = p.x, side = p.direction === 'BUY' ? 1 : -1;
   const [base, step] = baseFor(d, x.tf), ch = chart(base, step, x.tf, offFor(d, x.tf));
   const ends = new Map(ch.cs.map((c, i) => [c[0] + ch.tfms, i]));
-  let stop = x.sl0, best = p.entry, last = null, took = false, up = false;
-  const events = [];
+  const tr = { side: p.direction, kind: x.kind || 'w3', entry: p.entry, stop: x.sl0, at: Date.parse(p.opened_at), w1: x.w1, tgt: x.tgt, cap: x.cap, l24: x.l24, atr: x.atr, over: false };
+  let last = null;
   for (const [t, , h, l, c, len] of barsFrom(d, Date.parse(p.opened_at))) {
     if (t + len > x.deadline) break;
-    if (side > 0 ? l <= stop : h >= stop) {
-      const why = stop === x.sl0 ? 'stop-loss' : Math.abs(stop - beAt) < 1e-12 ? 'break-even' : 'wave-stop';
-      return { events, exit: { price: stop, reason: why, at: Math.min(t + len, nowMs) }, sl: stop };
+    if (side > 0 ? l <= tr.stop : h >= tr.stop) {
+      const why = tr.stop === x.sl0 ? 'stop-loss' : 'wave-stop';
+      return { events: [], exit: { price: tr.stop, reason: why, at: Math.min(t + len, nowMs) }, sl: tr.stop };
     }
-    // the half is booked once (x.tookAt); replays after that only move the stop from that bar on
-    if (!took && x.tookAt != null && t + len >= x.tookAt) took = true;
-    else if (!took && x.tookAt == null && x.tgt != null && (side > 0 ? h >= x.tgt : l <= x.tgt)) { took = true; events.push({ price: x.tgt, at: Math.min(t + len, nowMs) }); }
-    best = side > 0 ? Math.max(best, h) : Math.min(best, l);
     last = c;
-    if (!up && side * (best - p.entry) >= sd) up = true;
-    if (up || took) stop = side > 0 ? Math.max(stop, beAt) : Math.min(stop, beAt);
-    // a candle of its chart closed: the last finished swing low (buy) / high (sell) since the trade opened
     const i = ends.get(t + len);
-    if (up && i != null && i >= 10) {
-      const w = ch.cs.slice(Math.max(0, i - own.WIN + 1), i + 1), zz = chartread.zigzag(w, 1.5 * x.atr), want = side > 0 ? 'L' : 'H';
-      const piv = zz.pivots.filter((q) => q.type === want && w[q.i][0] >= Date.parse(p.opened_at));
-      if (piv.length) {
-        const lv = Number((piv[piv.length - 1].p - side * 0.1 * x.atr).toPrecision(8));
-        stop = side > 0 ? Math.max(stop, lv) : Math.min(stop, lv);
-      }
+    if (i != null && ch.ok(i)) {
+      const r = core.onClose(tr, ch.cs.slice(Math.max(0, i - own.WIN + 1), i + 1), ch.tfms, OPT);
+      tr.stop = Number(r.stop.toPrecision(8));
+      if (r.exit) return { events: [], exit: { price: r.exit.price, reason: r.exit.reason, at: Math.min(t + len, nowMs) }, sl: tr.stop };
     }
   }
-  if (x.deadline <= nowMs) return { events, exit: { price: last != null ? last : p.entry, reason: 'time-limit', at: x.deadline }, sl: stop };
-  return { events, exit: null, sl: stop };
+  if (x.deadline <= nowMs) return { events: [], exit: { price: last != null ? last : p.entry, reason: 'time-limit', at: x.deadline }, sl: tr.stop };
+  return { events: [], exit: null, sl: tr.stop };
 }
 
 function book(p, volume, level, reason, atMs, acct) {
@@ -135,7 +120,7 @@ function half(sym, v0, have) {
 }
 
 // ---- one check. acct { balance, positions }, S { pend: {id: order}, seen: {mk:tf: t} } are changed in place.
-// ctx: { px (load/at), nowMs, spreadFor(sym, fallback), events (high-impact news), linkAt(hourly, dxHourly, T) }.
+// ctx: { px (load/at), nowMs, spreadFor(sym, fallback), events (high-impact news) }.
 // Returns { closes: [{ id, part, profit, rec } | { id, gone }], opens: [p], moves: [p], logs: [e], marks: {id: price} } ----
 async function step(acct, S, ctx) {
   const { px, nowMs } = ctx, out = { closes: [], opens: [], moves: [], logs: [], marks: {} };
@@ -175,11 +160,13 @@ async function step(acct, S, ctx) {
     if (!d || !m) continue;
     let fill = null, endWhy = null;
     for (const [t, op, h, l, , len] of barsFrom(d, o.from)) {
-      if (t + len > o.until) { endWhy = `no break of ${o.trigger} within ${WAIT_CANDLES} candles`; break; }
+      if (t + len > o.until) { endWhy = `no break of wave 1 / the base channel within ${WAIT_CANDLES} candles`; break; }
       if (side > 0 ? l <= o.stop : h >= o.stop) { endWhy = 'the price reached the stop before the break: the count was wrong'; break; }
-      if (side > 0 ? h >= o.trigger : l <= o.trigger) { fill = { price: side > 0 ? Math.max(op, o.trigger) : Math.min(op, o.trigger), at: Math.min(t + len, nowMs), t }; break; }
+      const hb = new Date(t).getUTCHours(); if (hb >= 21 && hb < 23) continue;   // no opening in the rollover hours
+      const tg = core.triggerAt(o, t, OPT);
+      if (side > 0 ? h >= tg : l <= tg) { fill = { price: side > 0 ? Math.max(op, tg) : Math.min(op, tg), at: Math.min(t + len, nowMs), t }; break; }
     }
-    if (!fill && !endWhy && o.until <= nowMs) endWhy = `no break of ${o.trigger} within ${WAIT_CANDLES} candles`;
+    if (!fill && !endWhy && o.until <= nowMs) endWhy = `no break of wave 1 / the base channel within ${WAIT_CANDLES} candles`;
     if (endWhy) { delete S.pend[o.id]; log({ ...o.e, act: 'passed', why: `order cancelled: ${endWhy}` }); continue; }
     if (!fill) continue;
     delete S.pend[o.id];
@@ -190,18 +177,18 @@ async function step(acct, S, ctx) {
     const size = experiment.sizeCore(acct, out.marks, { sym, label: m.name, direction: o.side, en: fill.price, sl: o.stop, tp: null, spread, sellSpreadInRisk: false,
       rules: ctx.rules }, new Date(fill.at));
     if (!size.ok) { log({ ...o.e, act: 'blocked', why: size.why }); continue; }
-    const tgtOk = o.target != null && side * (o.target - size.fill) > 0;
-    const p = { id: o.id, symbol: sym, market: m.name, direction: o.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(o.stop, dg), tp: tgtOk ? round(o.target, dg) : null,
-      target: 'half at the Elliott target, stop follows the waves', risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: iso(fill.at), tf: o.tfName, spread,
-      x: { mk: o.mk, tf: o.tf, sl0: round(o.stop, dg), atr: Number(o.atr.toPrecision(8)), tgt: tgtOk ? round(o.target, dg) : null, tookAt: null, be: '1R', takes: tgtOk ? [{ px: round(o.target, dg), share: 0.5 }] : [], deadline: fill.at + HOLD * o.tf * 60000, candle: o.e.at, trigger: o.trigger },
-      ta: o.info, why: o.why, levels: o.levels };
+    const p = { id: o.id, symbol: sym, market: m.name, direction: o.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(o.stop, dg), tp: null,
+      target: o.kind === 'w5' ? "wave 5: the 2-4 channel (throw-over), stop under wave 4" : "wave 3: stop to wave 1's end once wave 3 is over, then under each finished wave 4",
+      risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: iso(fill.at), tf: o.tfName, spread,
+      x: { mk: o.mk, tf: o.tf, kind: o.kind, sl0: round(o.stop, dg), atr: Number(o.atr.toPrecision(8)), w1: o.w1 ?? null, tgt: o.tgt || null, cap: o.cap ?? null, l24: o.l24 || null,
+        deadline: fill.at + HOLD * o.tf * 60000, candle: o.e.at, waves: o.P, course: 'mudassir' },
+      ta: o.info, why: o.why };
     acct.positions.push(p); out.marks[p.id] = d.price ?? p.entry; out.opens.push(p);
-    log({ ...o.e, act: 'took', why: `broke ${o.trigger} (${o.why})`, risk_usd: p.risk_amount, stop: p.sl, entry: p.entry });
+    log({ ...o.e, act: 'took', why: `broke wave 1 / the base channel at ${p.entry} (${o.why})`, risk_usd: p.risk_amount, stop: p.sl, entry: p.entry });
   }
 
   // 3. new setups: the newest closed candle of each market and chart, judged once
   const busy = new Set([...acct.positions.map((p) => p.x.mk), ...Object.values(S.pend).map((o) => o.mk)]);
-  const dx = px.DXY && px.DXY.hourly;
   for (const [mk, d] of Object.entries(px)) {
     const m = own.ALL[mk];
     if (!d || !m || !d.hourly.length) continue;
@@ -213,29 +200,21 @@ async function step(acct, S, ctx) {
       if (!c || Number(S.seen[sk] || 0) >= c.t || nowMs - c.t < SETTLE) continue;
       S.seen[sk] = c.t;
       if (nowMs - c.t > FRESH || !c.window) continue;
-      const j0 = own.judge(c.window);
-      if (!j0.take) continue;   // only setups are logged (41 markets x 5 charts would flood the log)
-      const jd = own.topDown(j0, c.window, d.hourly, c.t, d.off);
+      let hc = null;
+      if (OPT.hi) { const H = chart(d.hourly, HOUR, HI[tf], offFor(d, HI[tf])); let k = H.cs.length - 1; while (k >= 0 && H.cs[k][0] + H.tfms > c.t) k--; hc = k >= 0 ? H.cs.slice(Math.max(0, k - own.WIN + 1), k + 1) : null; }
+      const jd = core.setup(c.window, tf * 60000, hc, OPT);
+      if (!jd.take || !KINDS.includes(jd.kind)) continue;   // only setups are logged (41 markets x 2 charts would flood the log)
       const id = `ewp-${mk}-${tfName}-${c.t}`, e = { id, at: iso(c.t), sym: m.symbol, market: m.name, side: jd.side, tf: tfName };
       const pass = (why) => log({ ...e, act: 'passed', why });
-      if (!jd.take) { pass(jd.why); continue; }
       if (busy.has(mk)) { pass(`a trade or order on ${m.name} is already open`); continue; }
-      const hr = new Date(c.t).getUTCHours();
-      if (hr >= 21 && hr < 23) { pass('rollover hours (21:00-23:00 UTC): spreads are wide, the course says wait'); continue; }
       const news = (ctx.events || []).filter((ev) => newsCur(mk).includes(ev.cur) && Math.abs(ev.t - c.t) <= HOUR);
-      if (news.length) { pass(`big news within an hour (${news[0].cur} ${news[0].title}): the course says wait`); continue; }
-      if (ctx.linkAt && dx && mk !== 'DXY') {
-        const L = ctx.linkAt(d.hourly, dx, c.t);
-        if (L && L.side && L.side !== jd.side) { pass(`the US dollar points the other way (${L.side === 'BUY' ? 'up' : 'down'} for ${m.name})`); continue; }
-        if (L && L.side) e.usd = L.side;
-      }
-      if (!jd.levels) { pass('no wave levels'); continue; }
+      if (news.length) { pass(`big news within an hour (${news[0].cur} ${news[0].title}): the course says wait it out`); continue; }
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: d.price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizing says so */ }
-      const o = { id, mk, tf, tfName, sym, side: jd.side, trigger: jd.levels.confirm, stop: jd.stop, target: jd.levels.target, atr: jd.atr, from: c.t, until: c.t + WAIT_CANDLES * tf * 60000,
-        info: jd.info, why: jd.why, levels: jd.levels, e };
+      const o = { id, mk, tf, tfName, sym, side: jd.side, kind: jd.kind, trig: jd.trig, stop: jd.stop, w1: jd.w1, tgt: jd.tgt, cap: jd.cap, l24: jd.l24, P: jd.P, atr: jd.atr,
+        from: c.t, until: c.t + WAIT_CANDLES * tf * 60000, info: `Elliott ${jd.kind === 'w3' ? 'wave 3' : 'wave 5'} (${tfName})`, why: jd.why, e };
       S.pend[id] = o; busy.add(mk);
-      log({ ...e, act: 'waiting', why: `${jd.why}; waits for the break of ${jd.levels.confirm} (the course's conservative entry)`, stop: jd.stop });
+      log({ ...e, act: 'waiting', why: `${jd.why}; waits for the break (now ${round(core.triggerAt(o, nowMs, OPT), dgOf(sym))})`, stop: jd.stop });
     }
   }
   return out;
@@ -245,7 +224,7 @@ function newsCur(mk) { const m = own.ALL[mk]; return m && m.group === 'fx' ? [m.
 
 // ---- the replay: every 15 minutes from `from` to `to` on the candles as they stood then. Returns the account as the live bot
 // would have it: { balance, positions, closed (newest first), log (newest first), S } ----
-async function replay({ fc, from = Date.parse(START_AT), to = Date.now(), events = [], linkAt, rules, spreadFor } = {}) {
+async function replay({ fc, from = Date.parse(START_AT), to = Date.now(), events = [], rules, spreadFor } = {}) {
   const all = await load(fc, to);
   const syms = Object.values(own.ALL).map((m) => m.symbol);
   for (const s of syms) { try { await registry.ensure(s, { ref: (all[Object.keys(own.ALL).find((k) => own.ALL[k].symbol === s)] || {}).price }); } catch (e) { /* skipped */ } }
@@ -253,7 +232,7 @@ async function replay({ fc, from = Date.parse(START_AT), to = Date.now(), events
   // first look at 14 Dec 09:00: candles that closed before then count as seen (a bot started then would not trade them)
   let marks = {};
   for (let T = from; T <= to; T += M15) {
-    const r = await step(acct, S, { px: at(all, T), nowMs: T, events, linkAt, rules, spreadFor });
+    const r = await step(acct, S, { px: at(all, T), nowMs: T, events, rules, spreadFor });
     if (T === from) { r.logs.length = 0; for (const k of Object.keys(S.pend)) delete S.pend[k]; }
     for (const c of r.closes) if (!c.gone) closed.unshift(c.rec);
     for (const e of r.logs) logs.unshift(e);
