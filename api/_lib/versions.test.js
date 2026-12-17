@@ -232,7 +232,7 @@ test.skip('14 Dec: Tradepedia V4 paused takes nothing (extras included); Tradepe
   assert.ok(!(mem.get('xv:tp2:log') || []).some((e) => e.id === 'tp-o'));
 });
 
-test('$500 wallet (15 Dec): the dollar falls -> it buys EURUSD on the daily chart, judged just after midnight UTC', async () => {
+test.skip('$500 wallet (15 Dec): the dollar falls -> it buys EURUSD on the daily chart, judged just after midnight UTC', async () => {
   mem.clear();
   const now = U(10, 0, 20), end = U(10, 0);   // the 9 Dec daily candle closed 20 minutes ago
   const dx = [], eu = [];
@@ -287,7 +287,7 @@ test('$500 wallet exits: all at 1R closes the whole trade; half at 0.5R then bre
   assert.ok(Math.abs(w.exit.price - 1.101995) < 1e-6, String(w.exit.price));
 });
 
-test('$500 wallet day target (15 Dec): up 3.25% since midnight UTC -> every open trade closes, once a day', async () => {
+test.skip('$500 wallet day target (15 Dec): up 3.25% since midnight UTC -> every open trade closes, once a day', async () => {
   mem.clear();
   const now = U(10, 14), today = Math.floor(now / (24 * HOUR));
   const mkPos = (id, entry) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction: 'BUY', volume: 0.01, vol0: 0.01, entry, sl: entry - 0.01, tp: null,
@@ -317,40 +317,57 @@ test('evening close (17 Dec): from 17:00 UTC (10 pm PKT) the trades in profit cl
   const mkPos = (id, direction) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction, volume: 0.01, vol0: 0.01, entry: 1.1, sl: direction === 'BUY' ? 1.09 : 1.11, tp: null,
     risk_amount: 10, risk0: 10, opened_at: new Date(now - 30 * 60000).toISOString(), tf: 'D1', spread: 0,
     x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 1440, off: 0, exit: 'half05', runner: 'ctrail', be: 'first', sl0: direction === 'BUY' ? 1.09 : 1.11, atr: 0.00667, takes: [], deadline: now + 9 * 24 * HOUR } });
-  mem.set('xv:w500:pos', { a: mkPos('a', 'BUY'), b: mkPos('b', 'SELL') });
-  mem.set('xv:w500:balance', 500);
-  mem.set('xv:w500:day', { day: today, start: 500 });
+  mem.set('xv:i_usd:pos', { a: mkPos('a', 'BUY'), b: mkPos('b', 'SELL') });
+  mem.set('xv:i_usd:balance', 1000);
   const bars = []; for (let h = 60; h >= 1; h--) bars.push({ t: now - 30 * 60000 - h * HOUR, o: 1.1, h: 1.1005, l: 1.0995, c: 1.1 });
   const price = 1.1030;   // the buy is +$3, the sell -$3
   const fetchChart = async (sym, iv) => { if (sym === 'EURUSD=X' && iv === '60m') return { price, candles: bars }; throw new Error('offline'); };
   await run({ now: new Date(U(10, 16, 50)), fetchChart });
-  assert.equal(Object.keys(mem.get('xv:w500:pos') || {}).length, 2, 'before 17:00 UTC nothing closes');
+  assert.equal(Object.keys(mem.get('xv:i_usd:pos') || {}).length, 2, 'before 17:00 UTC nothing closes');
   await run({ now: new Date(now), fetchChart });
-  assert.deepEqual(Object.keys(mem.get('xv:w500:pos') || {}), ['b'], 'the losing sell keeps its stop');
-  const c = (mem.get('xv:w500:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'evening close (10 pm PKT, in profit)');
+  assert.deepEqual(Object.keys(mem.get('xv:i_usd:pos') || {}), ['b'], 'the losing sell keeps its stop');
+  const c = (mem.get('xv:i_usd:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'evening close (10 pm PKT, in profit)');
   assert.ok(c && c.id === 'a' && Math.abs(c.pnl - 3) < 0.01, JSON.stringify(c));
   assert.equal(Number(mem.get('xv:eve')), today);
-  assert.ok((mem.get('xv:w500:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'evening'));
+  assert.ok((mem.get('xv:i_usd:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'evening'));
 });
 
-test('ForexFactory (17 Dec): a trade in profit closes 20 minutes before high-impact news for its currency; a losing one stays', async () => {
+test('ForexFactory (17 Dec): a trade in profit closes 20 minutes before high-impact news for its currency; a losing one stays (Superbot C part; its pullback part keeps its trade)', async () => {
   mem.clear();
   const now = U(10, 13, 10), today = Math.floor(now / (24 * HOUR));
   const mkPos = (id, direction) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction, volume: 0.01, vol0: 0.01, entry: 1.1, sl: direction === 'BUY' ? 1.09 : 1.11, tp: null,
     risk_amount: 10, risk0: 10, opened_at: new Date(now - 30 * 60000).toISOString(), tf: 'D1', spread: 0,
     x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 1440, off: 0, exit: 'half05', runner: 'ctrail', be: 'first', sl0: direction === 'BUY' ? 1.09 : 1.11, atr: 0.00667, takes: [], deadline: now + 9 * 24 * HOUR } });
-  mem.set('xv:w500:pos', { a: mkPos('a', 'BUY'), b: mkPos('b', 'SELL') });
-  mem.set('xv:w500:balance', 500);
-  mem.set('xv:w500:day', { day: today, start: 500 });
+  mem.set('xv:sb:pos', { a: { ...mkPos('a', 'BUY'), sbPart: 'C' }, b: { ...mkPos('b', 'SELL'), sbPart: 'C' }, c: { ...mkPos('c', 'BUY'), sbPart: 'P' } });
+  mem.set('xv:sb:balance', 2000);
+  void today;
   const A = require('./assistant').A;
   mem.set(A.cal, { at: now, ok: true, events: [{ t: U(10, 13, 30), cur: 'USD', title: 'CPI m/m' }] });
   const bars = []; for (let h = 60; h >= 1; h--) bars.push({ t: now - 30 * 60000 - h * HOUR, o: 1.1, h: 1.1005, l: 1.0995, c: 1.1 });
   const fetchChart = async (sym, iv) => { if (sym === 'EURUSD=X' && iv === '60m') return { price: 1.1030, candles: bars }; throw new Error('offline'); };
   await run({ now: new Date(now), fetchChart });
-  assert.deepEqual(Object.keys(mem.get('xv:w500:pos') || {}), ['b']);
-  const c = (mem.get('xv:w500:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'closed in profit before big news');
+  assert.deepEqual(Object.keys(mem.get('xv:sb:pos') || {}).sort(), ['b', 'c']);
+  const c = (mem.get('xv:sb:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'closed in profit before big news');
   assert.ok(c && c.id === 'a' && Math.abs(c.pnl - 3) < 0.01, JSON.stringify(c));
-  assert.ok((mem.get('xv:w500:log') || []).some((e) => /before USD CPI m\/m at 13:30 UTC/.test((typeof e === 'string' ? JSON.parse(e) : e).why || '')));
+  assert.ok((mem.get('xv:sb:log') || []).some((e) => /before USD CPI m\/m at 13:30 UTC/.test((typeof e === 'string' ? JSON.parse(e) : e).why || '')));
+});
+
+test('Superbot evening (17 Dec): at 10 pm PKT its C/A trades under +1R move to break-even, at +1R or more close; the pullback part keeps its trades', async () => {
+  mem.clear();
+  const now = U(10, 17, 5);
+  const mkPos = (id, direction, part, risk) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction, volume: 0.01, vol0: 0.01, entry: 1.1, sl: direction === 'BUY' ? 1.09 : 1.11, tp: null,
+    risk_amount: risk, risk0: risk, opened_at: new Date(now - 30 * 60000).toISOString(), tf: 'H1', spread: 0, sbPart: part,
+    x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 60, off: 0, exit: 'vols', runner: 'vol', be: null, step: true, sl0: direction === 'BUY' ? 1.09 : 1.11, atr: 0.002, takes: [], deadline: now + 40 * HOUR } });
+  mem.set('xv:sb:pos', { c1: mkPos('c1', 'BUY', 'C', 10), c2: mkPos('c2', 'BUY', 'C', 2), p1: mkPos('p1', 'BUY', 'P', 2) });
+  mem.set('xv:sb:balance', 2000);
+  const bars = []; for (let h = 60; h >= 1; h--) bars.push({ t: now - 30 * 60000 - h * HOUR, o: 1.1, h: 1.1005, l: 1.0995, c: 1.1 });
+  const fetchChart = async (sym, iv) => { if (sym === 'EURUSD=X' && iv === '60m') return { price: 1.1030, candles: bars }; throw new Error('offline'); };
+  await run({ now: new Date(now), fetchChart });   // each is +$3: c1 = 0.3R (break-even), c2 = 1.5R (closes), p1 = pullback (stays)
+  const pos = mem.get('xv:sb:pos') || {};
+  assert.deepEqual(Object.keys(pos).sort(), ['c1', 'p1']);
+  const c1 = typeof pos.c1 === 'string' ? JSON.parse(pos.c1) : pos.c1, p1 = typeof pos.p1 === 'string' ? JSON.parse(pos.p1) : pos.p1;
+  assert.ok(Math.abs(c1.sl - 1.1) < 1e-9, String(c1.sl));
+  assert.ok(Math.abs(p1.sl - 1.09) < 1e-9, String(p1.sl));
 });
 
 // 16 Dec: break-even at +1R for A+ V2 (volbe) and A+ V3 (fibCbe, "both": after the take or once +1R)

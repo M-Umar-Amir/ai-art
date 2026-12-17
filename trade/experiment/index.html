@@ -70,7 +70,7 @@ a{color:var(--blue-text)}
 .bar h1{margin:0;line-height:1;font-size:inherit}
 /* the two views (12 Dec): ?view=main = the main bots (shown inside epical.art/trade), default = the new versions */
 /* 16 Dec (client): family tabs. body.fam = view c5 | ap | usd | ewp: every version of one bot in sequence (#fam) */
-body.fam #w500main,body.fam #ewpmain,body.fam #v3main,body.fam #bots,body.fam:not(.f-usd) #usdSec,body:not(.fam) #fam{display:none!important}
+body.fam #sbmain,body.fam #ewpmain,body.fam #v3main,body.fam #bots,body.fam:not(.f-usd) #usdSec,body:not(.fam) #fam{display:none!important}
 body.v-main.f-ewp #asst.versonly{display:grid!important}
 #fam{display:grid;gap:24px;min-width:0}
 .step-note{margin:8px 0 0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--c,#0A84FF) 10%,transparent);font-size:13px;line-height:1.45;color:var(--text)}#fam>*{min-width:0}
@@ -79,7 +79,7 @@ body.embed .bar h1,body.embed .bar-actions a.ghost{display:none}
 body.embed .bar{position:static}
 .bot-name:has(.brief-h){align-items:flex-start}.bot-name:has(.brief-h) .swatch{margin-top:.55em}
 .brief-h{font-weight:500;color:var(--text-2);font-size:max(13px,.5em);letter-spacing:0;display:block;margin-top:4px;line-height:1.35}
-.xv-intro{margin:0 0 4px;min-width:0}#versions>*,#w500main>*,#ewpmain>*,.xv-group,.xv-grid>*{min-width:0}   /* 14 Dec: the trades table no longer widens the page on phones */
+.xv-intro{margin:0 0 4px;min-width:0}#versions>*,#sbmain>*,#ewpmain>*,.xv-group,.xv-grid>*{min-width:0}   /* 14 Dec: the trades table no longer widens the page on phones */
 .xv-group{display:grid;gap:12px}.xv-group>h2{margin:8px 0 0;font-size:22px;letter-spacing:-.01em}
 .xv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
 .xv-card{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;border-top:4px solid var(--xc,var(--blue))}
@@ -478,6 +478,59 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
 /* toast */
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;z-index:50;max-width:calc(100% - 32px);text-align:center}
+/* the Superbot (17 Dec, user: "design it like a superbot too! extreme gradient, shining animation, and more subtle touches").
+   Always dark: the card sets its own text, line and chart colours so every part inside (chart, lists, buttons) reads on it. */
+@property --sb-a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.sb-card{--text:#FFFFFF;--text-2:rgba(255,255,255,.76);--sep:rgba(255,255,255,.14);--fill:rgba(255,255,255,.13);--fill-2:rgba(255,255,255,.07);
+  --grid:rgba(255,255,255,.09);--base:rgba(255,255,255,.5);--surface:#1B0F2E;--green:#4ADE80;--red:#FF8E8E;--c-ta:#FF7AB6;--c:#FF375F;--blue-text:#7CC4FF;
+  position:relative;isolation:isolate;overflow:hidden;color:var(--text);border-radius:26px;
+  background:radial-gradient(120% 80% at 0% 0%,rgba(255,55,95,.55),transparent 55%),radial-gradient(90% 70% at 100% 0%,rgba(191,90,242,.6),transparent 60%),
+    radial-gradient(100% 90% at 100% 100%,rgba(10,132,255,.5),transparent 60%),radial-gradient(80% 60% at 0% 100%,rgba(255,159,10,.38),transparent 60%),
+    linear-gradient(135deg,#1C0B30,#12071F 55%,#0A1230);
+  box-shadow:0 24px 70px -24px rgba(255,55,95,.6),0 12px 48px -22px rgba(10,132,255,.55)}
+.sb-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;z-index:2;
+  background:conic-gradient(from var(--sb-a),#FF375F,#FF9F0A,#FFD60A,#30D158,#64D2FF,#0A84FF,#BF5AF2,#FF375F);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:sb-spin 7s linear infinite}
+.sb-card::after{content:"";position:absolute;top:-40%;bottom:-40%;left:-50%;width:36%;pointer-events:none;z-index:1;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.07) 40%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.07) 60%,transparent);
+  transform:skewX(-20deg);animation:sb-shine 6.5s cubic-bezier(.45,0,.2,1) infinite}
+.sb-card>*{position:relative;z-index:3}
+.sb-glow{position:absolute!important;z-index:0!important;width:340px;height:340px;border-radius:50%;filter:blur(70px);opacity:.5;pointer-events:none;
+  background:radial-gradient(circle,#FF375F,transparent 70%);top:-120px;left:-80px;animation:sb-drift 14s ease-in-out infinite alternate}
+.sb-glow.g2{background:radial-gradient(circle,#0A84FF,transparent 70%);top:auto;left:auto;bottom:-140px;right:-60px;animation-duration:17s;animation-direction:alternate-reverse}
+.sb-card .eyebrow{color:#fff;background:linear-gradient(90deg,rgba(255,55,95,.45),rgba(191,90,242,.4),rgba(10,132,255,.4));border:1px solid rgba(255,255,255,.22);box-shadow:0 0 18px rgba(255,55,95,.3)}
+.sb-spark{display:inline-block;margin-right:4px;color:#FFD60A;text-shadow:0 0 10px rgba(255,214,10,.9);animation:sb-twinkle 2.6s ease-in-out infinite}
+.sb-card h2{background:linear-gradient(90deg,#fff 0%,#FFD1E0 40%,#E5CCFF 70%,#CDE8FF 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sb-card .brief-h{color:var(--text-2);-webkit-text-fill-color:var(--text-2)}
+.sb-card .swatch{background:conic-gradient(#FF375F,#FF9F0A,#FFD60A,#30D158,#0A84FF,#BF5AF2,#FF375F);box-shadow:0 0 12px rgba(255,55,95,.8)}
+.sb-big{background:linear-gradient(90deg,#FFD60A,#FF9F0A,#FF375F,#E36BFF,#64D2FF,#FFD60A);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;
+  color:transparent;animation:sb-flow 9s linear infinite;filter:drop-shadow(0 4px 22px rgba(255,55,95,.45))}
+.sb-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#30D158;margin-right:6px;vertical-align:middle;box-shadow:0 0 0 0 rgba(48,209,88,.7);animation:sb-pulse 2.2s ease-out infinite}
+.sb-parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:600px){.sb-parts{grid-template-columns:minmax(0,1fr)}}
+.sb-part{--p:#FF375F;position:relative;overflow:hidden;border-radius:16px;padding:14px 14px 12px;background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.04));
+  border:1px solid rgba(255,255,255,.16);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease}
+.sb-part::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--p),color-mix(in srgb,var(--p) 30%,#fff))}
+.sb-part:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--p) 60%,transparent);box-shadow:0 10px 30px -12px var(--p)}
+.sb-part .k{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.sb-part .k i{width:8px;height:8px;border-radius:50%;background:var(--p);box-shadow:0 0 10px var(--p)}
+.sb-part .v{font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:4px}
+.sb-part .s{font-size:12.5px;color:var(--text-2);line-height:1.45;margin-top:2px}
+.sb-card .stats{border-top:1px solid transparent;border-image:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent) 1}
+.sb-card .stats{grid-template-columns:repeat(4,minmax(0,1fr))}@media (max-width:480px){.sb-card .stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sb-card .xv-test{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)}
+.sb-card .why-btn{background:rgba(255,255,255,.14)}.sb-card .why-btn:hover{background:rgba(255,255,255,.22)}
+.sb-card .hero-chart .tip{background:#1B0F2E;color:#fff;border-color:rgba(255,255,255,.2)}
+.sb-pend .lim{font-variant-numeric:tabular-nums}
+.sb-pill{color:var(--text)}.sb-pill.sb-C{background:color-mix(in srgb,#FF375F 24%,transparent)}.sb-pill.sb-A{background:color-mix(in srgb,#BF5AF2 26%,transparent)}.sb-pill.sb-P{background:color-mix(in srgb,#0A84FF 26%,transparent)}
+@keyframes sb-spin{to{--sb-a:360deg}}
+@keyframes sb-shine{0%{transform:translateX(0) skewX(-20deg)}55%,100%{transform:translateX(560%) skewX(-20deg)}}
+@keyframes sb-flow{to{background-position:220% 0}}
+@keyframes sb-twinkle{0%,100%{opacity:1;transform:scale(1) rotate(0)}50%{opacity:.55;transform:scale(.78) rotate(45deg)}}
+@keyframes sb-pulse{0%{box-shadow:0 0 0 0 rgba(48,209,88,.7)}80%,100%{box-shadow:0 0 0 9px rgba(48,209,88,0)}}
+@keyframes sb-drift{from{transform:translate(0,0) scale(1)}to{transform:translate(60px,40px) scale(1.15)}}
+@media (prefers-reduced-motion:reduce){.sb-card::before,.sb-big,.sb-spark,.sb-live,.sb-glow{animation:none}.sb-card::after{display:none}.sb-part{transition:none}}
+@media (forced-colors:active){.sb-card::before,.sb-card::after,.sb-glow{display:none}.sb-big,.sb-card h2{color:CanvasText;background:none}}
 </style>
 <link rel="stylesheet" href="/trade/ios.css">
 <link rel="stylesheet" href="/trade/look.css">
@@ -523,7 +576,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 
     <section class="versonly xv-intro" id="versions" aria-label="The new versions"></section>
 
-    <section class="mainonly xv-intro" id="w500main" aria-label="$500 wallet test"></section>
+    <section class="mainonly xv-intro" id="sbmain" aria-label="Superbot"></section>
     <section class="mainonly xv-intro" id="ewpmain" aria-label="Chart reader EWP Udemy"></section>
     <section class="mainonly" id="v3main" aria-label="Chart reader 5 V3"></section>
     <div id="bots" class="mainonly"></div>
@@ -641,7 +694,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="trades-head">
         <h2 id="tradesTitle">Trades and decisions</h2>
         <div class="seg" role="group" aria-label="Which bot">
-          <button type="button" data-bot="w500" aria-pressed="true"><span class="swatch" style="--c:var(--c-ta)"></span>$500 test</button>
+          <button type="button" data-bot="sb" aria-pressed="true"><span class="swatch" style="--c:#FF375F"></span>Superbot</button>
           <button type="button" data-bot="ewp" aria-pressed="false"><span class="swatch" style="--c:#BF5AF2"></span>EWP Udemy</button>
           <button type="button" data-bot="ta" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta)"></span>Chart reader 5</button>
           <button type="button" data-bot="ta41" aria-pressed="false"><span class="swatch" style="--c:var(--c-ta41)"></span>Chart reader A+</button>
@@ -755,10 +808,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ?view=tp (14 Dec, user: "make a new panel at right of experiments named tradepedia"): Tradepedia V1 (the desk's card) + V2-V4
   // 16 Dec (client: "list them in a sequence, Chart 5 V1-V3, Chart A+ V1-V3, Dollar likewise, each its own tab; all versions look
   // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
-  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', w500: '$500 wallet', ewp: 'EWP · Sir Mudassir trained' };   // 16 Dec (user): $500 wallet its own tab, before EWP
+  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', sb: 'Superbot', ewp: 'EWP · Sir Mudassir trained' };   // 17 Dec (user): the Superbot replaces the $500 wallet's tab   // 16 Dec (user): $500 wallet its own tab, before EWP
   // 17 Dec (user): each family also shows its inverse accounts (the opposite of every setup the bot's chart rule rejected)
-  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'i_ta41', 'i_apv2'], usd: ['usd', 'i_usd'], w500: ['w500'], ewp: ['ewp'] };   // later 17 Dec: Dollar V2 (usd4) and A+ V3 removed (user)   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
-  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2 (old)', usd4: 'V2', w500: '$500 wallet', ewp: 'EWP Udemy',
+  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'i_ta41', 'i_apv2'], usd: ['usd', 'i_usd'], sb: ['sb'], ewp: ['ewp'] };   // later 17 Dec: Dollar V2 (usd4) and A+ V3 removed (user)   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
+  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2 (old)', usd4: 'V2', w500: '$500 wallet', sb: 'Superbot', ewp: 'EWP Udemy',
     i_ta: 'V1 inverse', i_c5v2: 'V2 inverse', i_c5v3: 'V3 inverse', i_ta41: 'V1 inverse', i_apv2: 'V2 inverse', i_apv3: 'V3 inverse', i_usd: 'V1 inverse', i_usd2: 'V2 (old) inverse', i_usd4: 'V2 inverse' };
   let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;
   const famEye = (b, rest) => `${FAMS[FAM]} · ${VER[b]}${rest ? ` · ${rest}` : ''}`;
@@ -790,6 +843,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     apv2: ['Chart reader A+ V2', 'Elliott wave', 'H1/H4 (D1 trend)', 'Wilder exit + break-even at +1R + step lock from +2R'],
     apv3: ['Chart reader A+ V3', 'Elliott wave', 'H1/H4 (D1 trend)', 'half at 2nd Fib + Wilder + break-even at +1R + step lock from +2R'],
     w500: ['$500 wallet', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
+    sb: ['Superbot', 'Chart reader 5 + A+ + Fibonacci pullback', 'H1/H4 (D1 trend) · 41 markets on H1', 'Wilder + step lock · trailing stop + break-even'],
     ewp: ['Chart reader EWP Udemy', 'Sir Mudassir’s EW Masterclass only', '41 markets · 1h and 4h · wave 3', 'enter on the base-channel break, stop follows the waves'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
     usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
@@ -812,14 +866,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the model bot and the learned points bot were removed (user, 8 Dec night); the API no longer sends them
   const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first; the scalper was removed 14 Dec (user: "remove both scalper bots")
   const OTHERS = [];                   // small cards under them (Tradepedia V1 moved to the Tradepedia tab 14 Dec; Dollar V1 expanded 15 Dec)
-  const NAMES = { ewp: 'Chart reader EWP Udemy', w500: '$500 wallet test', lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
-  const SHORT = { ewp: 'EWP Udemy', w500: '$500 wallet', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
+  const NAMES = { ewp: 'Chart reader EWP Udemy', sb: 'Superbot', w500: '$500 wallet test', lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
+  const SHORT = { ewp: 'EWP Udemy', sb: 'Superbot', w500: '$500 wallet', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Follows the US dollar', ta: "Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree; since 9 Dec it exits on Wilder's volatility stop",
     ta41: "The same entries on the 20 markets ChatGPT graded A+: indexes, metals, oil, crypto and big US stocks (currencies read, not traded); trailing stop with a break-even lock since 9 Dec",
     sc: "Your short-candle reversal plan, tuned for about 20 trades a day: a tiny 5-minute candle at a 12-candle extreme, out at the day's average price; since 11 Dec also the colour fade (a tiny candle traded against its colour, out after 30 minutes). Since 14 Dec it pays XM's spread, like the other bots (it paid none before)" };
-  const COLOR = { ewp: '#BF5AF2', w500: '#FF9F0A', lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)', ta41: 'var(--c-ta41)', sc: 'var(--c-sc)' };
+  const COLOR = { ewp: '#BF5AF2', sb: '#FF375F', w500: '#FF9F0A', lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)', ta41: 'var(--c-ta41)', sc: 'var(--c-sc)' };
   const LATE = ['usd', 'ta', 'model', 'ta41', 'sc'];           // own start time (the model bot: its own trades since 7 Dec night)
-  const startBal = (b) => ((b === 'w500' || b === 'ewp') && XV && XV.bots[b] ? XV.bots[b].start : (S.starts && S.starts[b]) || S.start_balance);
+  const startBal = (b) => ((b === 'sb' || b === 'w500' || b === 'ewp') && XV && XV.bots[b] ? XV.bots[b].start : (S.starts && S.starts[b]) || S.start_balance);
   const ownModel = () => !!(S.meta && S.meta.model_own);
   // trades of the bot's current account (the model bot's Tradepedia trades before its switch are history)
   const phaseClosed = (b) => { const t0 = b === 'model' && ownModel() ? Date.parse(S.meta.model_own.from) : -Infinity; return (S.bots[b].closed || []).filter((c) => Date.parse(c.closed_at) >= t0); };
@@ -835,7 +889,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (a < 0.1) return 'no link'; return `${a < 0.3 ? 'weak' : a < 0.5 ? 'moderate' : 'strong'}, ${r < 0 ? 'opposite' : 'same way'}`; };
   const leanChip = (side, pts) => `<span class="lean ${side === 'BUY' ? 'buy' : 'sell'}">${side === 'BUY' ? '↑ Buy' : '↓ Sell'}${pts != null ? ` · ${pctS(pts)}` : ''}</span>`;
   const whyShort = (w) => (/too weak/.test(w || '') ? 'link too weak' : /hardly moved/.test(w || '') ? 'dollar hardly moved' : w || 'no view');
-  let key = null, S = null, bot = FAM ? FAM_BOTS[FAM][0] : 'w500', tab = 'open', shown = 25, timer = null;
+  let key = null, S = null, bot = FAM ? FAM_BOTS[FAM][0] : 'sb', tab = 'open', shown = 25, timer = null;
 
   // ---- login (same key and storage as the desk) ----
   const k = new URLSearchParams(location.hash.slice(1)).get('k');
@@ -1311,7 +1365,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return pts;
   }
   function drawChart() {
-    const CB = FAM ? FAM_BOTS[FAM].filter((b) => (BOTS.includes(b) ? S.bots[b] : XV && XV.bots[b])) : [...BOTS, ...(XV ? ['w500', 'ewp'].filter((b) => XV.bots[b]) : [])];
+    const CB = FAM ? FAM_BOTS[FAM].filter((b) => (BOTS.includes(b) ? S.bots[b] : XV && XV.bots[b])) : [...BOTS, ...(XV ? ['sb', 'ewp'].filter((b) => XV.bots[b]) : [])];
     if (FAM) famLegend(CB);   // + the $500 wallet test (14 Dec, a version: XV)
     const box = $('chart');
     if (!S.meta) { box.innerHTML = '<div class="chart-empty">The experiment starts at the first check.</div>'; return; }
@@ -1713,13 +1767,13 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (FAM) {
       for (const b of FAM_BOTS[FAM]) {
         if (BOTS.includes(b)) { if (S && S.bots[b]) add(b, VER[b], startBal(b), phaseClosed(b), S.bots[b].open, `h-${b}`); }
-        else xv(b, b === 'c5v3' ? 'h-v3' : b === 'w500' ? 'h-w500' : b === 'ewp' ? 'h-ewp' : `h-${b}`, VER[b]);
+        else xv(b, b === 'c5v3' ? 'h-v3' : b === 'sb' ? 'h-sb' : b === 'ewp' ? 'h-ewp' : `h-${b}`, VER[b]);
       }
     } else if (VIEW === 'main') {
-      xv('w500', 'w500main', '$500 test'); xv('ewp', 'ewpmain', 'EWP Udemy'); xv('c5v3', 'v3main', 'Chart reader 5 V3');
+      xv('sb', 'sbmain', 'Superbot'); xv('ewp', 'ewpmain', 'EWP Udemy'); xv('c5v3', 'v3main', 'Chart reader 5 V3');
       if (S && S.bots) for (const b of ['ta', 'ta41', 'usd']) if (S.bots[b]) add(b, SHORT[b] === 'Dollar' ? 'Dollar V1' : SHORT[b], startBal(b), phaseClosed(b), S.bots[b].open, `h-${b}`);
     } else if (XV) {
-      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'w500' && x !== 'ewp' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
+      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'sb' && x !== 'ewp' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
     }
     if (!rows.length) { box.hidden = true; return; }
     const tot = rows.reduce((a, r) => a + r.sum, 0), n = rows.reduce((a, r) => a + r.n, 0), w = rows.reduce((a, r) => a + r.w, 0), l = rows.reduce((a, r) => a + r.l, 0), fl = Math.max(0, n - w - l);
@@ -1732,7 +1786,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     box.hidden = false;
     box.innerHTML = `<div class="lk-hero">
       <div style="position:relative">
-        <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM === 'w500' ? '$500 wallet' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
+        <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM === 'sb' ? 'Superbot' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
         <div class="big2">${usd(tot, true)}</div>
         <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${fl ? `, ${fl} flat` : ''}${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="lk-chips">
@@ -2377,12 +2431,13 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (xvTab === 'closed') return L.closed.length ? `<div class="xv-scroll"><table class="xv"><thead><tr><th>Closed</th><th>Market</th><th>Side</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Lots</th><th>Why</th><th class="n">Profit</th><th class="n">Balance</th></tr></thead><tbody>${L.closed.map((c) => `<tr><td>${when(c.closed_at)}</td><td>${esc(c.symbol)}</td><td>${side(c.direction)}</td><td class="n">${apx(c.entry)}</td><td class="n">${apx(c.exit)}</td><td class="n">${c.volume ?? '–'}</td><td>${esc(c.reason || '')}</td><td class="n ${tone(c.pnl)}">${usd(c.pnl, true)}</td><td class="n">${c.balance_after == null ? '–' : usd(c.balance_after)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="funnel">No closed trades yet.</p>';
     return L.log.length ? `<div class="xv-scroll"><table class="xv"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Chart</th><th>Decision</th><th>Why</th></tr></thead><tbody>${L.log.map((e) => `<tr><td>${when(e.at)}</td><td>${esc(e.symbol || '')}</td><td>${e.side ? side(e.side) : '–'}</td><td>${esc(e.tf || '')}</td><td>${esc(e.status)}</td><td>${esc(e.why)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="funnel">No decisions yet.</p>';
   }
-  const XV_GROUPS = [['$500 wallet', ['w500'], 'var(--c-ta)'], ['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'],
+  const XV_GROUPS = [['Superbot', ['sb'], '#FF375F'], ['Chart reader 5', ['c5v2', 'c5v3'], 'var(--c-ta)'], ['Chart reader A+', ['apv2', 'apv3'], 'var(--c-ta41)'],
     ['Dollar', ['usd2', 'usd4'], 'var(--c-usd)'], ['Tradepedia', ['tp2', 'tp3', 'tp4'], 'var(--blue)']];
   const XV_COLOR = Object.fromEntries(XV_GROUPS.flatMap(([, bs, c]) => bs.map((b) => [b, c])));
   const per10 = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`);
   function xvTest(b, t) {
     if (!t) return '';
+    if (t.sb) return `<b>Lab test</b> (2 years of hourly candles on 41 markets, XM spreads): the three parts together made <b>${t.dyDx.toFixed(2)}</b> of weekly profit for every 1 of weekly dip (${t.dyDxWithout.toFixed(2)} without the pullback); the pullback alone had a profit factor of ${t.earlierPF} on the months it was built on and <b class="pos">${t.unseenPF}</b> on the months it never saw; worst fall of the wallet ${t.fall}%. About ${t.perMonth} pullback trades a month across the three sizes.`;
     if (t.w500 && t.daily) return `<b>Lab test</b> ($500, 2% risk, 3.25% day target, XM lot sizes and spread, its own trades only): 1 Jun–15 Dec 2026 <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%, worst month ${t.worstMonth}% (${esc(t.worstMonthName)}). These 4 markets and the day target were picked after seeing those months, so expect less.`;
     if (t.w500 && t.dollar) return `<b>Lab test</b> ($500, 2% risk, XM lot sizes and spread, its own trades only): 1 Jun–15 Dec 2026 <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%. These 7 were picked after seeing those months, so expect less.`;
     if (t.w500) return `<b>Lab test</b> ($500, XM lot sizes and spread, its own rule only): on the months after the markets were picked (Jun–11 Dec 2026) <b class="pos">+${t.unseen}%</b> after ${t.unseenN} trades, ${t.unseenWon}% won, biggest drop ${t.unseenDrop}%, worst month ${t.unseenWorst}%. Two years: +${t.twoY}%, biggest drop ${t.twoYDrop}%. Markets picked on ${esc(t.pickedOn)}; Nasdaq lost on the later months, Oil and Bitcoin carried it.`;
@@ -2430,7 +2485,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const xvWhy = (p) => `<button class="why-btn sm" type="button" data-td="${esc(`xv:${xvBot}:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>`;
   function xvRows() {
     if (xvBot === 'tp1') return v1Rows();
-    const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '');
+    const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '') + (x.sbPart ? ` <span class="pill sb-pill sb-${x.sbPart}">${SB_PART[x.sbPart]}</span>` : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
       return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${p.sl == null ? 'none' : apx(p.sl)}</td><td>${p.x && p.x.takesOff ? 'removed by you' : p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvBot === 'c5v3' ? v3Btns(p) : xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -2537,46 +2592,68 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     </article>`;
   }
   // the $500 wallet test (14 Dec, user: "expanded style like chart reader v3"): V3's layout without the per-market settings
-  function w500Card() {
-    const B = XV.bots.w500, closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
-    const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}</div>
+  // ---- the Superbot (17 Dec): Chart reader 5 V1 + A+ V1 + the Fibonacci large-candle pullback in one $2,000 wallet ----
+  const SB_PART = { C: 'Chart 5', A: 'A+', P: 'Pullback' };
+  function sbCard() {
+    const B = XV.bots.sb, closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
+    const seed = XV.meta && XV.meta.sb_seeded && XV.meta.sb_seeded.sb, pend = XV.sb_pend || [];
+    const of = (k) => ({ n: closed.filter((c) => c.sbPart === k).length, w: closed.filter((c) => c.sbPart === k && c.pnl > 0).length,
+      pl: B.closed.filter((c) => c.sbPart === k).reduce((a, c) => a + (c.pnl || 0), 0), open: B.open.filter((p) => p.sbPart === k).length });
+    const P = { C: of('C'), A: of('A'), P: of('P') };
+    const tile = (k, color, title, how) => { const t = P[k];
+      return `<div class="sb-part" style="--p:${color}"><div class="k"><i aria-hidden="true"></i>${title}</div>
+        <div class="v ${tone(t.pl)}">${usd(t.pl, true)}</div>
+        <div class="s">${t.n} closed${t.n ? ` · ${Math.round(t.w / t.n * 100)}% won` : ''} · ${t.open} open${k === 'P' ? ` · ${pend.length} waiting` : ''}<br>${how}</div></div>`; };
+    const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)} <span class="pill sb-pill sb-${p.sbPart}">${SB_PART[p.sbPart] || ''}</span></div>
         <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
-        <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div><button class="why-btn sm" type="button" data-td="${esc(`xv:w500:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
-    const recent = (B.log || []).slice(0, 4);
-    return `<article class="card bot hero v3" style="--c:var(--c-ta)" aria-labelledby="h-w500">
+        <div class="pl ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</div><button class="why-btn sm" type="button" data-td="${esc(`xv:sb:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
+    const pendRow = (o) => `<li class="v3-trade sb-pend"><div><div class="t1"><span class="${o.side === 'BUY' ? 'pos' : 'neg'}">${side(o.side)}</span> ${esc(o.market)} <span class="pill sb-pill sb-P">${Number(o.big).toFixed(2)}x candle</span></div>
+        <div class="t2">limit <span class="lim">${apx(o.limit)}</span> · stop ${apx(o.stop)} · ${o.risk}% risk · until ${when(o.until)}</div></div></li>`;
+    const act = { moved: 'stop tightened', took: 'took it', blocked: 'held back', waiting: 'order placed', passed: 'passed', evening: 'evening close', news: 'big news' };
+    const recent = (B.log || []).slice(0, 6);
+    return `<article class="card bot hero v3 sb-card" aria-labelledby="h-sb">
+      <span class="sb-glow" aria-hidden="true"></span><span class="sb-glow g2" aria-hidden="true"></span>
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow">${FAM ? 'Your bot · $500 wallet · Dollar V1\'s rule on $500' : 'Your bot · $500 wallet'}</p>
-          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-w500">${headHTML('w500')}</h2></div>
-          <p class="sub">Dollar V1's rule on daily candles: it trades the way the US dollar's 24-hour move points, on USDCAD, AUDUSD, Dow Jones and EURUSD. Quick profit taking (all at 1R, or half at 0.5R or 1R, then break-even), the rest trails. 2% risk (most trades are the smallest lot, 0.01). Day target: once the account is up 3.25% since midnight UTC, it closes every open trade. Its own trades only; about 2 trades a week.</p>
+          <p class="eyebrow"><span class="sb-spark" aria-hidden="true">✦</span>Superbot · $2,000 · one wallet · three strategies</p>
+          <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-sb">${headHTML('sb')}</h2></div>
+          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.5% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.5% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 1.618 times the normal move, strong and with the daily trend, and places a limit order at its 61.8% retracement for 12 hours; risk 1% from 3x, 0.25% from 2.5x, 0.1% below. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
         </div></div>
-        <div class="o2"><div class="label">Account value</div><div class="big">${usd(B.equity)}</div>
-          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
+        <div class="o2"><div class="label"><span class="sb-live" aria-hidden="true"></span>Account value</div><div class="big sb-big">${usd(B.equity)}</div>
+          <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> (${chg >= 0 ? '+' : '−'}${Math.abs(chg / B.start * 100).toFixed(2)}%) on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
+        <div class="sb-parts o3" role="list" aria-label="The three parts">
+          ${tile('C', '#FF375F', 'Chart reader 5', '1.5% risk · Wilder exit + step lock')}
+          ${tile('A', '#BF5AF2', 'Chart reader A+', '0.5% risk · trailing stop + break-even')}
+          ${tile('P', '#0A84FF', 'Fibonacci pullback', '1% / 0.25% / 0.1% · Chart reader 5 exit')}
+        </div>
         <dl class="stats o3">
           <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
           <div><dt>Won</dt><dd>${closed.length ? Math.round(won / closed.length * 100) + '%' : '–'}</dd></div>
           <div><dt>Open now</dt><dd>${B.open.length}</dd></div>
-          <div><dt>Risk a trade</dt><dd>${usd(B.balance * B.risk / 100)}</dd></div>
+          <div><dt>Waiting orders</dt><dd>${pend.length}</dd></div>
         </dl>
-        <div class="o3">${dbgStrip(B.open, B.equity, 'Daily D1 check · 4 markets')}</div>
-        ${B.test ? `<p class="xv-test o3">${xvTest('w500', B.test)}</p>` : ''}
+        ${B.test ? `<p class="xv-test o3">${xvTest('sb', B.test)}</p>` : ''}
+        ${seed ? `<p class="xv-test o3">Its trades from ${when(seed.from)} to ${when(seed.at)} were replayed on the candles of that time with the same code it runs live (no hindsight: each check saw only the candles closed by then); since ${when(seed.at)} it trades live.</p>` : ''}
       </div>
       <div class="hero-side">
         <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
-        <div class="hero-chart" id="w500Chart" role="img" aria-label="$500 wallet: balance since it started"></div></div>
-        <section class="v3-sec o4" aria-labelledby="w5ot">
-          <div class="v3-head"><h3 class="mini" id="w5ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
-          ${B.open.length ? `<ul class="v3-trades">${B.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It judges its 4 daily charts once a day, just after midnight UTC.</p>'}
+        <div class="hero-chart" id="sbChart" role="img" aria-label="Superbot: balance since it started"></div></div>
+        <section class="v3-sec o4" aria-labelledby="sbot">
+          <div class="v3-head"><h3 class="mini" id="sbot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
+          ${B.open.length ? `<ul class="v3-trades">${B.open.map(row).join('')}</ul>` : '<p class="sub" style="margin:0">No open trades. It checks every market at each run.</p>'}
         </section>
-        <section class="v3-sec o5" aria-labelledby="w5ld">
-          <div class="v3-head"><h3 class="mini" id="w5ld">Latest decisions</h3></div>
-          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => { const W5ACT = { moved: 'stop tightened', news: 'big news', evening: 'evening close', took: 'took it', blocked: 'held back', closed: 'closed by you', 'day-target': 'day target', passed: 'passed' }; return `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${W5ACT[e.act] || esc(e.act || 'noted')}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`; }).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
-          <p class="sub" style="margin:0">Every trade and decision: "$500 wallet" in Trades and decisions below.</p>
+        <section class="v3-sec o5" aria-labelledby="sbpd">
+          <div class="v3-head"><h3 class="mini" id="sbpd">Waiting pullback orders${pend.length ? ` (${pend.length})` : ''}</h3></div>
+          ${pend.length ? `<ul class="v3-trades">${pend.map(pendRow).join('')}</ul>` : '<p class="sub" style="margin:0">None now. An order appears when a large candle closes; it fills if the price comes back to the 61.8% level within 12 hours.</p>'}
+        </section>
+        <section class="v3-sec o5" aria-labelledby="sbld">
+          <div class="v3-head"><h3 class="mini" id="sbld">Latest decisions</h3></div>
+          ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.sym || '')} ${esc(e.tf || '')} ${e.sbPart ? `<span class="pill sb-pill sb-${e.sbPart}">${SB_PART[e.sbPart]}</span>` : ''} <span class="pill">${act[e.act] || 'passed'}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
+          <p class="sub" style="margin:0">Every trade and decision: "Superbot" in Trades and decisions below.</p>
         </section>
       </div>
     </article>`;
   }
-  // Chart reader EWP Udemy (user 16 Dec): the same expanded card as the $500 wallet, under it
   function ewpCard() {
     const B = XV.bots.ewp, closed = B.closed.filter((c) => !c.part), won = closed.filter((c) => c.pnl > 0).length, chg = B.equity - B.start;
     const seed = XV.meta && XV.meta.ewp_seeded && XV.meta.ewp_seeded.ewp;
@@ -2638,8 +2715,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <path d="${d}V${y(lo)}H${x(t0)}Z" fill="color-mix(in srgb, var(--c-ta) 12%, transparent)"/>
       <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
       <text x="${pad.l + 6}" y="${y(start) - 6}" font-size="12" fill="var(--text-2)">Start ${usd(start).replace('.00', '')}</text>
-      <path d="${d}" fill="none" stroke="var(--c-ta)" stroke-width="2.5" stroke-linejoin="round"/>
-      <circle cx="${x(now)}" cy="${y(B.equity)}" r="4" fill="var(--c-ta)"/>
+      ${id === 'sbChart' ? '<defs><linearGradient id="sbLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#FF9F0A"/><stop offset=".45" stop-color="#FF375F"/><stop offset=".75" stop-color="#BF5AF2"/><stop offset="1" stop-color="#64D2FF"/></linearGradient></defs>' : ''}
+      <path d="${d}" fill="none" stroke="${id === 'sbChart' ? 'url(#sbLine)' : 'var(--c-ta)'}" stroke-width="${id === 'sbChart' ? 3 : 2.5}" stroke-linejoin="round"${id === 'sbChart' ? ' style="filter:drop-shadow(0 0 6px rgba(255,55,95,.6))"' : ''}/>
+      <circle cx="${x(now)}" cy="${y(B.equity)}" r="${id === 'sbChart' ? 5 : 4}" fill="${id === 'sbChart' ? '#64D2FF' : 'var(--c-ta)'}"${id === 'sbChart' ? ' style="filter:drop-shadow(0 0 6px #64D2FF)"' : ''}/>
       <text x="${pad.l}" y="${H - 6}" font-size="12" fill="var(--text-2)">${when(new Date(t0).toISOString())}</text><text x="${W - pad.r}" y="${H - 6}" text-anchor="end" font-size="12" fill="var(--text-2)">Now</text></svg>`;
   }
   // take profit on a V3 trade: half (the rest keeps running) or full; asks first, says so when the trade is losing
@@ -2760,7 +2838,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   });
 
   // ---- family tabs (16 Dec, client): every version of one bot, in sequence, each in the full card ----
-  const FAM_COLOR = { c5v2: '#FF9F0A', c5v3: '#30B0C7', apv2: '#FF9F0A', apv3: '#30B0C7', usd2: '#FF9F0A', usd4: '#30B0C7', w500: '#FF375F',
+  const FAM_COLOR = { c5v2: '#FF9F0A', c5v3: '#30B0C7', apv2: '#FF9F0A', apv3: '#30B0C7', usd2: '#FF9F0A', usd4: '#30B0C7', w500: '#FF9F0A', sb: '#FF375F',
     i_ta: '#8E8E93', i_c5v2: '#AC8E68', i_c5v3: '#64D2FF', i_ta41: '#8E8E93', i_apv2: '#AC8E68', i_apv3: '#64D2FF', i_usd: '#8E8E93', i_usd2: '#AC8E68', i_usd4: '#64D2FF' };
   for (const [b, c] of Object.entries(FAM_COLOR)) if (!COLOR[b]) COLOR[b] = c;
   for (const b of Object.keys(VER)) { if (!SHORT[b]) SHORT[b] = VER[b]; if (!NAMES[b]) NAMES[b] = VER[b]; }
@@ -2773,8 +2851,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       ? `Change since ${FAMS[FAM]} started, in % of its starting balance, after XM's spread. Each step is a closed trade.`
       : `Compare each ${FAMS[FAM]} version since its start, in % of its starting balance, after XM's spread. Each step is a closed trade.`;
     const hb = $('howBotsCard'), hf = $('howFairCard');
-    if (hb) hb.hidden = FAM === 'w500' || FAM === 'ewp';
-    if (hf) hf.hidden = FAM === 'w500' || FAM === 'ewp';
+    if (hb) hb.hidden = FAM === 'sb' || FAM === 'ewp';
+    if (hf) hf.hidden = FAM === 'sb' || FAM === 'ewp';
   }
   function famSeg() {
     const seg = document.querySelector('.trades-head .seg'); if (!seg || !FAM) return;
@@ -2832,7 +2910,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       if (BOTS.includes(b)) { if (!S || !S.bots[b]) continue; out.push(b === 'usd' ? usdCard() : heroCard(b)); draw.push(() => drawHero(b)); continue; }
       if (!XV || !XV.bots[b]) continue;
       if (b === 'c5v3') { out.push(v3Card()); draw.push(drawV3); }
-      else if (b === 'w500') { out.push(w500Card()); draw.push(() => drawBal('w500Chart', XV.bots.w500)); }
+      else if (b === 'sb') { out.push(sbCard()); draw.push(() => drawBal('sbChart', XV.bots.sb)); }
       else if (b === 'ewp') { out.push(ewpCard()); draw.push(() => drawBal('ewpChart', XV.bots.ewp)); }
       else { out.push(xvHero(b)); draw.push(() => drawBal(`xvChart-${b}`, XV.bots[b])); }
     }
@@ -2857,14 +2935,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     if (!XV) return;
     if (VIEW === 'main') {   // the bots home: the $500 wallet test on top (14 Dec), then V3 (13 Dec), then the main bots
       if (FAM) { renderFam(); if (!['ta', 'ta41', 'usd'].includes(bot) && S) renderList(); if (S) drawChart(); tryOpen(); lookHero(); return; }
-      if (XV.bots.w500) { $('w500main').innerHTML = w500Card(); drawBal('w500Chart', XV.bots.w500); }
+      if (XV.bots.sb) { $('sbmain').innerHTML = sbCard(); drawBal('sbChart', XV.bots.sb); }
       if (XV.bots.ewp) { $('ewpmain').innerHTML = ewpCard(); drawBal('ewpChart', XV.bots.ewp); }
       if (!['ta', 'ta41', 'usd'].includes(bot) && S) renderList();
       if (S) drawChart();   // the $500 test's line on "Every bot, side by side"   // its trades are in the main "Trades and decisions" list (14 Dec)
       $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); lookHero(); return;
     }
     // 14 Dec: Chart reader 5 V3 shows on the Bots tab only; Tradepedia V2-V4 on the Tradepedia tab (with V1's card)
-    const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'w500' && b !== 'ewp' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
+    const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'sb' && b !== 'ewp' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
     const order = [...(VIEW === 'tp' && EMBED ? ['tp1'] : []), ...XV.order.filter(shownB)];   // tp1 = Tradepedia V1, the desk (14 Dec)
     if (!order.includes(xvBot)) xvBot = order[0];
     const groups = XV_GROUPS.map(([g, bs]) => [g, bs.filter(shownB)]).filter(([, bs]) => bs.length);

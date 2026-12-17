@@ -50,6 +50,7 @@ const evening = require('./evening');
 const news = require('./news');
 const family = require('./family');
 const inverse = require('./inverse');
+const pullback = require('./pullback');   // 17 Dec: the Superbot's large-candle pullback (Fibonacci version)
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -62,6 +63,9 @@ const OIL = ['OILCash', 'BRENTCash', 'OIL', 'BRENT'];   // user 14 Dec: Tradeped
 // silver had a clear link but the dollar moved under 0.1%). The link stays at 0.2: Nasdaq, oil and Bitcoin had none (0.07-0.1).
 const USD_RULE = { minMovePct: 0.05 };
 const C5 = Object.keys(own.MARKETS);
+// the Superbot's chart parts (17 Dec): Chart reader 5's markets are its C part, the other A+ markets its A part
+const sbPartOf = (mk) => (C5.includes(mk) ? 'C' : 'A');
+const side1 = (s) => (s === 'BUY' ? 'buy' : 'sell');
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
   fibB: 'a third at the 1st and 2nd Fibonacci levels, rest Wilder, break-even after', fibC: 'half at the 2nd Fibonacci level, rest Wilder, break-even after', fibCs: 'half at the 2nd Fibonacci level, rest Wilder, break-even after, step lock from +2R', vols: "Wilder's volatility exit, step lock from +2R", trailbes: 'trailing stop + break-even once +1R, step lock from +2R',
@@ -77,6 +81,7 @@ const TESTS = {
   usd2: { pick: -0.01, pickN: 429, unseen: 0.32, se: 1.00, unseenN: 169, week: -92, weekN: 11, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
   usd4: { lab: true, from: '14 Oct', to: '11 Dec', end: 1311, trades: 512, won: 51, days20: '23 of 27', own: 1228, ownTrades: 26, ownWon: 58, week: 0, weekN: 0 },
   usd3: { pick: 0.26, pickN: 1289, unseen: -0.43, se: 0.57, unseenN: 528, week: -105, weekN: 19, v1: { pick: 0.47, unseen: 0.67, week: -71 } },
+  sb: { sb: true, dyDx: 1.51, dyDxWithout: 1.10, fall: 21, unseenPF: 1.42, earlierPF: 1.38, perMonth: 125 },   // ml-lab fib_tier_stats.js / superbot_pb.js (17 Dec)
   w500: { w500: true, dollar: true, daily: true, unseen: 67, unseenN: 65, unseenWon: 89, unseenDrop: 2, twoY: 305, twoYDrop: 7, worstMonth: -4.5, worstMonthName: 'Aug 2025' },   // ml-lab w500_daytarget.js (15 Dec, daily 4, 2% risk, 3.25% day target)
   tp2: { week: -935, weekN: 92, won: 23, v1: { week: -864, weekN: 146, won: 27 } },
   tp3: { week: -74, weekN: 7, won: 29, note: 'picked on Mon-Wed, tested on Thu-Fri; on the days it was picked on: +$390' },
@@ -99,7 +104,7 @@ const V = {
   // wallet now runs Dollar V1's rule on 7 market + chart combinations, each with the profit taking that tested best for it
   // (ml-lab scripts/dollar_research.js -> out/dollar_research.log; picked before 1 Jun 2026, judged on 1 Jun-15 Dec 2026).
   // At 0.01 lot a half cannot be split: then the whole trade is closed at the take (wholeIfTiny).
-  w500: { kind: 'usd', brief: "Dollar V1's rule on 4 markets' daily candles with $500, 2% risk; closes everything once the day is up 3.25%", name: '$500 wallet test', short: '$500 test', start: 500, risk: 2, maxRisk: 2.4, dayTarget: 3.25, noExtras: true, wholeIfTiny: true,   // maxRisk: the 0.01 lot may risk up to 2.4% (lab)
+  w500: { removed: '2026-12-17', kind: 'usd', brief: "Dollar V1's rule on 4 markets' daily candles with $500, 2% risk; closes everything once the day is up 3.25%", name: '$500 wallet test', short: '$500 test', start: 500, risk: 2, maxRisk: 2.4, dayTarget: 3.25, noExtras: true, wholeIfTiny: true,   // maxRisk: the 0.01 lot may risk up to 2.4% (lab)
     combos: [
       { mk: 'USDCAD', tf: 1440, exit: 'tp1' }, { mk: 'AUDUSD', tf: 1440, exit: 'half05' }, { mk: 'DJI', tf: 1440, exit: 'half1' },
       { mk: 'EURUSD', tf: 1440, exit: 'half05' },
@@ -107,6 +112,20 @@ const V = {
       // 15 Dec (user: "yes" to daily only at 1%): S&P 500 H4, EURUSD H1, GBPUSD H1 removed; they made the 57% drop (lab w500_drawdown.js)
     ],
     about: "Dollar V1's rule on daily candles: when a market has moved with (or against) the US dollar over the last 30 and 7 days and the dollar moved at least 0.1% in 24 hours, it trades the way the dollar points, with the stop 1.5 average daily candles away and 2% risk (on $500 most trades are the smallest lot, 0.01). Four markets, each with the profit taking that tested best: USDCAD (all at 1R), AUDUSD and EURUSD (half at 0.5R, rest trails), Dow Jones (half at 1R, rest trails). After a half is taken the stop goes to break-even; the rest trails 1.5 average candles behind the best close from +1R. A trade lasts at most 10 days. At 0.01 lot a half cannot be split, so the whole trade closes at that level. It judges each market once a day, just after midnight UTC. Day target: once the account (closed and open trades) is up 3.25% since midnight UTC, it closes every open trade and locks in the day. The 1-hour and 4-hour charts were removed on 15 Dec: they caused a 57% drop in the test. Its own trades only: no extra trades, no phone questions." },
+  // sb Superbot (user 17 Dec: "deploy this bot with trades since 14 dec 2pm ... replace $500 with this superbot"; $2,000, real XM
+  // lots, a trade the 0.01 lot cannot fit is skipped): ONE wallet with three parts (p.sbPart) -
+  //   C  Chart reader 5 V1's rule on its 5 markets, 1.5% risk, Wilder + step lock ('vols'); never blocked by the other parts
+  //   A  Chart reader A+ V1's rule on the other A+ markets, 0.5% risk, trailing stop + break-even + step lock ('trailbes'); the
+  //      losing-streak brake (half risk after 3 A-part losses in a row); skips a market + direction the wallet already holds
+  //   P  the large-candle pullback, Fibonacci version (pullback.js): 1.618x+ candles, limit at the 61.8% retracement, 1% / 0.25% /
+  //      0.1% risk by candle size, Chart reader 5's exit, no 10 pm close; skips a market + direction already held
+  // News: C closes trades in profit before big news (as Chart reader 5), A opens nothing within an hour of it (as A+), P checks
+  // the candle (pullback.js). 10 pm: C and A close at +1R or more, else break-even (evening.SOFT); P keeps its trades.
+  // Lab: ml-lab superbot_pb.js / fib_tier_stats.js: profit per dip 1.51 vs 1.10 without P; PDF Pullback-Bot-Fibonacci-2026-12-17.
+  // Replayed once from 14 Dec 09:00 UTC (scratchpad replay.js + sb writer), live from then on (meta.sb_seeded).
+  sb: { kind: 'chart', sb: true, brief: 'Chart reader 5 V1 + A+ V1 + the Fibonacci large-candle pullback in one $2,000 wallet', name: 'Superbot', short: 'Superbot', start: 2000, risk: 1.5, markets: 'sb', tfs: ['H1', 'H4'], exit: 'vols', noExtras: true,
+    parts: { C: { risk: 1.5, exit: 'vols', name: 'Chart reader 5' }, A: { risk: 0.5, exit: 'trailbes', name: 'Chart reader A+' }, P: { exit: 'vols', name: 'Fibonacci pullback' } },
+    about: "One $2,000 wallet with three parts. Chart reader 5 V1's Elliott rule on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour) at 1.5% risk with Wilder's exit and the step lock; Chart reader A+ V1's rule on the other A+ markets at 0.5% risk with the trailing stop, break-even and step lock (half risk after 3 losses in a row), skipping a market and direction the wallet already holds; and the large-candle pullback: an hourly candle at least 1.618x the normal move, strong and with the daily trend, bought or sold with a limit order at its 61.8% retracement (12 hours), the stop at the candle's start, Chart reader 5's exit, and risk by the candle's size: 1% from 3x, 0.25% from 2.5x, 0.1% below. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped." },
   // ewp: Sir Mudassir only since 17 Dec (ewpcore.js). Was (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
   // timeframes from M15 to D1, include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm")
   ewp: { kind: 'ewp', brief: ewp.BRIEF, name: 'Chart reader EWP Udemy', short: 'EWP Udemy', start: ewp.START, risk: ewp.RISK, noExtras: true, exit: 'ewp',
@@ -154,7 +173,7 @@ const MAIN_BRIEF = {
 const MAX_OPEN_RISK = 20, KEEP_CLOSED = 500, KEEP_LOG = 200, LOOKBACK_MS = 6 * HOUR;
 const X = {
   quota: 'xv:quota',   // hash bot -> { day, own, extra }: the daily target of 20 trades (quota.js; user 12 Dec: "minimum 20 trades a day")
-  ewpPend: 'xv:ewp:pend', ewpSeen: 'xv:ewp:seen', eve: 'xv:eve',   // eve: the UTC day of the last evening close (evening.js)
+  ewpPend: 'xv:ewp:pend', ewpSeen: 'xv:ewp:seen', eve: 'xv:eve', sbPend: 'xv:sb:pend',   // sbPend: the Superbot's waiting pullback orders (17 Dec)   // eve: the UTC day of the last evening close (evening.js)
   meta: 'xv:meta', lock: 'xv:lock', seen: 'xv:seen', done: 'xv:done', snap: 'xv:snap', pick: 'xv:tp3:pick', settings: 'xv:c5v3:settings',
   bal: (b) => `xv:${b}:balance`, pos: (b) => `xv:${b}:pos`, closed: (b) => `xv:${b}:closed`, log: (b) => `xv:${b}:log`, day: (b) => `xv:${b}:day`,
 };
@@ -294,7 +313,7 @@ function walkX(p, bars, chart, nowMs) {
   let manOn = false;
   const events = [];
   for (const [t, h, l, c, len] of bars) {
-    if (t < Date.parse(p.opened_at)) continue;
+    if (t < (x.walkFrom || Date.parse(p.opened_at))) continue;   // walkFrom: the Superbot's pullback fills inside a closed bar
     if (t + len > x.deadline) break;
     if (x.hs && !manOn) stop = hispread.floor(x.hs, t, stop, side);   // 17 Dec: high-spread protection
     if (man && !manOn && t >= man.at) { stop = man.none ? null : man.px; manOn = true; }
@@ -446,6 +465,8 @@ async function run(opts = {}) {
       meta = { ...meta, removed: { ...(meta.removed || {}), [b]: { at: isoOf(nowMs), closed: n, balance: bal } } };
       await db().set(X.meta, meta);
     }
+    // the Superbot trades once its replay from 14 Dec is written (meta.sb_seeded), or inside that replay (opts.sbReplay)
+    const SB_ON = BOTS.includes('sb') && !!((meta.sb_seeded || {}).sb || opts.sbReplay);
     const accts = await loadAccounts();
     const newsEv = await require('./assistant').calendar(nowMs).catch(() => []);   // ForexFactory high impact (news.js, 17 Dec)
     const manual = cleanSettings(await db().get(X.settings));
@@ -457,8 +478,9 @@ async function run(opts = {}) {
     const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
     const cands = Object.fromEntries(BOTS.map((b) => [b, []]));
     const RX = { ...rulesFor(quota.EXTRA_RISK.riskPct), minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct };
-    const riskOf = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).risk : V[b].risk);
-    const exitFor = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).exit : V[b].exit);
+    const riskOf = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).risk : b === 'sb' ? V.sb.parts[sbPartOf(mk)].risk : V[b].risk);
+    const exitFor = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).exit : b === 'sb' ? V.sb.parts[sbPartOf(mk)].exit : V[b].exit);
+    const apOf = (b, mk) => V[b].markets === 'aplus' || (b === 'sb' && sbPartOf(mk) === 'A');   // the A+ rule's market (currencies not traded)
 
     // prices: hourly (6 months) of the A+ markets + the 5, 5-minute of markets with an open trade
     const openChart = BOTS.filter((b) => V[b].kind === 'chart' || V[b].kind === 'usd' || V[b].kind === 'inv').flatMap((b) => accts[b].positions.map((p) => p.x.mk));
@@ -553,7 +575,7 @@ async function run(opts = {}) {
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
     const open = (b, p, logEntry) => {
       // ForexFactory (17 Dec): the A+ versions open nothing within an hour of big news for the market
-      const nw = news.NO_ENTRY.includes(b) && news.blockWhy((p.x || {}).mk, newsEv, nowMs, own.ALL);
+      const nw = (news.NO_ENTRY.includes(b) || (b === 'sb' && p.sbPart === 'A')) && news.blockWhy((p.x || {}).mk, newsEv, nowMs, own.ALL);
       if (nw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: nw }); return false; }
       const fw = family.blockWhy(b, accts[b].positions, (p.x || {}).mk, p.direction);   // linked markets (17 Dec): Dollar V2/V3
       if (fw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: fw }); return false; }
@@ -595,8 +617,9 @@ async function run(opts = {}) {
     } catch (err) { console.error('[versions] inverse queue', err.message); }
     const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
     // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
-    const BRK = await brake.load(db, 'xv:brake', (b) => X.closed(b), brake.BOTS.filter((b) => BOTS.includes(b) && !V[b].removed));   // 17 Dec: losing streaks
-    const rulesOf = (b, mk) => capUsd(rulesFor(riskOf(b, mk) * (BRK[b] != null && brake.on(BRK[b]) ? brake.FACTOR : 1), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
+    const BRK = await brake.load(db, 'xv:brake', (b) => X.closed(b), [...brake.BOTS, ...(SB_ON ? ['sb'] : [])].filter((b) => BOTS.includes(b) && !V[b].removed));   // 17 Dec: losing streaks (Superbot: its A part only)
+    const braked = (b, mk) => BRK[b] != null && brake.on(BRK[b]) && (b !== 'sb' || sbPartOf(mk) === 'A');
+    const rulesOf = (b, mk) => capUsd(rulesFor(riskOf(b, mk) * (braked(b, mk) ? brake.FACTOR : 1), V[b].maxRisk), V[b].maxUsd, accts[b].balance);
     const chartBots = BOTS.filter((b) => V[b].kind === 'chart');
     for (const mk of Object.keys(chartMkts)) {
       const d = px[mk], m = own.ALL[mk];
@@ -605,7 +628,8 @@ async function run(opts = {}) {
         const cand = own.latestCandle(d.hourly, tf, nowMs, d.off || 0);
         if (!cand || !xmlive.ready(cand, d, nowMs, own.SETTLE_MS)) continue;
         const want = chartBots.filter((b) => {
-          const mkts = b === 'c5v3' ? manual.markets : V[b].markets === 'aplus' ? Object.keys(own.V2) : V[b].markets;
+          if (b === 'sb' && !SB_ON) return false;
+          const mkts = b === 'c5v3' ? manual.markets : V[b].markets === 'aplus' || V[b].markets === 'sb' ? Object.keys(own.V2) : V[b].markets;
           const tfs = b === 'c5v3' ? (manual.per[mk] || manual).tfs : V[b].tfs;
           return mkts.includes(mk) && tfs.includes(tfName) && Number(seen[`${b}:${mk}:${tfName}`] || 0) < cand.t;
         });
@@ -615,15 +639,16 @@ async function run(opts = {}) {
         const jd0 = own.judge(cand.window), jd = jd0.take ? own.topDown(jd0, cand.window, d.hourly, cand.t, d.off || 0) : jd0;
         for (const b of want) {
           const id = `${b}-${mk}-${tfName}-${cand.t}`;
-          const e = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName };
-          const nearC = () => { if (V[b].markets === 'aplus' && own.skip41(m.group)) return;
+          const e = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName, ...(b === 'sb' ? { sbPart: sbPartOf(mk) } : {}) };
+          const nearC = () => { if (apOf(b, mk) && own.skip41(m.group)) return;
             const n = own.near(jd, cand.window, d.hourly, cand.t, d.off || 0, d.price); if (n) cands[b].push({ kind: 'chart', ...n, b, mk, m, tfName, tf, t: cand.t, d, w: cand.window, e }); };
-          if (!jd.take && jd.side && !(V[b].markets === 'aplus' && own.skip41(m.group)))   // inverse accounts (17 Dec)
+          if (!jd.take && jd.side && !(apOf(b, mk) && own.skip41(m.group)))   // inverse accounts (17 Dec)
             await invOpen(b, { mk, tf, tfName, t: cand.t, price: d.price, side: jd.side, stop: jd.stop ?? null, atr: jd.atr || chartread.atr(cand.window), why: jd.why, w: cand.window, off: d.off || 0 });
           let why = jd.take ? null : jd.why;
-          if (!why && V[b].markets === 'aplus') why = own.skip41(m.group);
+          if (!why && apOf(b, mk)) why = own.skip41(m.group);
           if (!why && b === 'c5v3' && againstView(manual, mk, jd.side, nowMs)) { pass(b, e, `${viewWord(cleanViews(manual.views, nowMs)[mk])} on ${m.name}`); continue; }
-          if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+          if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra && (b !== 'sb' || p.sbPart === sbPartOf(mk)))) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+          if (!why && b === 'sb' && sbPartOf(mk) === 'A' && accts.sb.positions.some((p) => p.x.mk === mk && p.direction === jd.side)) why = `the Superbot already holds a ${side1(jd.side)} on ${m.name}`;
           if (!why) why = own.recheck(jd, d.price);
           if (why) { pass(b, e, why); nearC(); continue; }
           let sym = m.symbol;
@@ -639,17 +664,18 @@ async function run(opts = {}) {
             target: EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(nowMs), tf: tfName, spread,
             x: { mk, yahoo: m.yahoo, tf, off: d.off || 0, candle: isoOf(cand.t), exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(jd.stop, dg), atr: Number(jd.atr.toPrecision(8)),
               takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nowMs + own.HOLD * tf * 60000, fib: F.map((v) => round(v, dg)) },
-            ta: jd.info, why: jd.why, ...(jd.levels ? { levels: jd.levels } : {}) };
-          open(b, p, { ...e, why: jd.why });
+            ta: jd.info, why: jd.why, ...(jd.levels ? { levels: jd.levels } : {}), ...(b === 'sb' ? { sbPart: sbPartOf(mk) } : {}) };
+          open(b, p, { ...e, why: jd.why, ...(b === 'sb' ? { sbPart: sbPartOf(mk) } : {}) });
         }
       }
     }
 
     // 2b. Chart reader EWP Udemy (16 Dec): its own module, the same code as its replay; waits until the replay is written
+    let EPX = null; const epxOf = async () => EPX || (EPX = await ewp.load(fc, nowMs));   // 17 Dec: EWP and the Superbot's pullback share it
     for (const b of BOTS.filter((x) => V[x].kind === 'ewp' && (meta.ewp_seeded || {})[x])) {
       try {
         const S = { pend: (await db().get(X.ewpPend)) || {}, seen: (await db().hgetall(X.ewpSeen)) || {} }, seen0 = { ...S.seen };
-        const epx = await ewp.load(fc, nowMs);
+        const epx = await epxOf();
         const events = newsEv;
         const r = await ewp.step(accts[b], S, { px: epx, nowMs, events, linkAt, rules: rulesFor(V[b].risk), spreadFor: liveSp });
         for (const c of r.closes) writes.closes.push({ b, ...c });
@@ -661,6 +687,62 @@ async function run(opts = {}) {
         const ch = Object.fromEntries(Object.entries(S.seen).filter(([k, v]) => Number(seen0[k]) !== Number(v)));
         if (Object.keys(ch).length) await db().hset(X.ewpSeen, ch);
       } catch (err) { console.error('[versions] ewp', err.message); }
+    }
+
+    // 2c. the Superbot's large-candle pullback (17 Dec, pullback.js): each of the 41 markets' newest closed hourly candle, judged
+    // once 15-45 minutes after it closed; a large one becomes a waiting limit order at its 61.8% retracement (xv:sb:pend) that
+    // fills on one of the next 12 hourly candles, or is cancelled. Real XM lots: a trade the 0.01 lot cannot fit is skipped.
+    if (SB_ON) {
+      try {
+        const b = 'sb', acct = accts.sb, pend = (await db().get(X.sbPend)) || {}, pend0 = JSON.stringify(pend);
+        const epx = await epxOf();   // the 41 markets' hourly candles (one load per run, shared with EWP)
+        for (const mk of Object.keys(own.ALL)) {
+          const d = epx[mk], m = own.ALL[mk];
+          if (!d || !m) continue;
+          const k = pullback.clean(d.hourly);
+          // a) this market's waiting orders
+          for (const [id, o] of Object.entries(pend).filter(([, v]) => v.mk === mk).sort((x, y) => x[1].t - y[1].t)) {
+            const f = pullback.fillOf(o, k, nowMs);
+            if (!f) continue;
+            delete pend[id];
+            const e = { id, at: isoOf(o.t + HOUR), sym: m.symbol, market: m.name, side: o.side, tf: 'H1', sbPart: 'P' };
+            if (f.expired) { pass(b, e, 'the price did not come back to the 61.8% level within 12 hours: order cancelled'); continue; }
+            const ft = f.fill.t, price = f.fill.price, sd = o.s * (price - o.stop);
+            if (acct.positions.some((q) => q.x && q.x.mk === mk && q.direction === o.side)) { pass(b, e, `the order filled, but the Superbot already holds a ${side1(o.side)} on ${m.name}`); continue; }
+            if (!(sd > 0.2 * o.atr)) { pass(b, e, 'the order filled too close to the stop (under 0.2 of a normal candle)'); continue; }
+            let sym = m.symbol;
+            try { const r = await registry.ensure(m.symbol, { ref: price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
+            const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * price, dg));
+            const size = experiment.sizeCore(acct, marks, { sym, label: m.name, direction: o.side, en: price, sl: o.stop, tp: null, spread, sellSpreadInRisk: false, rules: rulesFor(o.risk) }, now);
+            if (!size.ok) { writes.logs[b].push({ ...e, act: 'blocked', why: `${size.why} (${o.risk}% risk on a ${o.big}x candle)` }); continue; }
+            for (const [id2, o2] of Object.entries(pend)) if (o2.mk === mk) delete pend[id2];   // one pullback trade per market (lab)
+            const p = { id: `sb-P-${mk}-${o.t}`, symbol: sym, market: m.name, direction: o.side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(o.stop, dg), tp: null,
+              target: EXIT_NAMES.vols, risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: isoOf(ft), tf: 'H1', spread, sbPart: 'P',
+              x: { mk, yahoo: m.yahoo, tf: 60, off: d.off || 0, candle: isoOf(o.t + HOUR), exit: 'vols', runner: 'vol', be: null, step: true, sl0: round(o.stop, dg), atr: Number(o.atr.toPrecision(8)),
+                takes: [], deadline: ft + HOUR + pullback.HOLD_H * HOUR, walkFrom: ft + HOUR, fib: [],
+                pb: { big: o.big, risk: o.risk, limit: round(o.limit, dg), hi: round(o.h, dg), lo: round(o.l, dg), open: round(o.o, dg) } },
+              why: `${o.why}; filled at ${round(price, dg)} (${o.risk}% risk)` };
+            if (open(b, p, { ...e, why: p.why }) === false) continue;
+            if (d.price != null) marks[p.id] = d.price;
+            // the bar it filled in closed beyond the stop: out at the stop at that bar's end (lab)
+            if (f.fill.stopped) { const r = closeAll(b, acct, p, o.stop, 'stop-loss', Math.min(ft + HOUR, nowMs), false); if (r) writes.closes.push(r); }
+          }
+          // b) the newest closed hourly candle
+          const i = k.length - 1, bar = k[i];
+          if (!bar) continue;
+          const close = bar[0] + HOUR, sk = `sb:pb:${mk}`;
+          if (nowMs - close < own.SETTLE_MS || nowMs - close > own.FRESH_MS || Number(seen[sk] || 0) >= bar[0]) continue;
+          seenW[sk] = bar[0];
+          const dg0 = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, spread0 = liveSp(m.symbol, m.spread != null ? m.spread : round(m.bp / 1e4 * bar[4], dg0));
+          const J = pullback.judge(k, i, { events: newsEv, curs: news.cursOf(mk, own.ALL), spread: spread0 });
+          const e = { id: `sb-pb-${mk}-${bar[0]}`, at: isoOf(close), sym: m.symbol, market: m.name, side: J.setup ? J.setup.side : null, tf: 'H1', sbPart: 'P' };
+          if (!J.setup) { if (J.why && /news|spread/.test(J.why)) pass(b, e, J.why); continue; }   // weak or against-trend candles stay quiet (the log keeps 200)
+          if (acct.positions.some((q) => q.sbPart === 'P' && q.x && q.x.mk === mk)) { pass(b, e, `${J.setup.why}, but a pullback trade on ${m.name} is still open`); continue; }
+          pend[e.id] = { mk, ...J.setup };
+          writes.logs[b].push({ ...e, act: 'waiting', why: `${J.setup.why} at ${round(J.setup.limit, dg0)}, stop ${round(J.setup.stop, dg0)}, ${J.setup.risk}% risk; valid 12 hours`, entry: round(J.setup.limit, dg0), stop: round(J.setup.stop, dg0) });
+        }
+        if (JSON.stringify(pend) !== pend0) await db().set(X.sbPend, pend);
+      } catch (err) { console.error('[versions] superbot pullback', err.message); }
     }
 
     // 3. dollar V2 (4-hour) and V3 (1-hour)
@@ -776,10 +858,10 @@ async function run(opts = {}) {
       for (const b of BOTS.filter((x) => !V[x].removed && accts[x])) {
         const acct = accts[b];
         const fl = (p) => { const mk = marks[p.id]; if (mk == null) return null; try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (e) { return null; } };
-        const g = evening.greens(acct.positions, fl);
+        const g = evening.greens(acct.positions.filter((p) => !(b === 'sb' && p.sbPart === 'P')), fl);   // the Superbot's pullback part has no 10 pm close
         let sum = 0, nClose = 0, nBe = 0;
         for (const p of g) {
-          if (evening.SOFT.includes(b) && !(p.x && p.x.slMan) && evening.softPlan(fl(p), p.risk_amount) === 'be') {   // 17 Dec: under +1R -> break-even
+          if ((evening.SOFT.includes(b) || b === 'sb') && !(p.x && p.x.slMan) && evening.softPlan(fl(p), p.risk_amount) === 'be') {   // 17 Dec: under +1R -> break-even
             const s = p.direction === 'BUY' ? 1 : -1, be = evening.beLevel(p);
             if (s * (be - p.sl) > 1e-12) { const from = p.sl; p.sl = Number(be.toPrecision(10)); p.x = { ...(p.x || {}), hs: hispread.addFloor((p.x || {}).hs, p.sl, s, isoOf(nowMs), { eve: true }) };
               if (!writes.moves.some((o) => o.p === p)) writes.moves.push({ b, p }); nBe++;
@@ -796,9 +878,10 @@ async function run(opts = {}) {
 
     // 3e. ForexFactory (17 Dec, news.js): the trades in profit of the CLOSE bots close shortly before a high-impact release for
     // their market's currency; losing trades keep their stops.
-    for (const b of news.CLOSE.filter((x) => V[x] && !V[x].removed && accts[x])) {
+    for (const b of [...news.CLOSE, 'sb'].filter((x) => V[x] && !V[x].removed && accts[x])) {
       const acct = accts[b];
       for (const p of [...acct.positions]) {
+        if (b === 'sb' && p.sbPart !== 'C') continue;   // the Superbot: Chart reader 5's part only
         const e = news.soon((p.x || {}).mk, newsEv, nowMs, own.ALL), mk = marks[p.id];
         if (!e || mk == null) continue;
         let f = null; try { f = pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (err) { f = null; }
@@ -1004,7 +1087,7 @@ async function run(opts = {}) {
       await db().lpush(X.closed(c.b), c.rec);
       closed++;
     }
-    { const upd = {}; for (const b of Object.keys(BRK)) upd[b] = brake.step(BRK[b], writes.closes.filter((c) => c.b === b && c.rec).map((c) => c.rec)); try { await brake.save(db, 'xv:brake', upd); } catch (err) { console.error('[versions] brake', err.message); } }
+    { const upd = {}; for (const b of Object.keys(BRK)) upd[b] = brake.step(BRK[b], writes.closes.filter((c) => c.b === b && c.rec && (b !== 'sb' || c.rec.sbPart === 'A')).map((c) => c.rec)); try { await brake.save(db, 'xv:brake', upd); } catch (err) { console.error('[versions] brake', err.message); } }
     const closedIds = new Set(writes.closes.filter((c) => !c.part).map((c) => c.id));
     for (const b of BOTS) {
       const keep = [...writes.opens.filter((o) => o.b === b).map((o) => o.p), ...writes.moves.filter((o) => o.b === b).map((o) => o.p)]
@@ -1358,10 +1441,13 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     bots[b] = { kind, name, short, brief, start, maxUsd, noExtras, risk: b === 'c5v3' ? cleanSettings(settings).risk : risk, about, exit: b === 'c5v3' ? cleanSettings(settings).exit : exit, tf,
       balance, equity: round(balance + floating, 2), floating: round(floating, 2), open: openList,
       closed: (rest[4 * i + 2] || []).map(parse).map(withY), log: (rest[4 * i + 3] || []).map(parse), test: TESTS[b] || null,
-      started_at: meta && meta.bots_started ? meta.bots_started[b] || null : null };
+      started_at: meta && meta.bots_started ? meta.bots_started[b] || null : null, ...(V[b].parts ? { parts: V[b].parts } : {}) };
   });
+  // the Superbot's waiting pullback orders (17 Dec)
+  const sbPend = BOTS.includes('sb') ? Object.entries((await db().get(X.sbPend)) || {}).map(([id, o]) => ({ id, market: (own.ALL[o.mk] || {}).name || o.mk, mk: o.mk, side: o.side,
+    limit: o.limit, stop: o.stop, big: o.big, risk: o.risk, candle_at: isoOf(o.t + HOUR), until: isoOf(o.until) })).sort((a, b) => Date.parse(b.candle_at) - Date.parse(a.candle_at)) : [];
   return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, order: BOTS, exits: EXIT_NAMES, markets5: C5.map((k) => ({ key: k, name: own.MARKETS[k].name })),
-    settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF };
+    settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend };
 }
 
 module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
