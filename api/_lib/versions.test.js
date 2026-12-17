@@ -331,6 +331,26 @@ test('evening close (17 Dec): from 17:00 UTC (10 pm PKT) the trades in profit cl
   assert.ok((mem.get('xv:w500:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'evening'));
 });
 
+test('ForexFactory (17 Dec): a trade in profit closes 20 minutes before high-impact news for its currency; a losing one stays', async () => {
+  mem.clear();
+  const now = U(10, 13, 10), today = Math.floor(now / (24 * HOUR));
+  const mkPos = (id, direction) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction, volume: 0.01, vol0: 0.01, entry: 1.1, sl: direction === 'BUY' ? 1.09 : 1.11, tp: null,
+    risk_amount: 10, risk0: 10, opened_at: new Date(now - 30 * 60000).toISOString(), tf: 'D1', spread: 0,
+    x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 1440, off: 0, exit: 'half05', runner: 'ctrail', be: 'first', sl0: direction === 'BUY' ? 1.09 : 1.11, atr: 0.00667, takes: [], deadline: now + 9 * 24 * HOUR } });
+  mem.set('xv:w500:pos', { a: mkPos('a', 'BUY'), b: mkPos('b', 'SELL') });
+  mem.set('xv:w500:balance', 500);
+  mem.set('xv:w500:day', { day: today, start: 500 });
+  const A = require('./assistant').A;
+  mem.set(A.cal, { at: now, ok: true, events: [{ t: U(10, 13, 30), cur: 'USD', title: 'CPI m/m' }] });
+  const bars = []; for (let h = 60; h >= 1; h--) bars.push({ t: now - 30 * 60000 - h * HOUR, o: 1.1, h: 1.1005, l: 1.0995, c: 1.1 });
+  const fetchChart = async (sym, iv) => { if (sym === 'EURUSD=X' && iv === '60m') return { price: 1.1030, candles: bars }; throw new Error('offline'); };
+  await run({ now: new Date(now), fetchChart });
+  assert.deepEqual(Object.keys(mem.get('xv:w500:pos') || {}), ['b']);
+  const c = (mem.get('xv:w500:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'closed in profit before big news');
+  assert.ok(c && c.id === 'a' && Math.abs(c.pnl - 3) < 0.01, JSON.stringify(c));
+  assert.ok((mem.get('xv:w500:log') || []).some((e) => /before USD CPI m\/m at 13:30 UTC/.test((typeof e === 'string' ? JSON.parse(e) : e).why || '')));
+});
+
 // 16 Dec: break-even at +1R for A+ V2 (volbe) and A+ V3 (fibCbe, "both": after the take or once +1R)
 test('planOf volbe / fibCbe and walkX break-even at +1R', () => {
   const v = require('./versions');

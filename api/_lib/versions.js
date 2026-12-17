@@ -45,6 +45,7 @@ const quota = require('./quota');
 const ask = require('./ask');
 const ewp = require('./ewp');
 const evening = require('./evening');
+const news = require('./news');
 
 const HOUR = 3600000, M5 = 300000, M15 = 900000, DAY = 86400000;
 const P2 = ['GOLD', 'SILVER', 'BTCUSD', 'US30Cash', 'US100Cash', 'US500Cash', 'EURUSD', 'GBPUSD', 'USDJPY'];
@@ -420,6 +421,7 @@ async function run(opts = {}) {
       await db().set(X.meta, meta);
     }
     const accts = await loadAccounts();
+    const newsEv = await require('./assistant').calendar(nowMs).catch(() => []);   // ForexFactory high impact (news.js, 17 Dec)
     const manual = cleanSettings(await db().get(X.settings));
     const seen = (await db().hgetall(X.seen)) || {}, seenW = {};
     const writes = { closes: [], opens: [], moves: [], logs: Object.fromEntries(BOTS.map((b) => [b, []])) };
@@ -523,7 +525,11 @@ async function run(opts = {}) {
     }
 
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
-    const open = (b, p, logEntry) => { if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry }); };
+    const open = (b, p, logEntry) => {
+      // ForexFactory (17 Dec): the A+ versions open nothing within an hour of big news for the market
+      const nw = news.NO_ENTRY.includes(b) && news.blockWhy((p.x || {}).mk, newsEv, nowMs, own.ALL);
+      if (nw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: nw }); return false; }
+      if (!p.extra && quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; accts[b].positions.push(p); marks[p.id] = p.entry; writes.opens.push({ b, p }); writes.logs[b].push({ ...logEntry, act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry }); };
     const pass = (b, e, why) => writes.logs[b].push({ ...e, act: 'passed', why });
     const sizeIt = (b, sym, label, side, en, sl, spread, mk) => experiment.sizeCore(accts[b], marks, { sym, label, direction: side, en, sl, tp: null, spread, sellSpreadInRisk: false, rules: rulesOf(b, mk) }, now);
     // maxUsd (Dollar V4): the stop may lose at most this many dollars, whatever the balance (16-20 dollars, lot rounded down)
@@ -579,7 +585,7 @@ async function run(opts = {}) {
       try {
         const S = { pend: (await db().get(X.ewpPend)) || {}, seen: (await db().hgetall(X.ewpSeen)) || {} }, seen0 = { ...S.seen };
         const epx = await ewp.load(fc, nowMs);
-        const events = await require('./assistant').calendar(nowMs).catch(() => []);
+        const events = newsEv;
         const r = await ewp.step(accts[b], S, { px: epx, nowMs, events, linkAt, rules: rulesFor(V[b].risk), spreadFor: liveSp });
         for (const c of r.closes) writes.closes.push({ b, ...c });
         for (const p of r.opens) writes.opens.push({ b, p });
@@ -710,6 +716,21 @@ async function run(opts = {}) {
       await db().set(X.eve, eveDay, { ex: 3 * 86400 });
     }
 
+    // 3e. ForexFactory (17 Dec, news.js): the trades in profit of the CLOSE bots close shortly before a high-impact release for
+    // their market's currency; losing trades keep their stops.
+    for (const b of news.CLOSE.filter((x) => V[x] && !V[x].removed && accts[x])) {
+      const acct = accts[b];
+      for (const p of [...acct.positions]) {
+        const e = news.soon((p.x || {}).mk, newsEv, nowMs, own.ALL), mk = marks[p.id];
+        if (!e || mk == null) continue;
+        let f = null; try { f = pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (err) { f = null; }
+        if (!(f > 0)) continue;
+        const r = closeAll(b, acct, p, mk, news.REASON, nowMs, false);
+        if (r) { writes.closes.push(r); writes.logs[b].push({ id: `${p.id}-news`, at: isoOf(nowMs), market: p.market, side: p.direction, act: 'news',
+          why: `closed in profit (${r.profit >= 0 ? '+' : '-'}$${Math.abs(r.profit).toFixed(2)}) before ${news.label(e)} at ${new Date(e.t).toISOString().slice(11, 16)} UTC (ForexFactory, high impact)` }); }
+      }
+    }
+
     // 4. scalper V2: 15-minute candles closed 10-40 minutes ago, entered at the next 5-minute open (no spread), then replayed
     let scChecked = 0;
     for (const mk of (SC_ON ? scMkts : [])) {
@@ -797,6 +818,7 @@ async function run(opts = {}) {
       for (const c of quota.rank(cands[b])) {
         if (want <= 0) break;
         if (b === 'c5v3' && againstView(manual, c.mk, c.side, nowMs)) continue;
+        if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         const r = await extraTrade(c);
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }

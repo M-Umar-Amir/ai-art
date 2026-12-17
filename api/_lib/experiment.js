@@ -48,6 +48,7 @@ const { explainTrade } = require('./explaintrade');
 
 const BOTS = ['usd', 'ta', 'ta41'];
 const evening = require('./evening');
+const news = require('./news');
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
 // Tradepedia off for every experiment bot (user 15 Dec: "make sure tradepedia doesnt influence any bots except tradepedia
@@ -310,6 +311,7 @@ async function run(opts = {}) {
       if (flag !== 'usd_tp_off') removedNow = { ...(removedNow || {}), ...out };
     }
     const accts = await loadAccounts();
+    const newsEv = await require('./assistant').calendar(nowMs).catch(() => []);   // ForexFactory high impact (news.js, 17 Dec)
     // XM's live spread (user 15 Dec): new trades open with it, sells close with it, the page shows open profit with it
     const LS = await xmspread.load([...BOTS.flatMap((b) => accts[b].positions.map((p) => p.symbol)), ...Object.values(own.ALL).map((m) => m.symbol),
       ...Object.values(own.MARKETS).map((m) => m.symbol)], { nowMs, fetchPrices: opts.fetchPrices });
@@ -430,6 +432,7 @@ async function run(opts = {}) {
       if (!why && b === 'ta41') why = own.skip41(m.group);                // the fix (8 Dec evening): no currencies
       if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
       if (!why) why = own.recheck(jd, px.price);
+      if (!why && news.NO_ENTRY.includes(b)) why = news.blockWhy(mk, newsEv, nowMs, own.ALL);   // ForexFactory (17 Dec): A+ V1
       // a setup it skips is a candidate for the daily target's extra trades (quota.js)
       const candidate = () => { const n = own.near(jd, cand.window, px.hourly, cand.t, off, px.price); if (n) ownCands[b].push({ ...n, b, mk, m, tfName, tf, t: cand.t, px, id: `${id}-x`, entry }); };
       const pass = (w) => { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: w }); candidate(); };
@@ -553,6 +556,7 @@ async function run(opts = {}) {
       let want = quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
       for (const c of quota.rank(ownCands[b])) {
         if (want <= 0) break;
+        if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { extra: true, why: c.why, rules: RULES_EXTRA }) : await ownExtra(c);
         const entry = { ...c.entry, id: `${c.entry.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
@@ -569,6 +573,7 @@ async function run(opts = {}) {
       const idOf = (c) => (b === 'usd' ? `usd-${c.mk}-H1-${c.cand.t}` : String(c.id).replace(/-x$/, ''));
       const c = quota.rank(ownCands[b]).find((x) => ask.closeCall(x, kind) && !accts[b].positions.some((p) => p.id === `${idOf(x)}-x` || p.id === `${idOf(x)}-a`));
       if (!c) continue;
+      if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
       try {
         if (!(await ask.allowed(b, c.m.name, c.side, nowMs))) continue;
         const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { why: c.why, dry: true }) : await ownExtra({ ...c, id: `${idOf(c)}-a` }, { rules: RULES_X, dry: true });
@@ -604,6 +609,26 @@ async function run(opts = {}) {
           why: `evening close at 10 pm PKT: ${g.length} trade${g.length === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)}); losing trades keep their stops` });
       }
       await db().set(X.eve, eveDay, { ex: 3 * 86400 });
+    }
+
+    // 4a3. ForexFactory (17 Dec, news.js): Chart reader 5 V1 and Dollar V1 close their trades in profit shortly before a
+    // high-impact release for the market's currency; losing trades keep their stops.
+    for (const b of BOTS.filter((x) => news.CLOSE.includes(x))) {
+      const acct = accts[b];
+      for (const p of [...acct.positions]) {
+        const mkKey = (p.own || p.x || {}).mk, e = news.soon(mkKey, newsEv, nowMs, own.ALL), mk = marks[p.id];
+        if (!e || mk == null || !(floatOf(p, mk) > 0)) continue;
+        const exit = p.direction === 'BUY' ? mk : round(mk + spreadOfPos(p), 8);
+        let profit = 0;
+        try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, exit), 2); } catch (err) { continue; }
+        acct.positions.splice(acct.positions.indexOf(p), 1);
+        acct.balance = round(acct.balance + profit, 2);
+        const risk = p.risk_amount > 0 ? p.risk_amount : null;
+        writes.closes.push({ b, id: p.id, profit, rec: { ...p, exit, pnl: profit, reason: news.REASON, r: risk ? round(profit / risk, 2) : null, closed_at: isoOf(nowMs), balance_after: acct.balance } });
+        delete marks[p.id];
+        writes.logs[b].push({ id: `${p.id}-news`, at: isoOf(nowMs), market: p.market, side: p.direction, act: 'news',
+          why: `closed in profit (+$${profit.toFixed(2)}) before ${news.label(e)} at ${new Date(e.t).toISOString().slice(11, 16)} UTC (ForexFactory, high impact)` });
+      }
     }
 
     // 4b. the scalper (10 Dec) was removed 14 Dec (REMOVED_SC); scalpStep below is no longer called
