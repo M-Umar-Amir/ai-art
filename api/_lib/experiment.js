@@ -607,19 +607,27 @@ async function run(opts = {}) {
       for (const b of BOTS) {
         const acct = accts[b];
         const g = evening.greens(acct.positions, (p) => (marks[p.id] == null ? null : floatOf(p, marks[p.id])));
-        let sum = 0;
+        let sum = 0, nClose = 0, nBe = 0;
         for (const p of g) {
           const mk = marks[p.id], exit = p.direction === 'BUY' ? mk : round(mk + spreadOfPos(p), 8);
           let profit = 0;
           try { profit = round(pnl(p.symbol, p.direction, p.volume, p.entry, exit), 2); } catch (err) { continue; }
+          if (evening.SOFT.includes(b) && evening.softPlan(profit, p.risk_amount) === 'be') {   // 17 Dec: under +1R -> break-even, rides on
+            const s = p.direction === 'BUY' ? 1 : -1, be = evening.beLevel(p);
+            if (s * (be - p.sl) > 1e-12) { const from = p.sl; p.sl = Number(be.toPrecision(10)); p.own = { ...(p.own || {}), hs: hispread.addFloor((p.own || {}).hs, p.sl, s, isoOf(nowMs), { eve: true }) };
+              if (!trailMoves.some((t) => t.p === p)) trailMoves.push({ b, p }); nBe++;
+              writes.logs[b].push({ id: `${p.id}-evebe-${eveDay}`, at: isoOf(nowMs), act: 'moved', market: p.market, why: `${evening.BE_REASON}: stop ${from} -> ${p.sl}` }); }
+            continue;
+          }
+          nClose++;
           acct.positions.splice(acct.positions.indexOf(p), 1);
           acct.balance = round(acct.balance + profit, 2); sum += profit;
           const risk = p.risk_amount > 0 ? p.risk_amount : null;
           writes.closes.push({ b, id: p.id, profit, rec: { ...p, exit, pnl: profit, reason: evening.REASON, r: risk ? round(profit / risk, 2) : null, closed_at: isoOf(nowMs), balance_after: acct.balance } });
           delete marks[p.id];
         }
-        if (g.length) writes.logs[b].push({ id: `${b}-eve-${eveDay}`, at: isoOf(nowMs), act: 'evening', market: 'Trades in profit',
-          why: `evening close at 10 pm PKT: ${g.length} trade${g.length === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)}); losing trades keep their stops` });
+        if (nClose) writes.logs[b].push({ id: `${b}-eve-${eveDay}`, at: isoOf(nowMs), act: 'evening', market: 'Trades in profit',
+          why: `evening close at 10 pm PKT: ${nClose} trade${nClose === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)})${nBe ? `; ${nBe} under +1R moved to break-even` : ''}; losing trades keep their stops` });
       }
       await db().set(X.eve, eveDay, { ex: 3 * 86400 });
     }

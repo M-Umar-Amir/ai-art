@@ -775,10 +775,19 @@ async function run(opts = {}) {
         const acct = accts[b];
         const fl = (p) => { const mk = marks[p.id]; if (mk == null) return null; try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (e) { return null; } };
         const g = evening.greens(acct.positions, fl);
-        let sum = 0;
-        for (const p of g) { const r = closeAll(b, acct, p, marks[p.id], evening.REASON, nowMs, false); if (r) { writes.closes.push(r); sum += r.profit; } }
-        if (g.length) writes.logs[b].push({ id: `${b}-eve-${eveDay}`, at: isoOf(nowMs), act: 'evening', market: 'Trades in profit',
-          why: `evening close at 10 pm PKT: ${g.length} trade${g.length === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)}); losing trades keep their stops` });
+        let sum = 0, nClose = 0, nBe = 0;
+        for (const p of g) {
+          if (evening.SOFT.includes(b) && !(p.x && p.x.slMan) && evening.softPlan(fl(p), p.risk_amount) === 'be') {   // 17 Dec: under +1R -> break-even
+            const s = p.direction === 'BUY' ? 1 : -1, be = evening.beLevel(p);
+            if (s * (be - p.sl) > 1e-12) { const from = p.sl; p.sl = Number(be.toPrecision(10)); p.x = { ...(p.x || {}), hs: hispread.addFloor((p.x || {}).hs, p.sl, s, isoOf(nowMs), { eve: true }) };
+              if (!writes.moves.some((o) => o.p === p)) writes.moves.push({ b, p }); nBe++;
+              writes.logs[b].push({ id: `${p.id}-evebe-${eveDay}`, at: isoOf(nowMs), act: 'moved', market: p.market, why: `${evening.BE_REASON}: stop ${from} -> ${p.sl}` }); }
+            continue;
+          }
+          const r = closeAll(b, acct, p, marks[p.id], evening.REASON, nowMs, false); if (r) { writes.closes.push(r); sum += r.profit; nClose++; }
+        }
+        if (nClose) writes.logs[b].push({ id: `${b}-eve-${eveDay}`, at: isoOf(nowMs), act: 'evening', market: 'Trades in profit',
+          why: `evening close at 10 pm PKT: ${nClose} trade${nClose === 1 ? '' : 's'} in profit closed (${sum >= 0 ? '+' : '-'}$${Math.abs(round(sum, 2)).toFixed(2)})${nBe ? `; ${nBe} under +1R moved to break-even` : ''}; losing trades keep their stops` });
       }
       await db().set(X.eve, eveDay, { ex: 3 * 86400 });
     }

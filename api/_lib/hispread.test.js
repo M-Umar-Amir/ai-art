@@ -21,3 +21,12 @@ test('high spread: the protected stop is a floor from the time it was set', () =
   assert.equal(require('./hispread').floor(hs, Date.parse('2026-12-17T10:05:00Z'), 101, 1), 101);
   assert.equal(require('./hispread').floor({ at: hs.at, sl: 98 }, Date.parse('2026-12-17T10:05:00Z'), 105, -1), 98);
 });
+test('10 pm break-even floor keeps the tighter level', () => {
+  const hs = require('./hispread');
+  assert.deepEqual(hs.addFloor(null, 100, 1, 'T', { eve: true }), { eve: true, at: 'T', sl: 100 });
+  assert.equal(hs.addFloor({ sl: 101, at: 'A' }, 100, 1, 'T').sl, 101);
+  assert.equal(hs.addFloor({ sl: 99, at: 'A' }, 100, -1, 'T').sl, 99);
+  const ev = require('./evening');
+  assert.equal(ev.softPlan(25, 20), 'close'); assert.equal(ev.softPlan(5, 20), 'be');
+  assert.equal(ev.beLevel({ direction: 'SELL', entry: 100, spread: 0.5 }), 99.5);
+});

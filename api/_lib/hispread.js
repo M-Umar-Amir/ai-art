@@ -27,4 +27,10 @@ function floor(hs, t, stop, side) {
   if (!hs || hs.sl == null || stop == null || t < Date.parse(hs.at)) return stop;
   return side > 0 ? Math.max(stop, hs.sl) : Math.min(stop, hs.sl);
 }
-module.exports = { MAX_OF_ATR, entryWhy, guard, atrOf, share, floor };
+// a floor set by another rule (17 Dec: 10 pm break-even): keeps the tighter of the old floor and the new one
+function addFloor(hs, sl, side, atIso, extra = {}) {
+  const old = hs && hs.sl != null ? hs.sl : null;
+  const v = old == null ? sl : side > 0 ? Math.max(old, sl) : Math.min(old, sl);
+  return { ...(hs || {}), ...extra, at: atIso, sl: Number(Number(v).toPrecision(8)) };
+}
+module.exports = { MAX_OF_ATR, entryWhy, guard, atrOf, share, floor, addFloor };
