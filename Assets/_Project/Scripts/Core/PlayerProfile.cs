@@ -16,10 +16,14 @@ namespace DallasDash.Core
         }
 
         /// The selected rider: 0 Ace, 1 Nova, 2 Bolt. Nova and Bolt came back on 19 Nov 2026 (client); all three are free.
+        /// Riders offered in this version. Client 18 Dec 2026: version 1 ships with ACE ONLY; Nova and Bolt come in a
+        /// later version (their models and code stay). Set back to 3 to bring them back.
+        public const int CrewCount = 1;
+
         public static int Character
         {
-            get => Mathf.Clamp(PlayerPrefs.GetInt("character", 0), 0, 2);
-            set { PlayerPrefs.SetInt("character", Mathf.Clamp(value, 0, 2)); Save(); }
+            get => Mathf.Clamp(PlayerPrefs.GetInt("character", 0), 0, CrewCount - 1);
+            set { PlayerPrefs.SetInt("character", Mathf.Clamp(value, 0, CrewCount - 1)); Save(); }
         }
 
         /// Burgers collected toward the next 10% coupon (BurgerPrices.CouponThreshold). Spending burgers does not
@@ -56,11 +60,23 @@ namespace DallasDash.Core
             set { PlayerPrefs.SetInt("total_points", value); Save(); }
         }
 
-        /// 0 Low, 1 Medium, 2 High. First launch defaults to High on desktop, Medium on phones.
+        /// 0 Low, 1 Medium, 2 High. First launch: High on desktop; on phones Medium only for strong GPUs,
+        /// Low for everything else (18 Dec 2026: the 10 Dec APK ran badly on a Redmi 13 4G, Mali-G52 MC2).
+        /// New key "gfx2" so phones that saved the old Medium default start again from the phone check.
         public static int Graphics
         {
-            get => PlayerPrefs.GetInt("gfx", Application.isMobilePlatform ? 1 : 2);
-            set { PlayerPrefs.SetInt("gfx", Mathf.Clamp(value, 0, 2)); Save(); }
+            get => PlayerPrefs.GetInt("gfx2", DefaultGraphics());
+            set { PlayerPrefs.SetInt("gfx2", Mathf.Clamp(value, 0, 2)); Save(); }
+        }
+
+        static int DefaultGraphics()
+        {
+            if (!Application.isMobilePlatform) return 2;
+            string gpu = SystemInfo.graphicsDeviceName ?? "";
+            bool strong = SystemInfo.systemMemorySize >= 7000 && (gpu.Contains("Adreno (TM) 7") || gpu.Contains("Adreno (TM) 8")
+                || gpu.Contains("Immortalis") || gpu.Contains("Mali-G710") || gpu.Contains("Mali-G715") || gpu.Contains("Mali-G720")
+                || gpu.Contains("Mali-G610") || gpu.Contains("Mali-G78") || gpu.Contains("Apple"));
+            return strong ? 1 : 0;
         }
 
         public static float Volume

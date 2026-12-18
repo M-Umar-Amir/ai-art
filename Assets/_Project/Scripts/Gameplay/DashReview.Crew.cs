@@ -41,9 +41,16 @@ namespace DallasDash.Gameplay
             for (int f = 0; f < 60; f++) yield return null;
             crewLog.AppendLine($"device {SystemInfo.graphicsDeviceName} | {Screen.width}x{Screen.height} | quality {QualitySettings.names[QualitySettings.GetQualityLevel()]}");
 
-            for (int who = 0; who < 3; who++)
+            // 18 Dec 2026: Ace only in version 1. Pass 0..CrewCount-1 = riders in their own kit; with one rider a second
+            // pass shoots Ace in the ION outfit (presentation "skins" page). Colour checks run on the default kit only.
+            int originalOutfit = DashInventory.Outfit(0);
+            int passes = PlayerProfile.CrewCount > 1 ? PlayerProfile.CrewCount : 2;
+            for (int pass = 0; pass < passes; pass++)
             {
-                string name = DashRun.CrewNames[who].ToLowerInvariant();
+                bool ion = PlayerProfile.CrewCount == 1 && pass == 1;
+                int who = ion ? 0 : pass;
+                PlayerPrefs.SetInt("dash_outfit_" + who, ion ? 1 : 0);
+                string name = DashRun.CrewNames[who].ToLowerInvariant() + (ion ? "-ion" : "");
                 PlayerProfile.Character = who; look.Apply(who, true);
                 AuditSlot(name + " ride", look.seated[who], who < 2 ? "Pedal180" : null);
                 if (who < 2) AuditSlot(name + " on foot", look.standing[who], "Run180");
@@ -64,7 +71,7 @@ namespace DallasDash.Gameplay
                 }
                 crewLog.AppendLine($"{name} ride: {frames} frames, avg {1000f * sum / Mathf.Max(frames, 1):F1} ms, worst {1000f * worst:F1} ms");
                 Check(look.seated[who].activeInHierarchy, name + " rides (seated slot active)");
-                RiderColour(name + " ride", look.seated[who], who);
+                if (!ion) RiderColour(name + " ride", look.seated[who], who);
                 yield return Shot(name + "-ride");
 
                 // Crash: Ace and Nova come off the e-bike and run; Bolt staggers on his wheels.
@@ -75,7 +82,7 @@ namespace DallasDash.Gameplay
                 {
                     yield return new WaitForSeconds(1.2f);
                     Check(run.OnFoot && look.standing[who].activeInHierarchy, name + " runs on foot after the crash");
-                    RiderColour(name + " on foot", look.standing[who], who);
+                    if (!ion) RiderColour(name + " on foot", look.standing[who], who);
                     yield return Shot(name + "-on-foot");
                 }
 
@@ -89,6 +96,7 @@ namespace DallasDash.Gameplay
             }
 
             PlayerProfile.Character = 0;
+            PlayerPrefs.SetInt("dash_outfit_0", originalOutfit);
             File.WriteAllText(Path.Combine(output, "crewcheck.txt"), crewLog.ToString() +
                 (crewFailures.Count == 0 ? "CREW CHECK PASS\n" : "CREW CHECK FAIL\n" + string.Join("\n", crewFailures) + "\n"));
             Check(crewFailures.Count == 0, "crew check: " + string.Join("; ", crewFailures));

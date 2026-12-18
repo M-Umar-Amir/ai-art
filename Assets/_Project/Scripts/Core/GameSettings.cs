@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using DallasDash.Gameplay;
 
 namespace DallasDash.Core
 {
@@ -10,8 +11,21 @@ namespace DallasDash.Core
     {
         public static readonly string[] TierNames = { "Low", "Medium", "High" };
 
+        static bool argsRead;
+        /// "-phone" on the PC build: use the phone picture settings (not the 30 fps cap) so a benchmark can compare.
+        static bool simulatePhone;
+
         public static void ApplyAll()
         {
+            // Benchmarks: "-gfx 0" runs the PC build on the Low tier to compare against a phone's settings.
+            if (!argsRead)
+            {
+                argsRead = true;
+                var args = System.Environment.GetCommandLineArgs();
+                for (int i = 0; i + 1 < args.Length; i++)
+                    if (args[i] == "-gfx" && int.TryParse(args[i + 1], out int g)) PlayerProfile.Graphics = g;
+                simulatePhone = System.Array.IndexOf(args, "-phone") >= 0;
+            }
             ApplyGraphics();
             ApplyAudio();
         }
@@ -25,11 +39,18 @@ namespace DallasDash.Core
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
                 bool sharedGpu = SystemInfo.graphicsDeviceName.Contains("Intel(R) HD") || SystemInfo.graphicsDeviceName.Contains("UHD");
-                urp.renderScale = tier switch { 0 => 0.7f, 1 => 0.85f, _ => sharedGpu ? 0.85f : 1f };
+                bool phone = Application.isMobilePlatform || simulatePhone;
+                // Phones (18 Dec 2026, Redmi 13 test): fewer pixels, no HDR buffer, fewer per-pixel lights on Low/Medium.
+                urp.renderScale = tier switch { 0 => phone ? 0.6f : 0.7f, 1 => phone ? 0.75f : 0.85f, _ => sharedGpu ? 0.85f : 1f };
                 urp.msaaSampleCount = tier == 2 ? 2 : 1;
                 urp.shadowCascadeCount = tier == 2 ? 2 : 1;
-                urp.shadowDistance = tier switch { 0 => 0f, 1 => 32f, _ => 65f };
+                urp.shadowDistance = tier switch { 0 => 0f, 1 => phone ? 24f : 32f, _ => 65f };
+                urp.mainLightShadowmapResolution = tier == 2 ? 2048 : 1024;
+                urp.supportsHDR = tier == 2 || !phone;
+                urp.maxAdditionalLightsCount = tier switch { 0 => 2, 1 => 4, _ => 8 };
             }
+            DetailCull.RangeNow = tier == 0 ? 42f : DetailCull.Range;
+            QualitySettings.lodBias = tier switch { 0 => 0.6f, 1 => 0.85f, _ => 1f };
 
             var sun = RenderSettings.sun;
             if (!sun)
@@ -52,7 +73,8 @@ namespace DallasDash.Core
             RenderSettings.fogStartDistance = 70f;
             RenderSettings.fogEndDistance = 250f;
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = 60;
+            // Low on a phone holds a steady 30 instead of swinging between 20 and 40 (less heat, less throttling).
+            Application.targetFrameRate = tier == 0 && Application.isMobilePlatform ? 30 : 60;
         }
     }
 }

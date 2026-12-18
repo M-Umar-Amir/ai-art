@@ -269,8 +269,10 @@ namespace DallasDash.Gameplay
             foreach (string panel in new[] { "crew", "shop", "missions", "rewards", "settings" })
             { menu.Open(panel); yield return Shot(panel); menu.Open("none"); }
             // The crew carousel: Nova and Bolt (approved sheets, 19 Nov 2026).
-            menu.Open("crew"); menu.FlipCrew(1); yield return new WaitForSeconds(0.4f); yield return Shot("crew-nova");
-            menu.FlipCrew(1); yield return new WaitForSeconds(0.4f); yield return Shot("crew-bolt"); menu.Open("none");
+            // 18 Dec 2026: version 1 is Ace only; flipping stays on Ace and the rider can't become Nova or Bolt.
+            menu.Open("crew"); menu.FlipCrew(1); yield return new WaitForSeconds(0.4f); yield return Shot("crew-ace");
+            PlayerProfile.Character = 2; Check(PlayerProfile.Character == 0, "version 1 is Ace only (client, 18 Dec 2026)");
+            menu.Open("none");
 
             RiderInput.Override = () => RiderInput.Action.None;
             // ---- Ability and pause.

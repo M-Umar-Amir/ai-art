@@ -176,7 +176,7 @@ namespace DallasDash.UI
             dock.raycastTarget = false;
             titleKeep.Add(dock.gameObject);
             foreach (var tile in new[] {
-                Tile(t, "CREW", "rider", new Vector2(-390, TileRowY), UiKit.Yellow, ShowCrew),
+                Tile(t, PlayerProfile.CrewCount > 1 ? "CREW" : "RIDER", "rider", new Vector2(-390, TileRowY), UiKit.Yellow, ShowCrew),
                 Tile(t, "SHOP", "cart", new Vector2(-130, TileRowY), UiKit.Orange, ShowShop),
                 Tile(t, "MISSIONS", "list", new Vector2(130, TileRowY), UiKit.Cyan, ShowMissions),
                 Tile(t, "RANKS", "trophy", new Vector2(390, TileRowY), UiKit.Purple, ShowRanks) })
@@ -542,7 +542,8 @@ namespace DallasDash.UI
         {
             crewPanel = UiKit.Shade(root, "Crew").gameObject;
             var p = UiKit.FancyCard(crewPanel.transform, new Vector2(0, 20), new Vector2(1040, 1720), UiKit.Purple).transform;
-            UiKit.Header(p, "THE CREW", 760, UiKit.Purple, 88);
+            int n = crew != null ? Mathf.Min(crew.Length, PlayerProfile.CrewCount) : 0;
+            UiKit.Header(p, n > 1 ? "THE CREW" : "YOUR RIDER", 760, UiKit.Purple, 88);
 
             // Pedestal: a soft spotlight pool behind, a glowing disc under the feet.
             var glow = UiKit.Centered(p, "Spotlight", new Vector2(0, 170), new Vector2(860, 950)).gameObject.AddComponent<Image>();
@@ -561,13 +562,15 @@ namespace DallasDash.UI
             crewPortrait.raycastTarget = false;
             crewLock = UiKit.Icon(p, "lock", new Vector2(0, 210), 230);
 
-            // Three riders again (client, 19 Nov 2026): arrows flip the carousel, dots show the position.
-            var left = UiKit.Button(p, "", new Vector2(-420, 190), new Vector2(140, 160), UiKit.Blue, () => FlipCrew(-1), 44, "play");
-            left.transform.Find("Face/play Icon").localRotation = Quaternion.Euler(0f, 0f, 180f);
-            UiKit.Button(p, "", new Vector2(420, 190), new Vector2(140, 160), UiKit.Blue, () => FlipCrew(1), 44, "play");
-            int n = crew != null ? crew.Length : 0;
-            crewDots = new Image[n];
-            for (int i = 0; i < n; i++)
+            // Arrows and dots only when there is more than one rider (18 Dec 2026: Ace only in version 1).
+            if (n > 1)
+            {
+                var left = UiKit.Button(p, "", new Vector2(-420, 190), new Vector2(140, 160), UiKit.Blue, () => FlipCrew(-1), 44, "play");
+                left.transform.Find("Face/play Icon").localRotation = Quaternion.Euler(0f, 0f, 180f);
+                UiKit.Button(p, "", new Vector2(420, 190), new Vector2(140, 160), UiKit.Blue, () => FlipCrew(1), 44, "play");
+            }
+            crewDots = new Image[n > 1 ? n : 0];
+            for (int i = 0; i < crewDots.Length; i++)
             {
                 crewDots[i] = UiKit.Panel(p, "Dot", new Vector2((i - (n - 1) / 2f) * 60f, -370), new Vector2(38, 38), Color.white);
                 crewDots[i].raycastTarget = false;
@@ -625,8 +628,9 @@ namespace DallasDash.UI
         /// For screenshot mode and the arrow buttons.
         public void FlipCrew(int dir)
         {
-            if (crew == null || crew.Length == 0) return;
-            crewIndex = (crewIndex + dir + crew.Length) % crew.Length;
+            int n = crew != null ? Mathf.Min(crew.Length, PlayerProfile.CrewCount) : 0;
+            if (n == 0) return;
+            crewIndex = (crewIndex + dir + n) % n;
             RefreshCrew();
         }
 
@@ -640,7 +644,7 @@ namespace DallasDash.UI
         void RefreshCrew()
         {
             if (crew == null || crew.Length == 0) return;
-            crewIndex = Mathf.Clamp(crewIndex, 0, crew.Length - 1);
+            crewIndex = Mathf.Clamp(crewIndex, 0, Mathf.Min(crew.Length, PlayerProfile.CrewCount) - 1);
             var def = crew[crewIndex];
             bool open = Unlocked(def), sel = PlayerProfile.Character == crewIndex;
             if (studio) studio.Show(crewIndex);

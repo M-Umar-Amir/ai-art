@@ -92,7 +92,7 @@ namespace DallasDash.Gameplay
         void Update()
         {
             var gm = GameManager.Instance;
-            if (gm == null || gm.State != RunState.Running || gm.Paused) { Pose(Time.deltaTime, 0f); return; }
+            if (gm == null || gm.State != RunState.Running || gm.Paused) { RiderInput.ClearBuffer(); Pose(Time.deltaTime, 0f); return; }
 
             var action = Time.frameCount == gm.StartFrame ? RiderInput.Action.None : RiderInput.Poll();
             int lane = Lane;
@@ -116,18 +116,18 @@ namespace DallasDash.Gameplay
             {
                 case RiderInput.Action.Left:
                 case RiderInput.Action.Right:
-                    if (!Traversal.Moving) Steer(action == RiderInput.Action.Left ? -1 : 1);
-                    RiderInput.ClearBuffer();
+                    // Busy (climb/vault): keep the swipe queued so it runs when the move ends (it expires after 0.35 s).
+                    if (!Traversal.Moving) { Steer(action == RiderInput.Action.Left ? -1 : 1); RiderInput.Consume(); }
                     break;
                 case RiderInput.Action.Jump:
                     if (!(DashRun.Instance && DashRun.Instance.JumpMove())) jumpBuffer = Tuning.JumpBufferSeconds;
-                    RiderInput.ClearBuffer();
+                    RiderInput.Consume();
                     break;
                 case RiderInput.Action.Down:
                     DashRun.Instance?.StartSlide();
                     // Bunny-hopped too early: pull the bike back down to the road. Does nothing on the ground.
                     if (Airborne && vy > Tuning.DiveV) { vy = Tuning.DiveV; jumpBuffer = 0f; Dropped?.Invoke(); }
-                    RiderInput.ClearBuffer();
+                    RiderInput.Consume();
                     break;
             }
             if (lane != Lane) LaneChanged?.Invoke();

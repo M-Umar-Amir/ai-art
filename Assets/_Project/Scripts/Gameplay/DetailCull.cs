@@ -14,6 +14,8 @@ namespace DallasDash.Gameplay
         /// Materials that stay visible at any distance but never cast shadows (neon lines, glass rails, light panels).
         public static readonly HashSet<Material> NoShadow = new();
         public const float Range = 70f;
+        /// Range in use: shorter on the Low graphics tier (GameSettings).
+        public static float RangeNow = Range;
 
         public readonly List<Renderer> renderers = new();
         float centreZ;
@@ -42,7 +44,7 @@ namespace DallasDash.Gameplay
             if ((Time.frameCount + phase) % 8 != 0) return;
             var cam = Camera.main;
             if (!cam) return;
-            bool want = Mathf.Abs(centreZ - cam.transform.position.z) < Range;
+            bool want = Mathf.Abs(centreZ - cam.transform.position.z) < RangeNow;
             if (want == shown) return;
             shown = want;
             foreach (var r in renderers) if (r) r.enabled = want;
