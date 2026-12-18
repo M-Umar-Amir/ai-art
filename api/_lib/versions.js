@@ -35,6 +35,7 @@ const registry = require('./registry');
 const experiment = require('./experiment');
 const own = require('./ownsignals');
 const hispread = require('./hispread');
+const session = require('./session');   // 18 Dec: market sessions
 const brake = require('./brake');   // 17 Dec (user): A+ V2 losing-streak brake   // 17 Dec (user): high-spread markets
 const xmlive = require('./xmlive');
 const xmspread = require('./xmspread');
@@ -576,6 +577,9 @@ async function run(opts = {}) {
 
     // 2. chart readers V2/V3 + A+ V2/V3: the newest closed 1-hour / 4-hour candle of each market, judged once (15-45 min after it closed)
     const open = (b, p, logEntry) => {
+      // market sessions (18 Dec, session.js): each market opens trades only in its allowed hours (not EWP)
+      const sw = session.blockWhy((p.x || {}).mk, Date.parse(p.opened_at) || nowMs, b);
+      if (sw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: sw }); return false; }
       // ForexFactory (17 Dec): the A+ versions open nothing within an hour of big news for the market
       const nw = (news.NO_ENTRY.includes(b) || (b === 'sb' && p.sbPart === 'A')) && news.blockWhy((p.x || {}).mk, newsEv, nowMs, own.ALL);
       if (nw) { writes.logs[b].push({ ...logEntry, act: 'passed', why: nw }); return false; }
@@ -599,6 +603,7 @@ async function run(opts = {}) {
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * c.price, dg));
       if (spread > 0.25 * iv.sd) return null;   // a safety skip: XM's spread too wide for the stop
       if (hispread.entryWhy(spread, c.atr)) return null;   // 17 Dec: high-spread market
+      if (session.blockWhy(c.mk, nowMs, ib)) return null;   // 18 Dec: market sessions
       const size = experiment.sizeCore(acct, marks, { sym, label: m.name, direction: iv.side, en: c.price, sl: iv.stop, tp: null, spread, sellSpreadInRisk: false,
         rules: capUsd(rulesFor(V[ib].risk, V[ib].maxRisk), V[ib].maxUsd, acct.balance) }, now);
       if (!size.ok) return null;
@@ -1005,6 +1010,7 @@ async function run(opts = {}) {
         if (b === 'c5v3' && againstView(manual, c.mk, c.side, nowMs)) continue;
         if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         if (family.blockWhy(b, accts[b].positions, c.mk, c.side)) continue;   // linked markets (17 Dec)
+        if (session.blockWhy(c.mk, nowMs, b)) continue;   // market sessions (18 Dec)
         const r = await extraTrade(c);
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }

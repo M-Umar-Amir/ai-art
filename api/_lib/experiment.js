@@ -39,6 +39,7 @@ const tradepedia = require('./tradepedia');
 const dollar = require('./dollar');
 const own = require('./ownsignals');
 const hispread = require('./hispread');
+const session = require('./session');   // 18 Dec: market sessions
 const brake = require('./brake');   // 17 Dec (user): A+ V1 losing-streak brake   // 17 Dec (user): high-spread markets
 const xmlive = require('./xmlive');
 const scalper = require('./scalper');
@@ -443,6 +444,7 @@ async function run(opts = {}) {
       if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
       if (!why) why = own.recheck(jd, px.price);
       if (!why && news.NO_ENTRY.includes(b)) why = news.blockWhy(mk, newsEv, nowMs, own.ALL);   // ForexFactory (17 Dec): A+ V1
+      if (!why) why = session.blockWhy(mk, nowMs, b);   // market sessions (18 Dec)
       // a setup it skips is a candidate for the daily target's extra trades (quota.js)
       const candidate = () => { const n = own.near(jd, cand.window, px.hourly, cand.t, off, px.price); if (n) ownCands[b].push({ ...n, b, mk, m, tfName, tf, t: cand.t, px, id: `${id}-x`, entry }); };
       const pass = (w) => { stats[b].passed++; writes.logs[b].push({ ...entry, act: 'passed', why: w }); candidate(); };
@@ -478,6 +480,7 @@ async function run(opts = {}) {
       const acct = accts.usd, dg = (INSTRUMENTS[m.symbol] || {}).digits ?? 5, s = side === 'BUY' ? 1 : -1;
       const fw = family.blockWhy('usd', acct.positions, mk, side);   // linked markets (17 Dec): one per family and direction
       if (fw) return { why: fw };
+      { const sw = session.blockWhy(mk, nowMs, 'usd'); if (sw) return { why: sw }; }   // market sessions (18 Dec)
       { const hw = hispread.entryWhy(liveSp(m.symbol, m.spread), atr); if (hw) return { why: hw }; }   // 17 Dec: high-spread market
       const stop = px.price - s * USD_STOP_ATR * atr, id = `usd-${mk}-H1-${cand.t}${extra ? '-x' : ''}`;
       const size = sizeCore(acct, marks, { sym: m.symbol, label: m.name, direction: side, en: px.price, sl: stop, tp: null, spread: liveSp(m.symbol, m.spread), sellSpreadInRisk: false, rules }, now);
@@ -519,6 +522,7 @@ async function run(opts = {}) {
     const ownExtra = async (c, { rules = RULES_EXTRA, dry = false } = {}) => {
       const { b, mk, m, tfName, tf, px } = c, acct = accts[b], off = px.off || 0;
       if (acct.positions.some((p) => p.id === c.id)) return { why: 'already open' };
+      { const sw = session.blockWhy(mk, nowMs, b); if (sw) return { why: sw }; }   // market sessions (18 Dec)
       let sym = m.symbol;
       try { const r = await registry.ensure(m.symbol, { ref: px.price }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;

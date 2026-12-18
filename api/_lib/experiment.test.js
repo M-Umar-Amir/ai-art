@@ -1,4 +1,5 @@
 // node --test api/_lib/experiment.test.js — the test bots of epical.art/trade/experiment
+require('./session').state.off = true;   // 18 Dec: these tests use gold at hours outside its session
 // (in-memory Redis, stand-in Tradepedia record; the real risk checks, sizing and exit rules).
 const test = require('node:test');
 const assert = require('node:assert/strict');
