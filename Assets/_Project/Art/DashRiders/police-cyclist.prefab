@@ -137,8 +137,8 @@ Transform:
   - {fileID: 8419471116604056781}
   - {fileID: 2630821957782484785}
   - {fileID: 333412552252737935}
-  - {fileID: 8209725946712216604}
-  - {fileID: 593196237581029434}
+  - {fileID: 2405660643580993870}
+  - {fileID: 939962069536675172}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &3261636222683313229
@@ -159,7 +159,7 @@ MonoBehaviour:
   frontWheel: {fileID: 3855790320142695001}
   rearWheel: {fileID: 3795704995108458378}
   wheelRadius: 0.4
---- !u!1 &6181570838801785489
+--- !u!1 &7266023853324392352
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -167,9 +167,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 593196237581029434}
-  - component: {fileID: 5801971152630594478}
-  - component: {fileID: 4526793911551507636}
+  - component: {fileID: 2405660643580993870}
+  - component: {fileID: 6529072873507448459}
+  - component: {fileID: 3433735411013833346}
   m_Layer: 0
   m_Name: Box brand POLICE
   m_TagString: Untagged
@@ -177,28 +177,28 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &593196237581029434
+--- !u!4 &2405660643580993870
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6181570838801785489}
+  m_GameObject: {fileID: 7266023853324392352}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.245, z: -0.952}
+  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
+  m_LocalPosition: {x: -0.312, y: 1.245, z: -0.66}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8662569680823859343}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!23 &5801971152630594478
+--- !u!23 &6529072873507448459
 MeshRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6181570838801785489}
+  m_GameObject: {fileID: 7266023853324392352}
   m_Enabled: 1
   m_CastShadows: 0
   m_ReceiveShadows: 1
@@ -241,14 +241,14 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!102 &4526793911551507636
+--- !u!102 &3433735411013833346
 TextMesh:
   serializedVersion: 3
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6181570838801785489}
+  m_GameObject: {fileID: 7266023853324392352}
   m_Text: POLICE
   m_OffsetZ: 0
   m_CharacterSize: 0.01023
@@ -263,7 +263,7 @@ TextMesh:
   m_Color:
     serializedVersion: 2
     rgba: 4294967295
---- !u!1 &7784366789657416148
+--- !u!1 &7448858665623888803
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -271,9 +271,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 8209725946712216604}
-  - component: {fileID: 3765763090142508217}
-  - component: {fileID: 2856375288575976684}
+  - component: {fileID: 939962069536675172}
+  - component: {fileID: 3719222851770904465}
+  - component: {fileID: 3339697695807862214}
   m_Layer: 0
   m_Name: Box brand POLICE
   m_TagString: Untagged
@@ -281,28 +281,28 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &8209725946712216604
+--- !u!4 &939962069536675172
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7784366789657416148}
+  m_GameObject: {fileID: 7448858665623888803}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -0.312, y: 1.245, z: -0.66}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 1.245, z: -0.952}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8662569680823859343}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!23 &3765763090142508217
+--- !u!23 &3719222851770904465
 MeshRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7784366789657416148}
+  m_GameObject: {fileID: 7448858665623888803}
   m_Enabled: 1
   m_CastShadows: 0
   m_ReceiveShadows: 1
@@ -345,14 +345,14 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!102 &2856375288575976684
+--- !u!102 &3339697695807862214
 TextMesh:
   serializedVersion: 3
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7784366789657416148}
+  m_GameObject: {fileID: 7448858665623888803}
   m_Text: POLICE
   m_OffsetZ: 0
   m_CharacterSize: 0.01023

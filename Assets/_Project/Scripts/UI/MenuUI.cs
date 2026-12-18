@@ -403,8 +403,8 @@ namespace DallasDash.UI
         void BuildPause(Transform root)
         {
             pause = UiKit.Shade(root, "Pause").gameObject;
-            var p = UiKit.FancyCard(pause.transform, new Vector2(0, 40), new Vector2(840, 1060), UiKit.Purple).transform;
-            UiKit.Header(p, "PAUSED", 420, UiKit.Purple, 84);
+            var p = UiKit.FancyCard(pause.transform, new Vector2(0, 0), new Vector2(840, 1200), UiKit.Purple).transform;
+            UiKit.Header(p, "PAUSED", 470, UiKit.Purple, 84);
 
             // Add run stats display
             var statsPanel = UiKit.Panel(p, "Stats", new Vector2(0, 260), new Vector2(740, 130), new Color(0.04f, 0.06f, 0.14f, 0.75f));
@@ -418,7 +418,51 @@ namespace DallasDash.UI
             UiKit.Button(p, "RESTART", new Vector2(0, -80), new Vector2(640, 120), UiKit.Blue, RestartRun, 44);
             UiKit.Button(p, "SETTINGS", new Vector2(0, -225), new Vector2(640, 120), UiKit.Blue, () => { pause.SetActive(false); ShowSettings(pause); }, 44, "gear");
             UiKit.Button(p, "QUIT RUN", new Vector2(0, -370), new Vector2(640, 110), UiKit.Red, QuitRun, 40);
+            UiKit.Button(p, "PHOTO MODE", new Vector2(0, -505), new Vector2(640, 100), new Color(.08f, .1f, .2f), PhotoMode, 38);
             pause.SetActive(false);
+        }
+
+        // Photo mode (AAA-feel pass, 18 Dec 2026): the paused frame with every menu and HUD hidden, for screenshots.
+        // Tap anywhere to come back to the pause card. The run stays paused the whole time.
+        Canvas[] photoHidden;
+        GameObject photoOverlay;
+
+        void PhotoMode()
+        {
+            pause.SetActive(false);
+            photoHidden = System.Array.FindAll(FindObjectsByType<Canvas>(FindObjectsSortMode.None), c => c.enabled && c.isRootCanvas);
+            foreach (var c in photoHidden) c.enabled = false;
+            photoOverlay = new GameObject("Photo mode", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var canvas = photoOverlay.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 500;
+            var scaler = photoOverlay.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1080, 1920); scaler.matchWidthOrHeight = 0.5f;
+            var catcher = new GameObject("Tap to return", typeof(RectTransform), typeof(Image), typeof(Button));
+            catcher.transform.SetParent(photoOverlay.transform, false);
+            var rt = (RectTransform)catcher.transform; rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
+            catcher.GetComponent<Image>().color = new Color(0, 0, 0, 0);
+            catcher.GetComponent<Button>().onClick.AddListener(ExitPhotoMode);
+            var hint = UiKit.Label(photoOverlay.transform, "PHOTO MODE  /  TAP TO RETURN", 36, new Vector2(0, -860), new Vector2(900, 60), Color.white, TextAnchor.MiddleCenter, true);
+            hint.raycastTarget = false;
+            StartCoroutine(FadePhotoHint(hint));
+        }
+
+        IEnumerator FadePhotoHint(Text hint)
+        {
+            for (float t = 0f; t < 2.2f && hint; t += Time.unscaledDeltaTime)
+            {
+                if (t > 1.4f) hint.color = new Color(1f, 1f, 1f, 1f - (t - 1.4f) / 0.8f);
+                yield return null;
+            }
+            if (hint) hint.gameObject.SetActive(false);
+        }
+
+        void ExitPhotoMode()
+        {
+            if (photoHidden != null) foreach (var c in photoHidden) if (c) c.enabled = true;
+            photoHidden = null;
+            if (photoOverlay) Destroy(photoOverlay);
+            if (GameManager.Instance.State == RunState.Running && GameManager.Instance.Paused) pause.SetActive(true);
         }
 
         Coroutine countdown;
@@ -899,7 +943,27 @@ namespace DallasDash.UI
         {
             // Let the Busted two-shot play before the card covers it.
             for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime) yield return null;
-            if (GameManager.Instance.State == RunState.Busted) busted.SetActive(true);
+            if (GameManager.Instance.State == RunState.Busted)
+            {
+                busted.SetActive(true);
+                StartCoroutine(CountUpResults());
+            }
+        }
+
+        /// The score and burgers tick up when the card lands (AAA-feel pass, 18 Dec 2026); ease-out over 0.8 s.
+        IEnumerator CountUpResults()
+        {
+            var gm = GameManager.Instance;
+            int score = gm.Score, burgers = gm.BurgersEarned;
+            for (float t = 0f; t < 0.8f && busted.activeSelf; t += Time.unscaledDeltaTime)
+            {
+                float k = 1f - Mathf.Pow(1f - t / 0.8f, 3f);
+                bustedScore.text = Mathf.RoundToInt(score * k).ToString("N0");
+                bustedTiles[0].text = "+" + Mathf.RoundToInt(burgers * k).ToString("N0");
+                yield return null;
+            }
+            bustedScore.text = score.ToString("N0");
+            bustedTiles[0].text = "+" + burgers.ToString("N0");
         }
 
         void OnState(RunState s)
@@ -915,7 +979,7 @@ namespace DallasDash.UI
             skipHint.SetActive(s == RunState.Intro && ShowSkipHint);
             if (s == RunState.Ready || s == RunState.Busted) captionTimer = 0.01f;
             if (s == RunState.Running) { rewardsPanel.SetActive(false); districtPanel.SetActive(false); }
-            if (s == RunState.Running) coachedHop = coachedSteer = false;
+            if (s == RunState.Running) coachedHop = coachedSteer = coachedSlide = false;
             if (s == RunState.Busted) PlayerPrefs.SetInt("coached_runs", PlayerPrefs.GetInt("coached_runs", 0) + 1);
             if (s == RunState.Busted)
             {
@@ -1012,13 +1076,13 @@ namespace DallasDash.UI
 
         TrackSpawner coachTrack;
         RiderController coachRider;
-        bool coachedHop, coachedSteer;
+        bool coachedHop, coachedSteer, coachedSlide;
 
         void Coach()
         {
             var gm = GameManager.Instance;
             if (gm.State != RunState.Running || gm.Paused || PlayerPrefs.GetInt("coached_runs", 0) >= 2) return;
-            if (coachedHop && coachedSteer) return;
+            if (coachedHop && coachedSteer && coachedSlide) return;
             if (!coachTrack) coachTrack = FindFirstObjectByType<TrackSpawner>();
             if (!coachRider) coachRider = FindFirstObjectByType<RiderController>();
             if (!coachTrack || !coachRider) return;
@@ -1029,6 +1093,8 @@ namespace DallasDash.UI
                 if (ahead < 6f || ahead > 26f) continue;
                 if (o.kind == TrackKind.Low && !coachedHop) { coachedHop = true; Caption("SWIPE UP", "Hop over cones and barriers", 1.6f); }
                 else if (o.kind == TrackKind.Block && !coachedSteer) { coachedSteer = true; Caption("SWIPE LEFT OR RIGHT", "Steer round roadworks, vans and riders", 1.8f); }
+                // 18 Dec 2026: the slide was the one move never taught (overhead gates and bars).
+                else if (o.kind == TrackKind.Overhead && !coachedSlide) { coachedSlide = true; Caption("SWIPE DOWN", "Slide under gates and bars", 1.6f); }
                 return;
             }
         }

@@ -80,6 +80,8 @@ CBUFFER_START(UnityPerMaterial)
     half _LiveryOn;
     half _AmbientStrength;
     half _RimPower;
+    half _RiderRim;
+    half4 _RiderRimColor;
     half _ShadowSoftness;
     float _WorldTextureScale;
     float _GaitPhase;

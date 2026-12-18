@@ -73,6 +73,52 @@ namespace DallasDash.Core
         /// The soundtrack: the cyber-synthwave loop (SynthMusic, 4 Nov 2026), cached per world.
         public static AudioClip Music(int district = 0) => SynthMusic.Get(district);
 
+        /// Seamless loop: the last `fade` seconds are cross-faded into the start (AAA-feel pass, 18 Dec 2026).
+        static AudioClip MakeLoop(string name, float seconds, float fade, System.Func<float, float> wave)
+        {
+            int n = (int)(seconds * Rate), f = (int)(fade * Rate);
+            var raw = new float[n + f];
+            for (int i = 0; i < raw.Length; i++) raw[i] = wave(i / (float)Rate);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float v = raw[i];
+                if (i < f) { float k = i / (float)f; v = raw[i] * k + raw[n + i] * (1f - k); }
+                data[i] = Mathf.Clamp(v, -1f, 1f);
+            }
+            var clip = AudioClip.Create(name, n, 1, Rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        /// Downtown at dusk: a low traffic rumble with slow swells (brown noise, gently filtered). Plays very quietly.
+        public static AudioClip CityBed()
+        {
+            var rng = new System.Random(11);
+            float brown = 0f, lp = 0f;
+            return MakeLoop("city bed", 8f, 1.5f, t =>
+            {
+                brown = Mathf.Clamp(brown + ((float)rng.NextDouble() * 2f - 1f) * 0.02f, -1f, 1f) * 0.998f;
+                lp += (brown - lp) * 0.08f;
+                float swell = 0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * t / 4f) * Mathf.Sin(2f * Mathf.PI * t / 2.7f);
+                return lp * 2.2f * swell;
+            });
+        }
+
+        /// Rushing air for the ride; its volume follows the speed.
+        public static AudioClip Wind()
+        {
+            var rng = new System.Random(19);
+            float lp = 0f, prev = 0f;
+            return MakeLoop("wind", 3f, 0.8f, t =>
+            {
+                float white = (float)rng.NextDouble() * 2f - 1f;
+                lp += (white - lp) * (0.18f + 0.1f * Mathf.Sin(2f * Mathf.PI * t / 1.5f));
+                float hp = lp - prev; prev = lp;           // a little high-pass keeps it airy rather than muddy
+                return (lp * 0.35f + hp * 0.9f) * 0.6f;
+            });
+        }
+
         /// Seamless two-tone loop for the police bicycle.
         public static AudioClip Siren() => Make("siren", 1.2f, t =>
         {

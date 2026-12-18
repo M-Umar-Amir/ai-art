@@ -20,6 +20,13 @@ namespace DallasDash.EditorTools
                 importer.alphaIsTransparency = true; importer.maxTextureSize = 2048; importer.SaveAndReimport();
             }
         }
+        /// Contact shadow under riders and the officer (BlobShadow, 18 Dec 2026).
+        public static Material BlobShadowMaterial()
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>(Root + "/BlobShadow.mat");
+            if (!m) { m = new Material(Shader.Find("FoodInc/BlobShadowCurved")); AssetDatabase.CreateAsset(m, Root + "/BlobShadow.mat"); }
+            m.shader = Shader.Find("FoodInc/BlobShadowCurved"); EditorUtility.SetDirty(m); return m;
+        }
         public static Material HologramMaterial()
         {
             var m = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Hologram.mat");

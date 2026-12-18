@@ -30,6 +30,11 @@ namespace DallasDash.Gameplay
             siren.volume = 0f;
             siren.clip = Synth.Siren();
             siren.Play();
+            // City ambience and ride wind (AAA-feel pass, 18 Dec 2026), both synthesised loops.
+            ambience = gameObject.AddComponent<AudioSource>();
+            ambience.clip = Synth.CityBed(); ambience.loop = true; ambience.volume = 0f; ambience.Play();
+            wind = gameObject.AddComponent<AudioSource>();
+            wind.clip = Synth.Wind(); wind.loop = true; wind.volume = 0f; wind.Play();
             // Background music under the menus and the run (an original synthesised loop).
             music = gameObject.AddComponent<AudioSource>();
             music.clip = Synth.Music(DashRun.District);
@@ -58,6 +63,8 @@ namespace DallasDash.Gameplay
                 cam.Kick(weight * .35f);
             };
             rider.LaneChanged += () => sfx.PlayOneShot(whoosh, 0.6f);
+            // A hard landing gives a small thump of shake (AAA-feel pass, 18 Dec 2026).
+            rider.Landed += () => { if (rider.LandingImpact > 12f) cam.Shake(Mathf.Clamp01(rider.LandingImpact / 120f)); };
             GameManager.Instance.ComboMilestone += (c, pts) =>
             {
                 sfx.pitch = 1.15f;
@@ -78,7 +85,8 @@ namespace DallasDash.Gameplay
         }
 
         AudioClip powerUp;
-        AudioSource music;
+        AudioSource music, ambience, wind;
+        float lastHeat;
         int musicDistrict = -1;
 
         void OnPowerUp(PowerUp p)
@@ -103,13 +111,22 @@ namespace DallasDash.Gameplay
             cam.Shake(0.15f);
         }
 
+        float lastCloseCall = -10f;
         void OnNearMiss(TrackObject o)
         {
             sfx.PlayOneShot(whoosh, 1f);
             Haptics.Play(Haptics.Strength.Light);
-            cam.Kick(1.2f); // Slightly stronger camera kick for better feedback
-
+            cam.Kick(1.2f);
+            // AAA-feel pass (18 Dec 2026): name the skill moment and its reward, at most every 1.5 s so it never spams.
+            if (Time.unscaledTime - lastCloseCall > 1.5f)
+            {
+                lastCloseCall = Time.unscaledTime;
+                DallasDash.UI.MenuUI.Instance?.Shout($"CLOSE CALL!  +{TrackSpawner.NearMissBonus}");
+            }
         }
+
+        /// Hit-stop only in normal play: not with Reduce Motion, and not in fixed-rate film/review captures.
+        static bool FeelAllowed => !PlayerProfile.ReduceMotion && Time.captureFramerate == 0;
 
         System.Collections.IEnumerator HitStop()
         {
@@ -144,8 +161,9 @@ namespace DallasDash.Gameplay
             sfx.pitch = 1f;
             sfx.PlayOneShot(thud);
             dust.Emit(Params(o.transform.position + Vector3.up * 0.5f), 22); // More dust for better impact feedback
-            cam.Shake(0.55f); // Stronger shake for better feedback
-            Haptics.Play(Haptics.Strength.Medium);
+            cam.Shake(0.55f);
+            Haptics.Play(Haptics.Strength.Heavy);
+            if (FeelAllowed) StartCoroutine(HitStop());
 
         }
 
@@ -162,11 +180,27 @@ namespace DallasDash.Gameplay
             speedLines.transform.position = cam.transform.position + cam.transform.forward * 14f;
             speedLines.transform.rotation = cam.transform.rotation;
 
-            // Siren swells while the officer is close behind.
+            // Siren (AAA-feel pass, 18 Dec 2026): swells with the chase heat instead of switching on at one distance,
+            // and bends its pitch like a doppler shift: up while the officer gains, down while Ace pulls away.
             var chase = FindChase();
-            float want = running && chase && chase.Close ? 0.35f * PlayerProfile.SfxVolume : 0f;
+            var run = DashRun.Instance;
+            float heat = running && run ? run.Heat : 0f;
+            float want = running && chase ? Mathf.SmoothStep(0f, 0.42f, Mathf.InverseLerp(0.25f, 0.9f, heat)) * PlayerProfile.SfxVolume : 0f;
             sfx.volume = PlayerProfile.SfxVolume;
             siren.volume = Mathf.MoveTowards(siren.volume, want, Time.deltaTime * 0.8f);
+            if (Time.deltaTime > 0f)
+            {
+                float closing = (heat - lastHeat) / Time.deltaTime;
+                siren.pitch = Mathf.Lerp(siren.pitch, 1f + Mathf.Clamp(closing * 0.8f, -0.06f, 0.06f), 1f - Mathf.Exp(-4f * Time.deltaTime));
+            }
+            lastHeat = heat;
+            if (ambience) ambience.volume = Mathf.MoveTowards(ambience.volume, (gm.State == RunState.Busted ? 0.05f : 0.1f) * PlayerProfile.SfxVolume, Time.unscaledDeltaTime * 0.3f);
+            if (wind)
+            {
+                float w = running ? Mathf.Lerp(0.04f, 0.16f, speed01) * (run && (run.DashTime > 0f || run.Boost > 0f) ? 1.6f : 1f) : 0f;
+                wind.volume = Mathf.MoveTowards(wind.volume, w * PlayerProfile.SfxVolume, Time.unscaledDeltaTime * 0.5f);
+                wind.pitch = Mathf.Lerp(0.85f, 1.15f, speed01);
+            }
             // Music ducks under the siren and drops away on the busted screen; slightly faster under Sugar Rush.
             if (music)
             {

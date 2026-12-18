@@ -556,7 +556,9 @@ namespace DallasDash.Gameplay
                     if (run.PoliceActive) minGap = Mathf.Min(minGap, run.PoliceGap);
                     // Seconds the officer is in range (and so ridden into view); a crash in the last metres of the run
                     // can bring him in just before the goal, with no frame left to capture him (10 Dec 2026).
-                    if (run.PoliceActive && run.PoliceGap < ChaseController.ShowGap && gm.State == RunState.Running && !gm.Paused) closeTime += Time.deltaTime;
+                    // 18 Dec 2026: only gaps under 8 m count. Between 8 and 11 m he is drawn 4-4.6 m behind Ace, just under
+                    // the bottom of the frame by design, so a run that only brushes 10.4 m has nothing to photograph.
+                    if (run.PoliceActive && run.PoliceGap < 8f && gm.State == RunState.Running && !gm.Paused) closeTime += Time.deltaTime;
                     if (!policeShot && gm.Distance > 60f && chase && chase.officer && chase.officer.gameObject.activeInHierarchy)
                     {
                         var vp = Camera.main.WorldToViewportPoint(chase.officer.position + Vector3.up);

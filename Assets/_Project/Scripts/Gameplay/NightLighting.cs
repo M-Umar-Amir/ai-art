@@ -23,7 +23,7 @@ namespace DallasDash.Gameplay
                 lamp.type = i<6 ? LightType.Spot : LightType.Point;
                 lamp.range = i<6 ? 19f : i<8 ? 16f : 10f;
                 lamp.intensity = i<6 ? 28f : i<8 ? 12f : 1.4f;
-                lamp.color = i<6 ? new Color(1f,.75f,.49f) : i==6 ? new Color(.12f,.65f,1f) : i==7 ? new Color(1f,.12f,.45f) : new Color(.65f,.76f,1f);
+                lamp.color = i<6 ? new Color(1f,.75f,.49f) : i==6 ? new Color(.12f,.65f,1f) : i==7 ? new Color(1f,.2f,.12f) : new Color(.65f,.76f,1f);
                 lamp.spotAngle = 112f; lamp.innerSpotAngle = 68f;
                 lamp.shadows = LightShadows.None;
                 lamp.renderMode = LightRenderMode.ForcePixel;
@@ -51,7 +51,7 @@ namespace DallasDash.Gameplay
                 lights[i].transform.position = new Vector3(x+(i==6 ? -6.8f : 6.8f),y+4f,z+18f);
                 lights[i].enabled = PlayerProfile.Graphics>0;
                 if (DashRun.District==2) lights[i].color = i==6 ? new Color(1f,.42f,.12f) : new Color(.3f,.6f,1f);
-                else lights[i].color = i==6 ? new Color(.12f,.65f,1f) : new Color(1f,.12f,.45f);
+                else lights[i].color = i==6 ? new Color(.12f,.65f,1f) : new Color(1f,.2f,.12f);
             }
             // Close to the camera and above it: 6 m out it sat in Ace's face on the title and washed his hair blue-white.
             lights[8].transform.position = at+view.transform.forward*2f+Vector3.up*2.5f;

@@ -16,6 +16,8 @@ namespace DallasDash.Gameplay
         /// The officer on his police e-bike (DashAssets.Police), instantiated under this object.
         public GameObject officerPrefab;
         public Transform officer;
+        /// Contact shadow under the officer (BlobShadow, 18 Dec 2026).
+        public Material shadowMaterial;
         Renderer[] red, blue;
         Light beacon;
         MaterialPropertyBlock block;
@@ -41,6 +43,7 @@ namespace DallasDash.Gameplay
                 officer.name = "Police officer";
             }
             if (!officer) { enabled = false; return; }
+            if (shadowMaterial && !officer.GetComponent<BlobShadow>()) officer.gameObject.AddComponent<BlobShadow>().material = shadowMaterial;
             var reds = new System.Collections.Generic.List<Renderer>();
             var blues = new System.Collections.Generic.List<Renderer>();
             // The light bar lamps are their own nodes on the police e-bike (models/make_ebike.py police).
@@ -54,9 +57,11 @@ namespace DallasDash.Gameplay
             block = new MaterialPropertyBlock();
             var go = new GameObject("Light bar glow");
             go.transform.SetParent(officer, false);
-            go.transform.localPosition = new Vector3(0f, 1.9f, -0.2f);
+            // 18 Dec 2026: the glow sits low and in FRONT of the officer, so the red/blue flash washes the road and
+            // Ace's back like real police lights. On top of him the red phase lit his blue uniform magenta ("pink").
+            go.transform.localPosition = new Vector3(0f, 0.7f, 1.8f);
             beacon = go.AddComponent<Light>();
-            beacon.type = LightType.Point; beacon.range = 5.5f; beacon.intensity = 0f;
+            beacon.type = LightType.Point; beacon.range = 5f; beacon.intensity = 0f;
             beacon.shadows = LightShadows.None;
             officer.gameObject.SetActive(false);
         }

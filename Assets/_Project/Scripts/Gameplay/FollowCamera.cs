@@ -74,11 +74,17 @@ namespace DallasDash.Gameplay
             story.transform.SetParent(rigs, false); story.Priority = 0;
 
         }
-        public void Shake(float amount)
-        {
-            // Gameplay feedback must never disturb the viewing frame.
-        }
-        public void Kick(float amount) { }
+        // AAA-feel pass (18 Dec 2026): small, fast-decaying feedback on top of the stable follow. The follow target
+        // itself is untouched (the earlier rule "feedback must never disturb the framing" still holds for the
+        // composition); shake, roll and FOV punch are applied to the output camera only, and are off with
+        // Reduce Motion, in film/review captures (fixed capture rate) and on the title/result shots.
+        float trauma, fovPunch, roll, shakeSeed;
+        const float MaxShake = 0.16f, MaxShakeDeg = 1.2f, MaxRoll = 2.2f;
+        bool FeedbackAllowed => !PlayerProfile.ReduceMotion && !MovieFraming && Time.captureFramerate == 0 && !storyActive;
+        /// Camera shake, 0..1 (crash ~0.55, smash ~0.15). Trauma squared gives a punchy start and a soft tail.
+        public void Shake(float amount) { if (FeedbackAllowed) trauma = Mathf.Clamp01(Mathf.Max(trauma, amount)); }
+        /// FOV punch in degrees (power-up, near miss, dash). Decays in about 0.35 s.
+        public void Kick(float amount) { if (FeedbackAllowed) fovPunch = Mathf.Max(fovPunch, amount * 2.2f); }
         void LateUpdate()
         {
             if (!target) return;
@@ -123,9 +129,31 @@ namespace DallasDash.Gameplay
             story.Priority = storyActive ? 100 : 0;
             float pace = gm ? Mathf.InverseLerp(Tuning.SpeedBase, Tuning.SpeedMax, gm.Speed) : 0f;
             stableFov = Mathf.Lerp(stableFov, Mathf.Lerp(fovSlow, Mathf.Min(fovFast, 66f), pace), 1f - Mathf.Exp(-2f * Time.deltaTime));
-            run.Lens.FieldOfView = stableFov;
+            // Dash and Speed Boost widen the lens a little while they last.
+            var dash = DashRun.Instance;
+            float boostFov = gm && gm.State == RunState.Running && dash && (dash.DashTime > 0f || dash.Boost > 0f) && FeedbackAllowed ? 5f : 0f;
+            boostWiden = Mathf.Lerp(boostWiden, boostFov, 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime));
+            fovPunch = Mathf.MoveTowards(fovPunch, 0f, Time.unscaledDeltaTime * 9f);
+            run.Lens.FieldOfView = stableFov + boostWiden + fovPunch;
             brain.ManualUpdate();
+
+            // Roll into lane changes: follows the camera's own lateral speed, so it eases in and out with the move.
+            bool running = gm && gm.State == RunState.Running && !storyActive;
+            float wantRoll = running && FeedbackAllowed && rider && rider.Traversal.Surface == RunSurface.Road ? Mathf.Clamp(-xVelocity * 0.9f, -MaxRoll, MaxRoll) : 0f;
+            roll = Mathf.Lerp(roll, wantRoll, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
+            trauma = Mathf.MoveTowards(trauma, 0f, Time.unscaledDeltaTime * 1.6f);
+            if (!FeedbackAllowed) trauma = 0f;
+            float t = trauma * trauma, k = Time.unscaledTime * 22f;
+            if (shakeSeed == 0f) shakeSeed = Random.Range(1f, 100f);
+            if (t > 0f || Mathf.Abs(roll) > 0.01f)
+            {
+                transform.position += transform.right * (MaxShake * t * (Mathf.PerlinNoise(shakeSeed, k) * 2f - 1f))
+                                    + transform.up * (MaxShake * t * (Mathf.PerlinNoise(shakeSeed + 3f, k) * 2f - 1f));
+                transform.rotation *= Quaternion.Euler(MaxShakeDeg * t * (Mathf.PerlinNoise(shakeSeed + 7f, k) * 2f - 1f), 0f,
+                    roll + MaxShakeDeg * t * (Mathf.PerlinNoise(shakeSeed + 11f, k) * 2f - 1f));
+            }
         }
+        float boostWiden;
         void OnDestroy()
         {
             if (rigs) Destroy(rigs.gameObject);

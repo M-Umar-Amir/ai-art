@@ -27,6 +27,8 @@ Shader "FoodInc/ToonCurved"
         [HDR] _EmissionColor ("Emission", Color) = (0,0,0,0)
         _RimStrength ("Rim", Range(0,1)) = 0.42
         _RimPower ("Rim Power", Range(1,8)) = 4.5
+        [HideInInspector] _RiderRim ("Rider silhouette rim", Float) = 0
+        [HideInInspector] _RiderRimColor ("Rider rim colour", Color) = (0.45, 0.85, 1, 1)
         _SurfaceStyle ("Physically lit surface", Range(0,1)) = 0
         _Smoothness ("Smoothness", Range(0,1)) = 0.52
         _Metallic ("Metallic", Range(0,1)) = 0.18
@@ -190,6 +192,9 @@ Shader "FoodInc/ToonCurved"
                 half3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
                 half rim = pow(1 - saturate(dot(n, v)), _RimPower) * _RimStrength * (0.35 + 0.65 * lit);
                 c += rim * main.color * 0.75;
+                // Rider silhouette rim (AAA-feel pass, 18 Dec 2026): a cool edge that does not depend on the key light,
+                // so Ace always separates from the dark asphalt and the dusk buildings. Set per rider by DashWardrobe.
+                c += _RiderRim * pow(1 - saturate(dot(n, v)), 2.6) * _RiderRimColor.rgb;
                 c += _EmissionColor.rgb;
                 if (_SurfaceStyle > 0.001)
                 {

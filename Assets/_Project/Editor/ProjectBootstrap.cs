@@ -457,11 +457,13 @@ namespace DallasDash.EditorTools
             var rc = rider.AddComponent<RiderController>();
             rc.visual = riderVisual;
             rc.handling = data.rides[0].handling;
+            rider.AddComponent<BlobShadow>().material = DashAssets.BlobShadowMaterial();
 
             // The police chase (client, 4 Nov 2026): one officer on a police e-bike behind Ace.
             var chase = new GameObject("Police chase").AddComponent<ChaseController>();
             chase.rider = rc;
             chase.officerPrefab = DashAssets.Police();
+            chase.shadowMaterial = DashAssets.BlobShadowMaterial();
             var spawner = new GameObject("Track").AddComponent<TrackSpawner>();
             spawner.rider = rc;
             spawner.dashBuildings = System.Array.FindAll(new[] { ModelImport.Get("neon-block-a"), ModelImport.Get("neon-block-b") }, g => g);
