@@ -314,22 +314,22 @@ test.skip('$500 wallet day target (15 Dec): up 3.25% since midnight UTC -> every
 test('evening close (17 Dec): from 17:00 UTC (10 pm PKT) the trades in profit close, losing ones stay; once a day', async () => {
   mem.clear();
   const now = U(10, 17, 5), today = Math.floor(now / (24 * HOUR));
-  const mkPos = (id, direction) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction, volume: 0.01, vol0: 0.01, entry: 1.1, sl: direction === 'BUY' ? 1.09 : 1.11, tp: null,
+  const mkPos = (id, direction) => ({ id, symbol: 'EURUSD', market: 'Euro / US Dollar', direction, volume: 0.01, vol0: 0.01, entry: 1.1, sl: direction === 'BUY' ? 1.09 : 1.12, tp: null,
     risk_amount: 10, risk0: 10, opened_at: new Date(now - 30 * 60000).toISOString(), tf: 'D1', spread: 0,
-    x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 1440, off: 0, exit: 'half05', runner: 'ctrail', be: 'first', sl0: direction === 'BUY' ? 1.09 : 1.11, atr: 0.00667, takes: [], deadline: now + 9 * 24 * HOUR } });
-  mem.set('xv:i_usd:pos', { a: mkPos('a', 'BUY'), b: mkPos('b', 'SELL') });
-  mem.set('xv:i_usd:balance', 1000);
+    x: { mk: 'EURUSD', yahoo: 'EURUSD=X', tf: 1440, off: 0, exit: 'half05', runner: 'ctrail', be: 'first', sl0: direction === 'BUY' ? 1.09 : 1.12, atr: 0.00667, takes: [], deadline: now + 9 * 24 * HOUR } });
+  mem.set('xv:apv2:pos', { a: mkPos('a', 'BUY'), b: mkPos('b', 'SELL') });
+  mem.set('xv:apv2:balance', 5000);
   const bars = []; for (let h = 60; h >= 1; h--) bars.push({ t: now - 30 * 60000 - h * HOUR, o: 1.1, h: 1.1005, l: 1.0995, c: 1.1 });
-  const price = 1.1030;   // the buy is +$3, the sell -$3
+  const price = 1.1100;   // the buy is +$10 (+1R: A+ V2 closes it), the sell -$10 (18 Dec: was an inverse account)
   const fetchChart = async (sym, iv) => { if (sym === 'EURUSD=X' && iv === '60m') return { price, candles: bars }; throw new Error('offline'); };
   await run({ now: new Date(U(10, 16, 50)), fetchChart });
-  assert.equal(Object.keys(mem.get('xv:i_usd:pos') || {}).length, 2, 'before 17:00 UTC nothing closes');
+  assert.equal(Object.keys(mem.get('xv:apv2:pos') || {}).length, 2, 'before 17:00 UTC nothing closes');
   await run({ now: new Date(now), fetchChart });
-  assert.deepEqual(Object.keys(mem.get('xv:i_usd:pos') || {}), ['b'], 'the losing sell keeps its stop');
-  const c = (mem.get('xv:i_usd:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'evening close (10 pm PKT, in profit)');
-  assert.ok(c && c.id === 'a' && Math.abs(c.pnl - 3) < 0.01, JSON.stringify(c));
+  assert.deepEqual(Object.keys(mem.get('xv:apv2:pos') || {}), ['b'], 'the losing sell keeps its stop');
+  const c = (mem.get('xv:apv2:closed') || []).map((x) => (typeof x === 'string' ? JSON.parse(x) : x)).find((x) => x.reason === 'evening close (10 pm PKT, in profit)');
+  assert.ok(c && c.id === 'a' && Math.abs(c.pnl - 10) < 0.01, JSON.stringify(c));
   assert.equal(Number(mem.get('xv:eve')), today);
-  assert.ok((mem.get('xv:i_usd:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'evening'));
+  assert.ok((mem.get('xv:apv2:log') || []).some((e) => (typeof e === 'string' ? JSON.parse(e) : e).act === 'evening'));
 });
 
 test('ForexFactory (17 Dec): a trade in profit closes 20 minutes before high-impact news for its currency; a losing one stays (Superbot C part; its pullback part keeps its trade)', async () => {
@@ -413,15 +413,12 @@ test('Chart reader 5 V2 (17 Dec): half at the 2nd Fibonacci level + break-even a
   assert.deepEqual(pl, { runner: 'vol', be: 'first', takes: [[1.2, 0.5]], step: true });
 });
 
-test('inverse accounts (17 Dec): a V1 rejected buy queued by experiment.js opens a SELL in the inverse account, at 2% risk', async () => {
+test('inverse accounts removed (18 Dec, Vercel CPU): a queued V1 rejected setup opens nothing and the queue is cleared', async () => {
+  for (const ib of ['i_ta', 'i_ta41', 'i_apv2', 'i_usd']) assert.ok(versions.V[ib].removed && !versions.BOTS.includes(ib), ib);
   mem.clear();
   const now = U(10, 13, 10);
   mem.set('xv:invq', [{ parent: 'ta', mk: 'GOLD', tf: 60, tfName: 'H1', t: now - 20 * 60000, price: 3700, side: 'BUY', stop: 3690, atr: 6, why: 'no wave 2 or wave 4 pullback', off: 0 }]);
   await run({ now: new Date(now) });
-  const pos = Object.values(mem.get('xv:i_ta:pos') || {}).map((x) => (typeof x === 'string' ? JSON.parse(x) : x));
-  assert.equal(pos.length, 1, JSON.stringify(mem.get('xv:i_ta:log')));
-  assert.equal(pos[0].direction, 'SELL');
-  assert.ok(Math.abs(pos[0].sl - 3710) < 0.5, String(pos[0].sl));
-  assert.ok(pos[0].risk_amount > 80 && pos[0].risk_amount <= 120, String(pos[0].risk_amount));
-  assert.equal(mem.get('xv:invq'), undefined);
+  assert.equal(Object.keys(mem.get('xv:i_ta:pos') || {}).length, 0);
+  assert.ok(!mem.get('xv:invq') || !mem.get('xv:invq').length);
 });

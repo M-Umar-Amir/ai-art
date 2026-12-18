@@ -669,7 +669,8 @@ async function run(opts = {}) {
     }
 
     // inverse accounts (17 Dec): hand the V1 bots' rejected setups to versions.js, which runs next
-    if (invQ.length) { try { await db().rpush(inverse.QUEUE, ...invQ); await db().expire(inverse.QUEUE, 7200); } catch (err) { console.error('[trade-exp] inverse queue', err.message); } }
+    // 18 Dec: no inverse accounts left (all removed to save Vercel CPU), so nothing is queued
+    if (invQ.length && Object.values(inverse.PARENT).some((ib) => require('./versions').BOTS.includes(ib))) { try { await db().rpush(inverse.QUEUE, ...invQ); await db().expire(inverse.QUEUE, 7200); } catch (err) { console.error('[trade-exp] inverse queue', err.message); } }
 
     // 4b. the scalper (10 Dec) was removed 14 Dec (REMOVED_SC); scalpStep below is no longer called
     const sc = null;

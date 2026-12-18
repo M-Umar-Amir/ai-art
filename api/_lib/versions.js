@@ -147,13 +147,13 @@ const V = {
   tp4: { kind: 'tp', removed: true, brief: "PAUSED 14 Dec (down to $183): every Tradepedia market, timeframes M5 to H1 only, the desk's rulebook", name: 'Tradepedia · V4 (M5-H1)', short: 'Tradepedia V4', start: 1000, risk: 2, paused: '2026-12-14',
     about: 'PAUSED on 14 Dec: $1,000 had fallen to $183 (2 of 20 won that morning). It takes no new trades, extras included; open trades still close on Tradepedia\'s record. Rule: every market, timeframes M5 to H1 only, the desk\'s rulebook.' },
   // inverse accounts (17 Dec, inverse.js): the opposite of each bot's rejected setups, 2% risk, the parent's exit
-  i_ta: { kind: 'inv', parent: 'ta', name: 'Chart reader 5 · V1 inverse', short: '5 V1 inv', start: 5000, risk: 2, exit: 'vols', noExtras: true },
+  i_ta: { removed: '2026-12-18', kind: 'inv', parent: 'ta', name: 'Chart reader 5 · V1 inverse', short: '5 V1 inv', start: 5000, risk: 2, exit: 'vols', noExtras: true },
   i_c5v2: { removed: '2026-12-17', kind: 'inv', parent: 'c5v2', name: 'Chart reader 5 · V2 inverse', short: '5 V2 inv', start: 5000, risk: 2, exit: 'fibCs', noExtras: true },
   i_c5v3: { removed: '2026-12-17', kind: 'inv', parent: 'c5v3', name: 'Chart reader 5 · V3 inverse', short: '5 V3 inv', start: 5000, risk: 2, exit: 'vol', noExtras: true },
-  i_ta41: { kind: 'inv', parent: 'ta41', name: 'Chart reader A+ · V1 inverse', short: 'A+ V1 inv', start: 5000, risk: 2, exit: 'trailbes', noExtras: true },
-  i_apv2: { kind: 'inv', parent: 'apv2', name: 'Chart reader A+ · V2 inverse', short: 'A+ V2 inv', start: 5000, risk: 2, exit: 'volbes', noExtras: true },
+  i_ta41: { removed: '2026-12-18', kind: 'inv', parent: 'ta41', name: 'Chart reader A+ · V1 inverse', short: 'A+ V1 inv', start: 5000, risk: 2, exit: 'trailbes', noExtras: true },
+  i_apv2: { removed: '2026-12-18', kind: 'inv', parent: 'apv2', name: 'Chart reader A+ · V2 inverse', short: 'A+ V2 inv', start: 5000, risk: 2, exit: 'volbes', noExtras: true },
   i_apv3: { removed: '2026-12-17', kind: 'inv', parent: 'apv3', name: 'Chart reader A+ · V3 inverse', short: 'A+ V3 inv', start: 5000, risk: 2, exit: 'fibCbes', noExtras: true },
-  i_usd: { kind: 'inv', parent: 'usd', name: 'Dollar · V1 inverse', short: 'Dollar V1 inv', start: 1000, risk: 2, exit: 'trailbe', noExtras: true },
+  i_usd: { removed: '2026-12-18', kind: 'inv', parent: 'usd', name: 'Dollar · V1 inverse', short: 'Dollar V1 inv', start: 1000, risk: 2, exit: 'trailbe', noExtras: true },
   i_usd2: { removed: '2026-12-17', kind: 'inv', parent: 'usd2', name: 'Dollar · V2 inverse', short: 'Dollar V2 inv', start: 1000, risk: 2, maxRisk: 11, exit: 'fibA', noExtras: true },
   i_usd4: { removed: '2026-12-17', kind: 'inv', parent: 'usd4', name: 'Dollar · V2 inverse ($20 max loss)', short: 'Dollar V2 inv', start: 1000, risk: 2, maxUsd: 20, exit: 'trailbe', noExtras: true },
 };
@@ -164,7 +164,7 @@ for (const [b, v] of Object.entries(V)) if (v.kind === 'inv') {
   v.about = `Since 17 Dec: every setup ${pn}'s own chart rule rejects (${/usd/.test(v.parent) ? "the dollar's lean too weak" : 'no clean wave 2/4, the candle against it, the stop or target out of range, the daily/4-hour trend disagreeing, no RSI divergence or Fibonacci zone'}) opens here the other way: a rejected buy becomes a sell and the reverse. Same stop distance mirrored (the setup's own, else 1.5 average candles), ${pn}'s exit, 2% risk${v.maxUsd ? `, at most $${v.maxUsd} lost a trade` : ''}. Safety skips (news, wide spread, an open trade, the linked-markets limit) are not inverted. One trade per market and chart at a time.`;
 }
 const BOTS = Object.keys(V).filter((b) => !V[b].removed);
-const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalper V2; 17 Dec (user: "remove under 1.1 except $500 and ewp", profit factor since 14 Dec): Chart reader 5 V2 1.01, V3 1.06, Dollar V2 0.33 + their inverse accounts; Dollar V3 renamed Dollar V2; later 17 Dec (user: "then drop dollar v2 and a+ v3"): Dollar V2 (usd4) and A+ V3 + their inverse accounts
+const REMOVED_V = Object.keys(V).filter((b) => V[b].removed);   // 14 Dec: Scalper V2; 17 Dec (user: "remove under 1.1 except $500 and ewp", profit factor since 14 Dec): Chart reader 5 V2 1.01, V3 1.06, Dollar V2 0.33 + their inverse accounts; Dollar V3 renamed Dollar V2; later 17 Dec (user: "then drop dollar v2 and a+ v3"): Dollar V2 (usd4) and A+ V3 + their inverse accounts; 18 Dec (user OK, Vercel Hobby Active CPU at 75%): the 4 remaining inverse accounts
 // the main bots on epical.art/trade (user, 12 Dec: "for every bot write its one line brief explanation in brackets")
 const MAIN_BRIEF = {
   desk: "Follows Tradepedia's Activated signals with the rulebook: target 1 at least 2x the stop, 2% risk",
