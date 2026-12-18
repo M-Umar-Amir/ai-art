@@ -41,8 +41,8 @@ test('shape: every bot of the Signals tab, oldest trade first, open profit from 
   assert.ok(!s.bots.some((b) => /^xv:tp/.test(b.b)));
   const a = s.bots.find((b) => b.b === 'ta41');
   assert.equal(a.t.length, 2); assert.ok(a.t[0][1] < a.t[1][1]);
-  assert.equal(a.open[0].pnl, 16); assert.equal(a.balance, 4860.32); assert.equal(a.start, 5000);
-  assert.equal(s.bots.find((b) => b.b === 'usd').balance, 1000);   // no balance yet: its start
+  assert.equal(a.open[0].pnl, 16); assert.equal(a.balance, 4860.32); assert.equal(a.start, 2000);
+  assert.equal(s.bots.find((b) => b.b === 'usd').balance, 2000);   // no balance yet: its start
 });
 
 test('update: stores one snapshot; a second tap while building gets the stored one back', async () => {

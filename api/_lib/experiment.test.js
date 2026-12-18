@@ -100,7 +100,7 @@ test('a run: three bots (the model and learned-points bots were removed 8 Dec ni
   const p = s.bots.usd.open[0];
   assert.equal(p.opened_at, new Date(U(10)).toISOString());   // at activation
   assert.ok(p.entry > 3800, 'a buy fills one spread above Tradepedia\'s entry');
-  assert.ok(p.risk_amount >= 16 && p.risk_amount <= 24, `about 2% of $1,000 (since 17 Dec), got ${p.risk_amount}`);
+  assert.ok(p.risk_amount >= 32 && p.risk_amount <= 48, `about 2% of $2,000 (since 18 Dec), got ${p.risk_amount}`);
   assert.equal(s.bots.usd.log[0].act, 'took');
   assert.ok(s.meta.bots_removed && s.meta.bots_removed.bots.join() === 'lp,model');
 
@@ -124,7 +124,7 @@ test('a trade closes on Tradepedia\'s record, at the moment it happened', async 
   assert.equal(c.reason, 'stop-loss');
   assert.equal(c.closed_at, new Date(U(10, 40)).toISOString());
   assert.ok(c.pnl < 0 && Math.abs(c.pnl) <= p0.risk_amount + 0.01, `the planned loss, got ${c.pnl}`);
-  assert.equal(s.bots.usd.balance, Math.round((1000 + c.pnl) * 100) / 100);
+  assert.equal(s.bots.usd.balance, Math.round((2000 + c.pnl) * 100) / 100);
   assert.equal(s.bots.usd.open.length, 0);
 });
 
@@ -345,7 +345,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.match(p.why, /daily and 4-hour uptrends/);
   assert.match(p.ta.d1, /uptrend/);
   assert.match(p.ta.fibz, /inside the Fibonacci golden zone/);
-  assert.ok(p.risk_amount >= 80 && p.risk_amount <= 120, `2% of $5,000 (since 17 Dec), got ${p.risk_amount}`);
+  assert.ok(p.risk_amount >= 32 && p.risk_amount <= 48, `2% of $2,000 (since 18 Dec), got ${p.risk_amount}`);
   assert.equal(p.entry, Math.round((last + 0.35) * 100) / 100, 'a buy fills one XM spread above the price');
   assert.ok(!ta.log.some((e) => e.id === 'tp-OWN1'), 'no Tradepedia signal in its log');
   assert.equal(ta.log[0].act, 'took');
@@ -407,7 +407,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   const want = Math.round((done.exit - p.entry) * 100 * p.volume * 100) / 100;
   assert.equal(done.pnl, want);
   assert.ok(done.pnl > 0);
-  assert.equal(s.bots.ta.balance, Math.round((5000 + want) * 100) / 100);
+  assert.equal(s.bots.ta.balance, Math.round((2000 + want) * 100) / 100);
 });
 
 test("version 1's volatility exit acts on closes only and moves one way; version 2 locks break-even after the spread at +1R", () => {
@@ -577,7 +577,7 @@ test('a candle first seen more than 45 minutes after its close is too late for t
 });
 
 // ---- 8 Dec: version 2 of the chart reader ("ta41"): the same rule on all 41 markets of api/_lib/universe41.js ----
-test('version 2 takes the same gold trade as version 1 on its own $5,000, and an A+ US stock on its half-past-the-hour candles that version 1 never trades', async () => {
+test('version 2 takes the same gold trade as version 1 on its own $2,000, and an A+ US stock on its half-past-the-hour candles that version 1 never trades', async () => {
   mem.clear(); writes.length = 0; record = new Map();
   mem.set('tp:catalog', { at: Date.now(), map: { Apple: ['5.Equities/US', 2] } });   // XM's symbol list (Redis on the site)
   const g = wave2Candles(HOUR, 2900, 1, 60), gl = g.candles[g.candles.length - 1][4];
@@ -590,7 +590,7 @@ test('version 2 takes the same gold trade as version 1 on its own $5,000, and an
   const r1 = await experiment.run({ now: new Date(U(10, 20)), fetchDetail, fetchChart: yahoo(feeds) });
   assert.deepEqual([r1.own_checked, r1.own41_checked], [1, 1], 'gold for both (Apple\'s candle that closed at 09:30 is too late)');
   let s = await experiment.state();
-  assert.equal(s.starts.ta41, 5000);
+  assert.equal(s.starts.ta41, 2000);
   assert.ok(s.meta.bots_started.ta41);
   const v1 = s.bots.ta.open[0], v2 = s.bots.ta41.open[0];
   assert.equal(s.bots.ta41.open.length, 1);
@@ -610,7 +610,7 @@ test('version 2 takes the same gold trade as version 1 on its own $5,000, and an
   assert.equal(ts.own.off, half);
   assert.equal(ts.own.candle, new Date(U(10, 30)).toISOString());
   assert.equal(ts.spread, Math.round(6.01 / 1e4 * tl * 100) / 100, "XM's spread as a share of the price");
-  assert.ok(ts.risk_amount >= 80 && ts.risk_amount <= 120, `2% of $5,000 (since 17 Dec), got ${ts.risk_amount}`);
+  assert.ok(ts.risk_amount >= 32 && ts.risk_amount <= 48, `2% of $2,000 (since 18 Dec), got ${ts.risk_amount}`);
   assert.equal(s.own_rule41.groups.length, 6);
   // "Why this trade?" rebuilds Apple's chart on the same half-hour candles
   const x = await experiment.explain({ bot: 'ta41', id: ts.id, fetchChart: yahoo(feeds), nowMs: U(11) });

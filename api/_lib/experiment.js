@@ -61,7 +61,7 @@ const REMOVED_SC = ['sc'];                                         // the scalpe
 const FOLLOWS_TP = [];                                             // experiment bots that may read Tradepedia signals: none
 const TP_OFF = ['usd'];
 const START_BALANCE = 1000;
-const START = { lp: 1000, model: 5000, usd: 1000, ta: 5000, ta41: 5000, sc: scalper.START };   // the chart readers have $5,000 (user, 7 Dec)
+const START = { lp: 1000, model: 5000, usd: 2000, ta: 2000, ta41: 2000, sc: scalper.START };   // the chart readers had $5,000 (user, 7 Dec); 18 Dec (user): every bot $2,000, history replayed from 14 Dec
 const startOf = (b) => START[b] || START_BALANCE;
 const LATE_BOTS = ['usd', 'ta', 'ta41'];                          // added after the start: own start time
 const CHART_READERS = ['ta', 'ta41'];                             // version 1 (5 markets) and version 2 (all 41)

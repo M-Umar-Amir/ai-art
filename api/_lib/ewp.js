@@ -20,7 +20,7 @@ const { INSTRUMENTS, pnl, round } = require('./instruments');
 
 const M15 = 900000, HOUR = 3600000, DAY = 86400000;
 const START_AT = '2026-12-14T09:00:00.000Z';   // Mon 14 Dec 2pm PKT, the Signals tab's start
-const START = 1000, RISK = 2;
+const START = 2000, RISK = 2;   // 18 Dec (user): every bot $2,000
 const TFS = { H1: 60, H4: 240 };
 const HI = { 60: 240, 240: 1440 };
 const KINDS = ['w3'];
