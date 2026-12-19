@@ -6,6 +6,7 @@
 // Without AI the rules are a first guess from the website's styles and the kind of business.
 import { aiText, usingAI, NoAI } from './providers.js';
 import { personality } from './kit.js';
+import { validDesigns, composeDesigns, DESIGN_SCHEMA } from './designs.js';
 
 // Every rule, its choices (value, label) and what it means. The editor in the brief step is built from this list.
 export const STYLE_FIELDS = [
@@ -69,6 +70,15 @@ export function styleOf(brief) {
   if (Array.isArray(saved.rules)) out.rules = saved.rules.filter((x) => x && x.text);
   if (Array.isArray(saved.mood)) out.mood = saved.mood.slice(0, 6);
   if (Array.isArray(saved.layouts)) { const ok = saved.layouts.filter((l) => ARRANGEMENTS.some((a) => a[0] === l)); if (ok.length >= 2) out.layouts = ok; }
+  // hard rules from the guidelines, enforced by the drawing code (designs.js)
+  const c = saved.constraints || {};
+  out.constraints = { textOnPhoto: c.textOnPhoto !== false && out.overlay !== 'panel', patterns: c.patterns !== false, avoid: Array.isArray(c.avoid) ? c.avoid.filter((x) => typeof x === 'string') : [] };
+  if (c.textOnPhoto === false) out.overlay = out.overlay === 'none' || out.overlay === 'gradient' ? 'panel' : out.overlay;
+  if (!out.constraints.patterns) out.motif = 'none';
+  // the brand's own layouts: written by the AI from the guidelines, or composed from these rules (never a shared template)
+  out.designs = validDesigns(saved.designs, out.constraints) || composeDesigns(out, out.constraints, `${b.name || ''}|${b.industry || ''}`);
+  out.designsBy = validDesigns(saved.designs, out.constraints) ? 'guidelines' : 'rules';
+  out.layouts = out.designs.map((d) => d.id);
   out.themes = out.surface === 'light' ? ['light', 'brand', 'dark'] : out.surface === 'dark' ? ['dark', 'brand', 'light'] : out.surface === 'brand' ? ['brand', 'light', 'dark'] : ['brand', 'light', 'dark'];
   return out;
 }
@@ -100,8 +110,9 @@ export async function readStyle(p) {
   const fromSite = fromLook(b.look);
   for (const [k, v] of Object.entries(fromSite)) if (!typedByTeam(b, k)) { set(b, k, v); b.styleSrc[k] = 'website styles'; }
   if (!usingAI()) return { by: 'rules', set: Object.keys(fromSite) };
-  const pdfText = ex.pdf ? String(ex.pdf.fullText || '').slice(0, 12000) : '';
-  const views = ex.pdf && Array.isArray(ex.pdf.views) ? ex.pdf.views.map((v) => v.url).slice(0, 8) : [];
+  const pdfText = ex.pdf ? String(ex.pdf.fullText || '').slice(0, 14000) : '';
+  // the pages the PDF reader chose (readers.js): the brand pages, not simply the first pages
+  const views = ex.pdf && Array.isArray(ex.pdf.views) ? ex.pdf.views.map((v) => v.url).slice(0, 10) : [];
   const site = ex.site ? `WEBSITE ${ex.site.url}: headings ${(ex.site.headings || []).slice(0, 12).map((h) => h.text).join(' | ')}. Visual habits measured from its styles: ${JSON.stringify(b.look || {})}` : '';
   const choices = STYLE_FIELDS.map((f) => `- ${f.k}: one of ${f.opts.map((o) => o[0]).join(' | ')}  (${f.label})`).join('\n');
   let j;
@@ -109,7 +120,7 @@ export async function readStyle(p) {
     j = await aiText({
       json: true, task: 'Look and feel rules', images: views,
       system: 'You are the design director at a creative studio. You turn a brand\'s own guidelines into precise layout rules for its social posts, ads, videos, brand book and website. Follow what the guidelines show or say; where they are silent, choose what suits the brand and say so. Never invent rules the guidelines contradict.',
-      prompt: `BRAND: ${JSON.stringify({ name: b.name, industry: b.industry, summary: b.summary, tone: b.tone, values: b.values, audience: b.audience, colors: b.colors, fonts: b.fonts })}\n${site}\n${pdfText ? `BRAND PDF (text of its pages; ${views.length ? 'the first pages are attached as pictures' : 'no pictures'}):\n${pdfText}` : 'No brand PDF.'}\n\nReturn JSON:\n{"rules": {${STYLE_FIELDS.map((f) => `"${f.k}": "..."`).join(', ')}},\n "source": {each rule key: "pdf" | "website" | "suggested"},\n "layouts": the arrangements that suit this brand, at least 4, from ${ARRANGEMENTS.map((a) => a[0]).join(', ')},\n "mood": 3 to 5 words for the look,\n "dos_donts": up to 8 short rules from the guidelines (for example "Logo always on white or brand blue", "Never stretch the logo", "Leave clear space the height of the logo mark"), each {"text": "...", "source": "pdf" | "website" | "suggested"},\n "fonts": {"heading": font family the guidelines name or "", "body": "" },\n "why": one sentence on the overall look}\nChoices:\n${choices}`,
+      prompt: `BRAND: ${JSON.stringify({ name: b.name, industry: b.industry, summary: b.summary, tone: b.tone, values: b.values, audience: b.audience, colors: b.colors, fonts: b.fonts })}\n${site}\n${pdfText ? `BRAND PDF (${ex.pdf && ex.pdf.pages ? `${ex.pdf.pages} pages; ` : ''}the text of its most important pages first; ${views.length ? `${views.length} of its brand pages are attached as pictures` : 'no pictures'}):\n${pdfText}` : 'No brand PDF.'}\n\nReturn JSON:\n{"rules": {${STYLE_FIELDS.map((f) => `"${f.k}": "..."`).join(', ')}},\n "source": {each rule key: "pdf" | "website" | "suggested"},\n "layouts": the arrangements that suit this brand, at least 4, from ${ARRANGEMENTS.map((a) => a[0]).join(', ')},\n "mood": 3 to 5 words for the look,\n "dos_donts": up to 8 short rules from the guidelines (for example "Logo always on white or brand blue", "Never stretch the logo", "Leave clear space the height of the logo mark"), each {"text": "...", "source": "pdf" | "website" | "suggested"},\n "fonts": {"heading": font family the guidelines name or "", "body": "" },\n "colors": {"primary": "#hex", "secondary": "#hex", "accent": "#hex", "ink": "#hex", "paper": "#hex"} as the guidelines use them (the brand's own colours, not a partner agency's or a photo's; "" where unsure),\n ${DESIGN_SCHEMA},\n "why": one sentence on the overall look}\nChoices:\n${choices}`,
     });
   } catch (e) { if (e instanceof NoAI || e.noAI) return { by: 'rules' }; throw e; }
   const src = j.source || {};
@@ -125,7 +136,12 @@ export async function readStyle(p) {
   if (Array.isArray(j.mood)) b.style.mood = j.mood.map(String).slice(0, 5);
   if (Array.isArray(j.dos_donts)) b.style.rules = j.dos_donts.map((r) => (typeof r === 'string' ? { text: r, source: 'suggested' } : r)).filter((r) => r && r.text).slice(0, 8).map((r) => ({ text: String(r.text).slice(0, 140), src: word[String(r.source || '')] }));
   if (j.why) b.style.why = String(j.why).slice(0, 240);
-  return { by: 'ai', set: setKeys, fonts: j.fonts || {} };
+  // hard rules and the brand's own layouts
+  if (j.constraints && typeof j.constraints === 'object') b.style.constraints = { textOnPhoto: j.constraints.textOnPhoto !== false, patterns: j.constraints.patterns !== false, avoid: Array.isArray(j.constraints.avoid) ? j.constraints.avoid.map(String).slice(0, 4) : [] };
+  const ok = validDesigns(j.designs, styleOf(b).constraints);
+  if (ok && !typedByTeam(b, 'designs')) { b.style.designs = ok; b.styleSrc.designs = 'brand PDF'; setKeys.push('designs'); }
+  else if (!typedByTeam(b, 'designs')) { delete b.style.designs; b.styleSrc.designs = 'composed from the rules'; }
+  return { by: 'ai', set: setKeys, fonts: j.fonts || {}, colors: j.colors || null };
 }
 const typedByTeam = (b, k) => (b.styleSrc || {})[k] === 'typed by team';
 function set(b, k, v) { b.style = b.style || {}; b.style[k] = v; }

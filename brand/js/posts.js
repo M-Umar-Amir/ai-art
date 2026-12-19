@@ -8,7 +8,9 @@ import { styleOf, radiusOf, marginOf, weightOf, trackOf, caseOf, styleBrief, ARR
 // the arrangements (style.js); which ones a brand uses comes from its Look & feel rules
 export const LAYOUTS = ARRANGEMENTS;
 export const THEMES = [['brand', 'Brand colour'], ['light', 'Light'], ['dark', 'Dark']];
-export const needsPhoto = (layout) => ['photo', 'split', 'product', 'frame', 'band', 'inset'].includes(layout);
+const LEGACY_PHOTO = ['photo', 'split', 'product', 'frame', 'band', 'inset'];
+// does this layout show a photo? (pass B for the brand's own designs)
+export const needsPhoto = (layout, B) => { const S = B && SOf(B); const d = S && S.designs && S.designs.find((x) => x.id === layout); return d ? !!d.square.photo : LEGACY_PHOTO.includes(layout); };
 
 // The picture for a post: an AI background (spec.bg), a chosen photo (spec.photo = asset id) or the n-th brand photo.
 export async function postPhoto(B, spec, n = 0) {
@@ -49,7 +51,7 @@ export function photoIn(ctx, B, photo, x, y, w, h, o = {}) {
   ctx.beginPath();
   if (shape === 'circle') { const d = Math.min(w, h); ctx.arc(x + w / 2, y + h / 2, d / 2, 0, Math.PI * 2); }
   else if (shape === 'arch') { ctx.moveTo(x, y + h); ctx.lineTo(x, y + w / 2); ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); ctx.lineTo(x + w, y + h); ctx.closePath(); }
-  else if (shape === 'rounded') ctx.roundRect(x, y, w, h, Math.max(radiusOf(S, k * 0.25), k * 0.03));
+  else if (shape === 'rounded') ctx.roundRect(x, y, w, h, o.radius != null ? o.radius : Math.max(radiusOf(S, k * 0.25), k * 0.03));
   else ctx.rect(x, y, w, h);
   ctx.clip();
   if (S.photoTreat === 'mono' || S.photoTreat === 'duotone') ctx.filter = 'grayscale(1) contrast(1.08)';
@@ -163,6 +165,8 @@ export function drawPost(ctx, B, spec, W, H, o = {}) {
   const P = B.P, photo = o.photo || null, anim = o.anim, S = SOf(B);
   const ar = W / H, min = Math.min(W, H);
   if (ar > 2.6 || ar < 0.42) return drawBanner(ctx, B, spec, W, H, o);
+  const des = designFor(S, spec.layout, !!photo);
+  if (des) return drawDesign(ctx, B, des, spec, W, H, o);
   const u = min / 100, m = min * marginOf(S);
   const layout = needsPhoto(spec.layout) && !photo ? 'type' : spec.layout || 'type';
   const C = colorsFor(B, spec.theme || S.themes[0]);
@@ -286,6 +290,104 @@ export function drawPost(ctx, B, spec, W, H, o = {}) {
   ctx.restore();
 }
 
+// ---------- the brand's own designs (designs.js) ----------
+// the brand's design for a layout key; old arrangement names (saved posts, video and spot scenes) map to the nearest kind
+const LEGACY_KIND = { photo: 'photo', split: 'split', band: 'split', frame: 'split', inset: 'card', product: 'card', type: 'type', statement: 'statement', announce: 'announce' };
+export function designFor(S, layout, hasPhoto = true) {
+  const ds = S && S.designs;
+  if (!ds || !ds.length) return null;
+  let d = ds.find((x) => x.id === layout);
+  if (!d && LEGACY_KIND[layout]) {
+    const k = LEGACY_KIND[layout];
+    d = ds.find((x) => x.kind === k) || (['photo', 'split', 'card'].includes(k) ? ds.find((x) => x.square.photo) : ds.find((x) => !x.square.photo));
+  }
+  d = d || ds[0];
+  if (d.square.photo && !hasPhoto) {
+    // no picture: the brand's nearest design without one (a statement stays a statement)
+    d = ds.find((x) => !x.square.photo && x.kind === (d.kind === 'statement' ? 'statement' : 'type')) || ds.find((x) => !x.square.photo) || d;
+  }
+  return d;
+}
+// the layouts to offer in pickers: the brand's own designs, or the arrangements for an older project
+export function layoutList(B) {
+  const S = SOf(B);
+  return S.designs && S.designs.length ? S.designs.map((d) => [d.id, d.name]) : LAYOUTS.filter(([k]) => S.layouts.includes(k));
+}
+const logoBgCache = new WeakMap();
+const readable = (bg, P) => (contrast(bg, '#FFFFFF') >= contrast(bg, P.ink) ? '#FFFFFF' : P.ink);
+function drawDesign(ctx, B, d, spec, W, H, o = {}) {
+  const P = B.P, S = SOf(B), photo = o.photo || null, anim = o.anim, ar = W / H, min = Math.min(W, H), u = min / 100;
+  const v = ar > 1.25 ? d.wide : ar < 0.8 ? d.tall : d.square;
+  const R = (b) => b && [b[0] * W, b[1] * H, b[2] * W, b[3] * H];
+  const col = (r) => P[r] || P.primary;
+  const bg = col(d.bg);
+  const m = min * marginOf(S);
+  ctx.save();
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (d.motif && S.motif !== 'none' && B.device !== 'none') device(ctx, B.device, W * 0.5, H * 0.5, W * 0.5, H * 0.5, [mix(bg, readable(bg, P), 0.1), mix(bg, P.accent, 0.4)], S.motifAmount === 'bold' ? 0.9 : 0.5, 2);
+  const pb = photo ? R(v.photo) : null, tb = R(v.text), nb = R(v.panel);
+  if (pb) {
+    photoIn(ctx, B, photo, pb[0], pb[1], pb[2], pb[3], { shape: d.photoShape === 'rect' ? 'full' : d.photoShape, radius: d.photoRadius * Math.min(pb[2], pb[3]), zoom: zoomOf(anim) });
+    if (d.scrim && !nb) {
+      const low = tb[1] + tb[3] / 2 > pb[1] + pb[3] / 2;
+      scrim(ctx, pb[0], low ? tb[1] - tb[3] * 0.5 : pb[1], pb[2], low ? pb[1] + pb[3] - (tb[1] - tb[3] * 0.5) : tb[1] + tb[3] * 1.4 - pb[1], P.ink, low ? 0 : 0.85, low ? 0.85 : 0);
+    }
+  }
+  if (nb) {
+    const pr = reveal(anim, 0);
+    withAlpha(ctx, anim ? Math.max(0.0001, pr.a) : 1, 0, H, () => { ctx.fillStyle = col(d.panelFill); rr(ctx, nb[0], nb[1], nb[2], nb[3], d.panelRadius * Math.min(nb[2], nb[3])); ctx.fill(); });
+  }
+  for (const l of d.lines) {
+    const t = Math.max(2, l.weight * min);
+    ctx.fillStyle = col(l.color);
+    if (l.edge === 'top') ctx.fillRect(0, 0, W, t); else if (l.edge === 'bottom') ctx.fillRect(0, H - t, W, t);
+    else if (l.edge === 'left') ctx.fillRect(0, 0, t, H); else ctx.fillRect(W - t, 0, t, H);
+  }
+  // what is under the words and the logo decides their colours
+  const inBox = (b, x, y) => b && x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3];
+  const underAt = (x, y) => (inBox(nb, x, y) ? col(d.panelFill) : inBox(pb, x, y) ? P.ink : bg);
+  const under = underAt(tb[0] + tb[2] / 2, tb[1] + tb[3] / 2);
+  const fg = readable(under, P);
+  const acc = [col(d.accent), P.primary, P.secondary, P.accent].find((c) => contrast(c, under) >= 2.6) || fg;
+  const C = { bg: under, fg, sub: mix(fg, under, 0.22), acc, onAcc: onColor(acc, P.ink), dev: [mix(under, fg, 0.1), mix(under, P.accent, 0.4)] };
+  let [tx, ty, tw, th] = tb;
+  if (d.quote) {
+    const q = Math.min(u * 24, th * 0.5);
+    ctx.save(); ctx.globalAlpha *= anim ? reveal(anim, 0).a : 1;
+    text(ctx, '“', d.align === 'center' ? tx + tw / 2 : tx - u, ty - q * 0.1, { fam: B.F.h, size: q, weight: 700, color: C.acc, align: d.align === 'center' ? 'center' : 'left' });
+    ctx.restore();
+    ty += q * 0.62; th -= q * 0.62;
+  }
+  copyBlock(ctx, B, d.quote ? { ...spec, tag: '', cta: '' } : spec, tx, ty, tw, th, C, { u, anim, H, align: d.align, valign: d.valign, max: u * (d.kind === 'type' ? 12 : 10), maxLines: d.kind === 'statement' ? 6 : 4, noTag: d.quote });
+  // the logo where this design puts it
+  const lh = Math.max(u * 6, min * 0.075), lw = Math.min(W * d.logoSize, min * 0.42);
+  const ax = d.logo[1] === 'l' ? 0 : d.logo[1] === 'r' ? 1 : 0.5, top = d.logo[0] === 't';
+  let lx = ax === 0 ? m : ax === 1 ? W - m - lw : (W - lw) / 2, ly = top ? m : H - m - lh;
+  if (nb && lx < nb[0] + nb[2] && lx + lw > nb[0] && ly < nb[1] + nb[3] && ly + lh > nb[1]) {
+    // on a panel: keep the logo inside the panel's padding
+    const pad = Math.min(nb[2], nb[3]) * 0.09;
+    lx = Math.min(Math.max(lx, nb[0] + pad), nb[0] + nb[2] - pad - lw);
+    ly = Math.min(Math.max(ly, nb[1] + pad), nb[1] + nb[3] - pad - lh);
+  }
+  const cx = lx + lw * (ax === 1 ? 0.8 : ax === 0 ? 0.2 : 0.5), cy = ly + lh / 2;
+  let lbg = underAt(cx, cy);
+  const lkey = `${d.id}|${W}|${H}`, lcache = photo && (logoBgCache.get(photo) || logoBgCache.set(photo, new Map()).get(photo));
+  if (lcache && lcache.has(lkey)) lbg = lcache.get(lkey);
+  else if (inBox(pb, cx, cy) && !inBox(nb, cx, cy)) {
+    // on a photo: measure what is really behind the logo (once per photo and size), so a light sky gets the dark logo
+    try {
+      const t = ctx.getTransform(), sx = Math.max(0, Math.round(t.a * lx + t.e)), sy = Math.max(0, Math.round(t.d * ly + t.f));
+      const d = ctx.getImageData(sx, sy, Math.max(1, Math.round(lw * t.a)), Math.max(1, Math.round(lh * t.d))).data;
+      let r = 0, g = 0, bl = 0, n = 0;
+      for (let i = 0; i < d.length; i += 16) { r += d[i]; g += d[i + 1]; bl += d[i + 2]; n++; }
+      if (n) lbg = '#' + [r, g, bl].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+    } catch (e) { /* keep the guess */ }
+    if (lcache) lcache.set(lkey, lbg);
+  }
+  logoAt(ctx, B, lbg, lx, ly, lw, lh, ax, top ? 0 : 1, anim, H);
+  ctx.restore();
+}
+
 // Wide and tall ad sizes (leaderboards, mobile banners, skyscrapers).
 function drawBanner(ctx, B, spec, W, H, o) {
   const P = B.P, photo = o.photo, S = SOf(B), C = colorsFor(B, spec.theme === 'photo' ? 'brand' : spec.theme || S.themes[0]), F = B.F;
@@ -336,7 +438,7 @@ export async function postIdeas(B, n = 9, extra = '') {
     const j = await aiText({
       json: true, purpose: 'volume', task: `${n} social posts`,
       system: 'You are the senior copywriter at a creative studio. You write short, specific social copy in the brand\'s voice. Never invent prices, discounts, awards, numbers, statistics, testimonials or reviews. Use only facts from the brief.',
-      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location, website: b.contact && b.contact.website })}\n${extra}\nTHE BRAND'S LOOK AND FEEL RULES (follow them):\n${styleBrief(S)}\nWrite ${n} different social posts as JSON {"posts":[...]}. Each post: {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "tag": one word or "", "layout": one of ${S.layouts.join(', ')}, "theme": one of ${S.themes.join(', ')} (the first is the brand's main background: use it most), "caption": the post caption, max 45 words, with up to 3 hashtags}. Plan each design as the brand's designer would: pick the arrangement that suits the message within the rules; mix them. "statement" suits a value or belief, "product", "split", "inset" and "band" suit offers, "announce" suits news.`,
+      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location, website: b.contact && b.contact.website })}\n${extra}\nTHE BRAND'S LOOK AND FEEL RULES (follow them):\n${styleBrief(S)}\nWrite ${n} different social posts as JSON {"posts":[...]}. Each post: {"headline": max 7 words, "sub": max 16 words, "cta": max 3 words, "tag": one word or "", "layout": one of ${S.designs && S.designs.length ? S.designs.map((d) => `${d.id} (${d.name}${d.use ? `; suits ${d.use}` : `; ${d.kind}`}${d.square.photo ? '; with a photo' : '; words only'})`).join(', ') : S.layouts.join(', ')}, "theme": one of ${S.themes.join(', ')} (the first is the brand's main background: use it most), "caption": the post caption, max 45 words, with up to 3 hashtags}. Plan each design as the brand's designer would: pick the layout that suits the message; use every layout at least once and mix them; most posts should show a photo. A statement layout suits a value or belief, photo layouts suit offers and stories, an announcement suits news.`,
     });
     const posts = (j.posts || []).filter((x) => x && x.headline).slice(0, n).map((x) => clean(x, S));
     if (posts.length) return { posts, by: 'ai' };

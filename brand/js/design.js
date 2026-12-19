@@ -3,7 +3,7 @@ import { $, html, raw, esc, ICON, toast, download, textBlob, slug, today, newCan
 import { brandContext, logoOn, contain, cover, text, fit, device, mix, tint, rgba, onColor, contrast, cmyk, hexToRgb, rr, toSize } from './kit.js';
 import { pagesPDF, printPDF, renderPreview, zipBlob, pngOf, jpgOf } from './exporter.js';
 import { aiText, NoAI, usingAI, toolName, noteFallback } from './providers.js';
-import { drawPost, LAYOUTS, postPhoto, needsPhoto, photoIn } from './posts.js';
+import { drawPost, LAYOUTS, postPhoto, needsPhoto, photoIn, layoutList, designFor } from './posts.js';
 import { styleOf, caseOf, weightOf, trackOf, radiusOf, styleBrief, STYLE_FIELDS, ARRANGEMENTS } from './style.js';
 import { stationeryItems } from './identity.js';
 
@@ -218,7 +218,7 @@ function bookPages(B, W, ctx) {
       c.beginPath(); c.rect(0, 0, tw * k10, tw * 1.25 * k10); c.clip();
       drawPost(c, B, sp, tw * k10, tw * 1.25 * k10, { photo: B.photos[i % Math.max(1, B.photos.length)] || null });
       c.restore();
-      body(c, (ARRANGEMENTS.find((a) => a[0] === k) || [k, k])[1], x, m + 28 + tw * 1.25, { pt: 7, color: P.muted, maxW: tw });
+      body(c, (layoutList(B).find((a) => a[0] === k) || [k, k])[1], x, m + 28 + tw * 1.25, { pt: 7, color: P.muted, maxW: tw });
     });
     if (S.mood.length) body(c, `Mood: ${S.mood.join(', ')}`, gx, m + 36 + tw * 1.25, { pt: 8, maxW: gw });
   });
@@ -330,6 +330,8 @@ async function bookTab(view, ctx) {
 // =====================================================================================================
 function sampleSpec(B, layout, i) {
   const S = B.S || styleOf(B.brief);
+  const d = designFor(S, layout);
+  const key = d && d.id === layout ? ({ card: 'product', photo: 'photo', split: 'split', type: 'type', statement: 'statement', announce: 'announce' })[d.kind] : layout;
   const b = B.brief, offer = (b.offers || [])[i % Math.max(1, (b.offers || []).length)] || b.name;
   const map = {
     photo: { headline: b.tagline || b.name, sub: b.summary, cta: 'Find out more' },
@@ -342,7 +344,7 @@ function sampleSpec(B, layout, i) {
     band: { headline: offer, sub: b.summary, cta: 'Find out more' },
     inset: { headline: b.tagline || offer, sub: b.summary, cta: 'Learn more' },
   };
-  return { layout, theme: S.themes[i % 3 === 2 ? 1 : 0], ...(map[layout] || map.type) };
+  return { layout, theme: S.themes[i % 3 === 2 ? 1 : 0], ...(map[key] || map.type) };
 }
 const SLIDES = ['title', 'section', 'content', 'photo', 'closing'];
 function drawSlide(c, B, kind, W, H, photo) {
@@ -394,7 +396,7 @@ function flyerItem(B) {
     const k = 10; // draw the post engine in mm by scaling
     c.save(); c.scale(1 / k, 1 / k);
     c.fillStyle = B.P.primary; c.fillRect(-30, -30, (w + 6) * k, (h + 6) * k);
-    drawPost(c, B, { layout: ph ? (B.S.layouts.includes('photo') ? 'photo' : B.S.layouts.find(needsPhoto) || 'type') : 'type', theme: B.S.themes[0], headline: B.brief.tagline || B.name, sub: B.brief.summary || 'Your message here', cta: siteOf(B.brief.contact.website) || 'Find out more' }, w * k, h * k, { photo: ph });
+    drawPost(c, B, { layout: ph ? 'photo' : 'type', theme: B.S.themes[0], headline: B.brief.tagline || B.name, sub: B.brief.summary || 'Your message here', cta: siteOf(B.brief.contact.website) || 'Find out more' }, w * k, h * k, { photo: ph });
     c.restore();
   } };
 }
@@ -404,9 +406,9 @@ async function templatesTab(view, ctx) {
   view.innerHTML = String(html`
     <div class="stack-lg">
       <section class="card">
-        <div class="card-h"><div><h2 class="h2">Social templates</h2><p>${B.S.layouts.length} arrangements built from this brand's Look &amp; feel rules (set in step 1), not a fixed template. Step 3 fills them with real posts; these show the system with sample words.</p></div>
+        <div class="card-h"><div><h2 class="h2">Social templates</h2><p>${layoutList(B).length} layouts of this brand's own, ${B.S.designsBy === 'guidelines' ? 'designed from its guideline pages' : 'composed from its Look &amp; feel rules'} (step 0), not a shared template. Step 3 fills them with real posts; these show the system with sample words.</p></div>
           <button class="btn primary" type="button" data-act="pack">${raw(ICON.down)} Download the template pack</button></div>
-        <div class="grid" style="--min:200px">${LAYOUTS.filter(([k]) => B.S.layouts.includes(k)).map(([k, label]) => html`<div class="tile"><div class="thumb plain" data-lay="${k}" style="min-height:200px;padding:12px"></div><div class="tile-h"><b>${label}</b>${needsPhoto(k) && !B.photos.length ? html`<small>Needs a photo</small>` : ''}</div></div>`)}</div>
+        <div class="grid" style="--min:200px">${layoutList(B).map(([k, label]) => html`<div class="tile"><div class="thumb plain" data-lay="${k}" style="min-height:200px;padding:12px"></div><div class="tile-h"><b>${label}</b>${needsPhoto(k, B) && !B.photos.length ? html`<small>Needs a photo</small>` : ''}</div></div>`)}</div>
       </section>
       <section class="card">
         <div class="card-h"><div><h2 class="h2">Presentation slides</h2><p>16:9 slides for pitches and reports.</p></div></div>
@@ -417,12 +419,12 @@ async function templatesTab(view, ctx) {
         <div class="thumb shadowed plain" id="flyer" style="max-width:280px;min-height:200px"></div>
       </section>
     </div>`);
-  for (const [k] of LAYOUTS.filter(([x]) => B.S.layouts.includes(x))) {
+  for (const [k, , i] of layoutList(B).map((l, i) => [l[0], l[1], i])) {
     const box = view.querySelector(`[data-lay="${k}"]`);
     const sq = newCanvas(540, 540), st = newCanvas(304, 540);
-    const spec = sampleSpec(B, k, LAYOUTS.findIndex((l) => l[0] === k));
-    drawPost(sq.getContext('2d'), B, spec, 540, 540, { photo: await postPhoto(B, {}, LAYOUTS.findIndex((l) => l[0] === k)) });
-    drawPost(st.getContext('2d'), B, spec, 304, 540, { photo: await postPhoto(B, {}, LAYOUTS.findIndex((l) => l[0] === k)) });
+    const spec = sampleSpec(B, k, i);
+    drawPost(sq.getContext('2d'), B, spec, 540, 540, { photo: await postPhoto(B, {}, i) });
+    drawPost(st.getContext('2d'), B, spec, 304, 540, { photo: await postPhoto(B, {}, i) });
     [sq, st].forEach((c) => { c.style.height = '150px'; c.style.width = 'auto'; c.style.borderRadius = '6px'; });
     const wrap = document.createElement('div'); wrap.className = 'row'; wrap.style.gap = '8px'; wrap.style.justifyContent = 'center'; wrap.append(sq, st); box.append(wrap);
   }
@@ -444,11 +446,11 @@ async function templatesTab(view, ctx) {
 }
 async function templateFiles(B) {
   const n = slug(B.name), out = [];
-  for (const [k] of LAYOUTS.filter(([x]) => B.S.layouts.includes(x))) {
-    const i = LAYOUTS.findIndex((l) => l[0] === k), spec = sampleSpec(B, k, i), photo = await postPhoto(B, {}, i);
-    for (const [W, H, s] of [[1080, 1080, 'square'], [1080, 1350, 'portrait'], [1080, 1920, 'story']]) {
+  for (const [k, label, i] of layoutList(B).map((l, i) => [l[0], l[1], i])) {
+    const spec = sampleSpec(B, k, i), photo = await postPhoto(B, {}, i);
+    for (const [W, H, s] of [[1080, 1080, 'square'], [1080, 1350, 'portrait'], [1080, 1920, 'story'], [1920, 1080, 'landscape']]) {
       const c = newCanvas(W, H); drawPost(c.getContext('2d'), B, spec, W, H, { photo });
-      out.push({ name: `templates/social/${n}-${k}-${s}.png`, data: await pngOf(c) });
+      out.push({ name: `templates/social/${n}-${String(i + 1).padStart(2, '0')}-${slug(label)}-${s}.png`, data: await pngOf(c) });
     }
   }
   const slides = SLIDES.map((k) => async (c, { w, h }) => { c.save(); c.scale(w / 1920, h / 1080); drawSlide(c, B, k, 1920, 1080, B.photos[1] || B.photos[0]); c.restore(); });

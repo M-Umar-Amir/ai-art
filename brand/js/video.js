@@ -6,7 +6,7 @@ import { aiText, EDGE_VOICES, toolName, noteFallback } from './providers.js';
 import { handoffVideo } from './handoff.js';
 import { paygVideo } from './payg.js';
 import { postIdeas, postPhoto, needsPhoto, LAYOUTS, THEMES } from './posts.js';
-import { FORMATS, renderPiece, voiceLines, sceneStill, extOf, pickMime } from './motion.js';
+import { FORMATS, renderPiece, voiceLines, sceneStill, extOf, pickMime, canEncode } from './motion.js';
 import { choosePicture } from './images.js';
 
 export async function render(view, ctx) {
@@ -14,11 +14,11 @@ export async function render(view, ctx) {
   view.innerHTML = '<p class="muted"><span class="spin"></span> Setting up the video pieces…</p>';
   const B = await brandContext(p);
   if (!V.items.length) { V.items = await defaultPieces(B, p); ctx.save(); }
-  const canRecord = !!pickMime();
+  const canRecord = canEncode() || !!pickMime();
   view.innerHTML = String(html`
     <div class="stack-lg">
       ${canRecord ? '' : html`<div class="notice bad"><span><b>This browser cannot record video.</b> Open the studio in Chrome or Edge on a computer to make the videos.</span></div>`}
-      <div class="notice"><span>${raw(ICON.play)}</span><span>Videos record in real time: a 15-second reel takes about 15 seconds. <b>Keep this tab open and in front while it records.</b> Voice: ${toolName('voice')}. ${/mp4/.test(pickMime()) ? 'Files come out as MP4.' : 'This browser records WebM; convert to MP4 for platforms that need it.'}</span></div>
+      <div class="notice"><span>${raw(ICON.play)}</span><span>${canEncode() ? html`Videos are built frame by frame into an MP4, so nothing is dropped even if this tab is in the background. A 15-second reel takes about half a minute.` : html`Videos record in real time: a 15-second reel takes about 15 seconds. <b>Keep this tab open and in front while it records.</b> ${/mp4/.test(pickMime()) ? 'Files come out as MP4.' : 'This browser records WebM; convert to MP4 for platforms that need it.'}`} Voice: ${toolName('voice')}.</span></div>
       <div class="stack-lg" id="pieces"></div>
       <div class="row"><button class="btn" type="button" data-act="add-reel">${raw(ICON.plus)} Add a reel</button><button class="btn" type="button" data-act="add-motion">${raw(ICON.plus)} Add a motion post</button><button class="btn" type="button" data-act="add-sting">${raw(ICON.plus)} Add a logo sting</button></div>
     </div>`);
@@ -181,7 +181,7 @@ async function record(it, ctx, B, el, rerender) {
       status.textContent = 'Making the voice-over…';
       voBlobs = await voiceLines(it.scenes, it.vname, (i) => { status.textContent = `Voice line ${i + 1}…`; }, it.title);
     }
-    status.textContent = 'Recording: keep this tab in front';
+    status.textContent = canEncode() ? 'Building the video frame by frame…' : 'Recording: keep this tab in front';
     const mood = personality(B.brief);
     const r = await renderPiece(B, { ...it, scenes: it.voice ? it.scenes : it.scenes.map((x) => ({ ...x, vo: it.captions ? x.vo : '' })), mood }, { voBlobs, onProgress: (k) => { bar.style.width = `${Math.round(k * 100)}%`; } });
     if (it.out) deleteAsset(it.out.asset);

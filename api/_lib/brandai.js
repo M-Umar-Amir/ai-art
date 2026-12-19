@@ -51,11 +51,11 @@ function videoCost(p, seconds, res = '1080p') {
 const speechCost = (p, chars) => num(p && (p.speech_input_character_cost || p.input)) * chars;
 
 // ---- the four jobs; `ai` is the AI SDK module (tests pass a fake) ----
-// images: up to 8 data URLs (pages of a brand guidelines PDF, a website screenshot) the model looks at with the prompt
+// images: up to 10 data URLs (the chosen pages of a brand guidelines PDF, a website screenshot) the model looks at with the prompt
 async function text(ai, { system, prompt, json, purpose, maxTokens, tier, images }) {
   const T = tierOf(tier), model = purpose === 'volume' && !(images && images.length) ? T.volume : T.text;
   const sys = String(system || '') + (json ? '\nReply with one JSON object only, no other text.' : '');
-  const pics = (Array.isArray(images) ? images : []).filter((u) => /^data:image\/(jpeg|png|webp);base64,/.test(String(u))).slice(0, 8);
+  const pics = (Array.isArray(images) ? images : []).filter((u) => /^data:image\/(jpeg|png|webp);base64,/.test(String(u))).slice(0, 10);
   const input = pics.length
     ? { messages: [{ role: 'user', content: [...pics.map((u) => ({ type: 'image', image: u })), { type: 'text', text: String(prompt || '') }] }] }
     : { prompt: String(prompt || '') };

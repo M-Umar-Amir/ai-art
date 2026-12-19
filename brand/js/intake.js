@@ -2,8 +2,9 @@
 import { $, html, raw, ICON, toast, pickFile, blobImage, canvasBlob, fetchRemoteImage, debounce } from './util.js';
 import { putAsset, assetURL, assetImage, deleteAsset, getSettings } from './store.js';
 import { BRIEF_FIELDS, CONTACT_FIELDS, SOCIAL_FIELDS, gapQuestions } from './model.js';
-import { readWebsite, readPDF, rulesFromSite, rulesFromPDF, sourceText, resolveFont, renderPage } from './readers.js';
-import { cleanLogo, assignRoles, paletteOf, normHex, contrast, dropBrandCache, fontsOf, DEVICES, deviceFor, looksLikePhoto } from './kit.js';
+import { readWebsite, readPDF, rulesFromSite, rulesFromPDF, sourceText, resolveFont, renderPage, choosePdfPages } from './readers.js';
+import { cleanLogo, assignRoles, paletteOf, normHex, contrast, dropBrandCache, fontsOf, DEVICES, deviceFor, looksLikePhoto, dist, brandContext } from './kit.js';
+import { drawPost } from './posts.js';
 import { FONTS, fontMeta, ensureFont, stack, catOf } from './fonts.js';
 import { aiText, usingAI, toolName } from './providers.js';
 import { stockDialog, pickPictures, cropDialog } from './pickers.js';
@@ -28,6 +29,7 @@ export async function render(view, ctx) {
           </div>
         </div>
         <div class="log" id="log" aria-live="polite" style="margin-top:16px"></div>
+        <div id="pdfPages"></div>
       </section>
 
       <section class="card" aria-labelledby="brH">
@@ -51,7 +53,7 @@ export async function render(view, ctx) {
     </div>`);
 
   const log = (msg, kind = '') => { const el = document.createElement('div'); el.className = kind; el.textContent = msg; $('#log').append(el); $('#log').scrollTop = 1e6; };
-  const refresh = () => { drawFields(ctx); drawContacts(ctx); drawLogo(ctx); drawColors(ctx); drawFonts(ctx); drawLook(ctx); drawPhotos(ctx); drawQuestions(ctx); };
+  const refresh = () => { drawPdfPages(ctx); drawFields(ctx); drawContacts(ctx); drawLogo(ctx); drawColors(ctx); drawFonts(ctx); drawLook(ctx); drawPhotos(ctx); drawQuestions(ctx); };
   refresh();
 
   // ---- sources ----
@@ -114,8 +116,16 @@ async function runPdf(ctx, file, log, refresh) {
     delete pdf._doc;
     p.source.pdf = file.name;
     p.extract = p.extract || {};
-    p.extract.pdf = { ...pdf, thumbs: pdf.thumbs.slice(0, 24) };
+    const photos = pdf._photos || [];
+    delete pdf._photos;
+    p.extract.pdf = pdf;
     rulesFromPDF(p.brief, pdf);
+    // the brand's own photographs, taken out of the PDF's photo pages (only when the brief has none yet)
+    if (photos.length && !p.brief.photos.length) {
+      for (const ph of photos) p.brief.photos.push({ asset: await putAsset(p.id, await canvasBlob(ph.canvas, 'image/jpeg', 0.9), { kind: 'photo', name: `pdf-page-${ph.page}.jpg` }), from: `PDF page ${ph.page}`, credit: '', use: true });
+      p.brief.sources.photos = 'brand PDF';
+      log(`${photos.length} photos taken from the PDF (untick any that should not be used)`, 'ok');
+    }
     if (p.brief.name && (!p.name || p.name === 'New brand')) p.name = p.brief.name;
     await afterRead(ctx, log);
     log('The brief is filled in from the PDF. To take the logo or a photo from a page, use "Crop from the PDF".', 'ok');
@@ -127,6 +137,20 @@ async function runPdf(ctx, file, log, refresh) {
     $('#pdfLabel').textContent = p.source.pdf ? `Read: ${p.source.pdf}. Add another PDF` : 'Choose a PDF or drop it here';
     ctx.touch(); ctx.refreshSide(); refresh();
   }
+}
+// The PDF pages the studio chose (brand pages for the AI, colours and fonts; photo pages for photographs). The team can change them.
+function drawPdfPages(ctx) {
+  const box = $('#pdfPages'), ex = ctx.p.extract && ctx.p.extract.pdf;
+  if (!box) return;
+  if (!ex || !Array.isArray(ex.picked) || !ex.picked.length) { box.innerHTML = ''; return; }
+  const th = new Map((ex.thumbs || []).map((t) => [t.page, t.url]));
+  const tile = (pk) => html`<figure style="margin:0;width:120px"><img alt="Page ${pk.page}" src="${th.get(pk.page) || ''}" style="width:120px;border-radius:6px;border:1px solid var(--line);display:block"><figcaption class="small muted" style="margin-top:4px"><b>Page ${pk.page}</b><br>${pk.why}</figcaption></figure>`;
+  const brand = ex.picked.filter((x) => x.kind === 'brand'), photo = ex.picked.filter((x) => x.kind === 'photo');
+  box.innerHTML = String(html`<div class="stack" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between"><span class="label">Pages used from the PDF (${brand.length} of ${ex.pages})</span><button class="btn sm" type="button" data-act="pdf-pages">Change pages</button></div>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start">${brand.map(tile)}</div>
+    ${photo.length ? html`<span class="label">Photo pages</span><div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start">${photo.map(tile)}</div>` : ''}
+  </div>`);
 }
 // After any source: logo, colours, fonts, photos, questions (each only where the team has not set it).
 async function afterRead(ctx, log) {
@@ -300,24 +324,57 @@ async function lookFromGuidelines(ctx) {
     const f = await resolveFont(name).catch(() => null);
     if (f) { b.fonts[k] = f.family; b.sources.fonts = `the brand guidelines (${name}${f.exact ? '' : `, nearest free font ${f.family}`})`; }
   }
+  // colour roles as the guidelines use them, but only colours really measured in the PDF or logo (snapped to the measured value)
+  if (r.colors && b.sources.colors !== 'typed by team') {
+    const ex = p.extract || {}, seen = [];
+    ((ex.pdf && ex.pdf.cands) || []).forEach((c) => (c.cols || []).forEach((k) => seen.push({ hex: k.hex, from: `PDF page ${c.page}` })));
+    ((ex.pdf && ex.pdf.colors) || []).concat((ex.site && ex.site.colors) || []).forEach((c) => seen.push({ hex: c.hex, from: c.from }));
+    b.colors.filter((c) => /logo/.test(c.from || '')).forEach((c) => seen.push({ hex: c.hex, from: 'logo' }));
+    const next = b.colors.map((c) => ({ ...c }));
+    let changed = 0;
+    for (const role of ['primary', 'secondary', 'accent', 'ink', 'paper']) {
+      const want = normHex(r.colors[role] || '');
+      if (!want) continue;
+      const near = seen.map((x) => ({ ...x, d: dist(x.hex, want) })).sort((a, c) => a.d - c.d)[0];
+      if (!near || near.d > 12) continue;
+      const i = next.findIndex((c) => c.role === role);
+      const entry = { hex: normHex(near.hex), role, from: `${near.from} (role from the guidelines)` };
+      if (i >= 0) { if (dist(next[i].hex, entry.hex) > 3) { next[i] = entry; changed++; } } else { next.push(entry); changed++; }
+    }
+    if (changed) { b.colors = next; b.sources.colors = 'the brand guidelines and the PDF pages'; }
+  }
   dropBrandCache();
   return r;
 }
 function drawLook(ctx) {
   const b = ctx.p.brief, S = styleOf(b), src = b.styleSrc || {};
+  setTimeout(() => drawDesignTiles(ctx), 0);
   const tag = (k) => { const s = src[k]; return s ? html`<span class="src${/AI/.test(s) ? ' ai' : ''}">${s === 'typed by team' ? 'set by the team' : `from ${s}`}</span>` : html`<span class="src">a first guess for the industry</span>`; };
   $('#lookBox').innerHTML = String(html`
     <div class="card-h"><div><h2 class="h2" id="lfH">Look &amp; feel rules</h2><p>Every post, story, banner, video, brand-book page, slide and the website is drawn from these rules, not from a fixed template. They are read from the brand's own guidelines (website styles and PDF pages); change any of them.${b.style && b.style.why ? ` ${b.style.why}` : ''}</p></div>
       <button class="btn sm" type="button" data-act="look-read"${usingAI() ? '' : raw(' title="Needs an AI writer: uses the website styles only"')}>${raw(ICON.spark)} Read the rules from the guidelines</button></div>
     <div class="fields">${STYLE_FIELDS.map((f) => html`<div class="field"><label class="label" for="st_${f.k}">${f.label}</label>
       <select id="st_${f.k}" data-style="${f.k}">${f.opts.map(([v, l]) => html`<option value="${v}"${S[f.k] === v ? raw(' selected') : ''}>${l}</option>`)}</select>${tag(f.k)}</div>`)}</div>
-    <div class="field wide" style="margin-top:16px"><span class="label">Arrangements this brand uses</span>
-      <div class="row" style="gap:8px 16px;flex-wrap:wrap">${ARRANGEMENTS.map(([k, l]) => html`<label class="check"><input type="checkbox" data-arr="${k}"${S.layouts.includes(k) ? raw(' checked') : ''}><span>${l}</span></label>`)}</div></div>
+    <div class="field wide" style="margin-top:16px"><span class="label">This brand's layouts (${S.designs.length}) <span class="src${S.designsBy === 'guidelines' ? ' ai' : ''}">${S.designsBy === 'guidelines' ? 'designed by AI from the guideline pages: check them' : 'composed from these rules; "Read the rules" designs them from the guidelines'}</span></span>
+      <div class="row" id="lookDesigns" style="gap:12px;flex-wrap:wrap;align-items:flex-start">${S.designs.map((d) => html`<figure style="margin:0;width:132px"><canvas data-design="${d.id}" width="264" height="264" style="width:132px;height:132px;border-radius:6px;border:1px solid var(--line);display:block"></canvas><figcaption class="small muted" style="margin-top:4px">${d.name}</figcaption></figure>`)}</div></div>
     <div class="two" style="margin-top:16px">
       <label class="field"><span class="label">Mood words</span><input type="text" data-mood="1" value="${S.mood.join(', ')}" placeholder="for example calm, trusted, modern"></label>
       <label class="field"><span class="label">Brand rules, one per line</span><textarea rows="4" data-rules="1" placeholder="Logo always on white or brand blue&#10;Never stretch the logo">${S.rules.map((r) => r.text).join('\n')}</textarea>
         ${S.rules.length ? html`<small>${[...new Set(S.rules.map((r) => r.src).filter(Boolean))].map((x) => `from ${x}`).join(' · ')}</small>` : ''}</label>
     </div>`);
+}
+
+// small previews of the brand's own layouts, with sample words and the brand's first photo
+async function drawDesignTiles(ctx) {
+  const box = $('#lookDesigns');
+  if (!box) return;
+  const B = await brandContext(ctx.p);
+  const head = B.brief.tagline || B.name, sub = B.brief.summary || '';
+  box.querySelectorAll('canvas[data-design]').forEach((c, i) => {
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    try { drawPost(g, B, { layout: c.dataset.design, headline: head, sub, cta: 'Find out more', tag: '' }, c.width, c.height, { photo: B.photos.length ? B.photos[i % B.photos.length] : null }); } catch (e) { console.warn(e); }
+  });
 }
 
 // ---------- drawing the sections ----------
@@ -504,6 +561,18 @@ async function act(e, ctx, log, refresh) {
       await setLogo(ctx, l.svg ? new Blob([l.svg], { type: 'image/svg+xml' }) : await fetchRemoteImage(l.url), `website (${l.why})`, l.url || '');
       await pickColors(ctx, false);
       ctx.touch(); ctx.refreshSide(); drawLogo(ctx); drawColors(ctx);
+    }
+    if (a === 'pdf-pages') {
+      const ex = p.extract && p.extract.pdf;
+      if (!ex || !ex.thumbs) return;
+      const chosen = await pickPictures('Which pages show the brand best?', ex.thumbs.map((t) => ({ src: t.url, label: `Page ${t.page}` })), { multiple: true, note: 'Pick up to 10 pages: logo, colour, type and layout pages, and pages with the campaign idea. Pages left out are still read for facts, but the colours, fonts and Look & feel rules come from these.' });
+      if (!chosen.length) return;
+      const pages = chosen.slice(0, 10).map((i) => ex.thumbs[i].page).sort((x, y) => x - y);
+      if (!pdfDoc) toast('The page pictures for the AI update after you add the PDF again; the words and colours update now');
+      await choosePdfPages(pdfDoc, ex, pages, log);
+      if (b.sources.colors !== 'typed by team') await pickColors(ctx, false);
+      ctx.touch(); refresh();
+      toast('Pages changed. Press "Read the rules" in Look & feel to read them again.', 'good');
     }
     if (a === 'logo-pdf' || a === 'photo-pdf') {
       if (!pdfDoc) { toast('Add the PDF again to crop from it (PDFs are not kept after a reload)', 'bad'); return; }

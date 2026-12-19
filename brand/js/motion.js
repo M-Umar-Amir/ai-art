@@ -1,4 +1,4 @@
-// The motion renderer: scenes drawn on a canvas and recorded in real time with voice-over, music and captions.
+// The motion renderer: scenes drawn on a canvas, built frame by frame into an MP4 (or recorded live) with voice-over, music and captions.
 import { newCanvas } from './util.js';
 import { assetBlob } from './store.js';
 import { text, fit, contain, device, mix, rgba, logoOn, rr, onColor, contrast } from './kit.js';
@@ -112,7 +112,9 @@ export function drawEnd(ctx, B, W, H, t, spec = {}) {
     ctx.restore();
   }
 }
-function drawCaption(ctx, B, W, H, str, a) {
+function drawCaption(ctx, B, W, H, str, a, top = H) {
+  // the band under the picture, in the brand's darkest colour; the words centred in it
+  if (top < H) { ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = B.P.ink || '#0C0C0E'; ctx.fillRect(0, top, W, H - top); ctx.restore(); }
   if (!str || a <= 0) return;
   const min = Math.min(W, H), size = min * (W > H ? 0.038 : 0.042);
   const maxW = W * 0.84;
@@ -122,9 +124,8 @@ function drawCaption(ctx, B, W, H, str, a) {
   words.forEach((w) => { const t = line ? `${line} ${w}` : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; });
   if (line) lines.push(line);
   const show = lines.slice(-2), lh = size * 1.3;
-  const bw = Math.max(...show.map((l) => ctx.measureText(l).width)) + size * 1.2, bh = show.length * lh + size * 0.6;
-  const y = H * (W > H ? 0.86 : 0.74) - bh;
-  ctx.fillStyle = 'rgba(12,12,14,0.78)'; rr(ctx, (W - bw) / 2, y, bw, bh, size * 0.35); ctx.fill();
+  const bh = show.length * lh + size * 0.6;
+  const y = top < H ? top + (H - top - bh) / 2 : H * (W > H ? 0.86 : 0.74) - bh;
   ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   show.forEach((l, i) => ctx.fillText(l, W / 2, y + size * 0.3 + i * lh + size * 0.1));
   ctx.restore();
@@ -180,59 +181,191 @@ export async function voiceLines(scenes, voice, onStep, title = '') {
   return out;
 }
 
-// Build and record. piece: { format, scenes: [{ kind: 'sting' | 'post' | 'end', spec, dur, vo, photo }], captions, music: 'pad' | 'none' | assetId, mood }
-export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal } = {}) {
+// Build the video. Chrome and Edge build it frame by frame (WebCodecs): the picture and the sound are made separately and
+// joined into one MP4, so the tab may be hidden or slow and nothing is dropped (user 19 Dec 2026: the live recorder lost
+// the second half of a reel's picture while the sound ran on). Browsers without WebCodecs record live, as before.
+// piece: { format, scenes: [{ kind: 'sting' | 'post' | 'end', spec, dur, vo, photo }], captions, music: 'pad' | 'none' | assetId, mood }
+export const canEncode = () => !!(window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext);
+export async function renderPiece(B, piece, opts = {}) {
+  if (canEncode() && !opts.live) {
+    try { return await renderEncoded(B, piece, opts); } catch (e) {
+      if (/Stopped/.test(e.message)) throw e;
+      console.warn('Frame-by-frame video failed; recording live instead', e);
+    }
+  }
+  return renderLive(B, piece, opts);
+}
+
+// The caption band: when a piece has captions, the scenes are drawn above it and the words sit in it, never on the headline.
+const bandOf = (piece, W, H) => (piece.captions ? Math.round(H * (W > H ? 0.15 : W === H ? 0.14 : 0.1)) : 0);
+
+// scene timing, voice lines and pictures (shared by both ways of making the video)
+async function prepare(B, piece, ac, voBlobs) {
+  const vo = [];
+  for (let i = 0; i < piece.scenes.length; i++) {
+    const b = voBlobs[i];
+    vo.push(b ? await ac.decodeAudioData(await b.arrayBuffer()) : null);
+  }
+  const scenes = piece.scenes.map((s, i) => ({ ...s, dur: Math.max(s.dur || 3, vo[i] ? vo[i].duration + 0.9 : 0) }));
+  let t = 0;
+  for (const s of scenes) { s.start = t; t += s.dur - XF; }
+  const total = t + XF;
+  const vids = [];
+  for (let i = 0; i < scenes.length; i++) {
+    const s = scenes[i];
+    if (s.kind !== 'post') continue;
+    if (s.spec.clip) { s.vid = await clipVideo(s.spec.clip); if (s.vid) { vids.push(s.vid); s.img = s.vid; s.vidRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur)); continue; } }
+    s.img = s.spec.noPhoto ? null : await postPhoto(B, s.spec, i);
+  }
+  return { vo, scenes, total, vids };
+}
+
+// voice normalised, music ducked under it, a chime on stings, a gentle limiter; everything starts at startAt
+async function mixAudio(ac, out, piece, scenes, vo, startAt, total) {
+  const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.ratio.value = 4; lim.attack.value = 0.005; lim.release.value = 0.2;
+  const outG = ac.createGain(); outG.gain.value = 0.9;
+  lim.connect(outG).connect(out);
+  const music = ac.createGain(); music.gain.value = 0; music.connect(lim);
+  if (piece.music && piece.music !== 'none' && piece.music !== 'pad') {
+    const blob = await assetBlob(piece.music);
+    if (blob) { const src = ac.createBufferSource(); src.buffer = await ac.decodeAudioData(await blob.arrayBuffer()); src.connect(music); src.start(startAt); src.stop(startAt + total + 0.2); }
+  } else if (piece.music !== 'none') padMusic(ac, music, startAt, total + 0.5, piece.mood);
+  const mg = music.gain;
+  mg.setValueAtTime(0, startAt); mg.linearRampToValueAtTime(0.8, startAt + 0.8);
+  scenes.forEach((s, i) => {
+    if (!vo[i]) return;
+    let rms = 0; const ch = vo[i].getChannelData(0);
+    for (let j = 0; j < ch.length; j += 4) rms += ch[j] * ch[j];
+    rms = Math.sqrt(rms / (ch.length / 4)) || 0.1;
+    const g = ac.createGain(); g.gain.value = Math.min(4, 0.2 / rms);
+    const src = ac.createBufferSource(); src.buffer = vo[i]; src.connect(g).connect(lim);
+    const at = startAt + s.start + 0.35;
+    src.start(at);
+    mg.setTargetAtTime(0.22, at - 0.25, 0.12);
+    mg.setTargetAtTime(0.8, at + vo[i].duration + 0.05, 0.35);
+  });
+  scenes.forEach((s) => { if (s.kind === 'sting') chime(ac, lim, startAt + s.start + 0.6, piece.mood); });
+  mg.setTargetAtTime(0, startAt + total - 0.9, 0.25);
+}
+
+// one frame of the piece at a time (seconds); scenes above the caption band, the caption in it
+function framePainter(B, piece, scenes, W, H) {
+  const band = bandOf(piece, W, H), SH = H - band;
+  return (ctx, time) => {
+    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    let cap = '', capA = 0;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, SH); ctx.clip();
+    for (const s of scenes) {
+      const local = time - s.start;
+      if (local < 0 || local > s.dur) continue;
+      const a = s.start === 0 ? 1 : Math.min(1, local / XF);
+      ctx.save(); ctx.globalAlpha = a;
+      if (s.kind === 'sting') drawSting(ctx, B, W, SH, local, s.dur);
+      else if (s.kind === 'end') drawEnd(ctx, B, W, SH, local, s.spec);
+      else drawPost(ctx, B, s.spec, W, SH, { photo: s.img, anim: { time: local, dur: s.dur } });
+      ctx.restore();
+      if (piece.captions && s.vo && local > 0.3 && local < s.dur - XF) { cap = captionAt(s.vo, local - 0.3, s.dur - XF - 0.3); capA = Math.min(1, (local - 0.3) / 0.2, (s.dur - XF - local) / 0.2); }
+    }
+    ctx.restore();
+    if (band) drawCaption(ctx, B, W, H, cap, capA, SH);
+  };
+}
+
+const AVC = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc1.42001f'];
+async function pickAvc(W, H, bitrate) {
+  for (const codec of AVC) {
+    try { const r = await VideoEncoder.isConfigSupported({ codec, width: W, height: H, bitrate, framerate: FPS }); if (r.supported) return codec; } catch (e) { /* next */ }
+  }
+  return '';
+}
+async function pickAudio() {
+  for (const [codec, mux] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
+    try { const r = await AudioEncoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 }); if (r.supported) return { codec, mux }; } catch (e) { /* next */ }
+  }
+  return null;
+}
+// a filmed clip, moved to the frame the scene needs (a short clip plays a little slower, then holds its last frame)
+function seekClip(v, t) {
+  const want = Math.max(0, Math.min((v.duration || 0) - 0.04, t));
+  if (Math.abs(v.currentTime - want) < 0.004) return Promise.resolve();
+  return new Promise((ok) => { const d = () => { clearTimeout(tm); v.removeEventListener('seeked', d); ok(); }; const tm = setTimeout(d, 4000); v.addEventListener('seeked', d); v.currentTime = want; });
+}
+
+async function renderEncoded(B, piece, { voBlobs = [], onProgress, signal } = {}) {
+  const { W, H } = FORMATS[piece.format] || FORMATS['16:9'];
+  const bitrate = W * H > 2e6 ? 12e6 : 8e6;
+  const codec = await pickAvc(W, H, bitrate), au = await pickAudio();
+  if (!codec || !au) throw new Error('No H.264/AAC encoder in this browser');
+  const dec = new OfflineAudioContext(2, 48000, 48000);
+  const { vo, scenes, total, vids } = await prepare(B, piece, dec, voBlobs);
+  try {
+    // sound first: mixed faster than real time
+    const len = Math.ceil((total + 0.2) * 48000);
+    const oac = new OfflineAudioContext(2, len, 48000);
+    await mixAudio(oac, oac.destination, piece, scenes, vo, 0, total);
+    const buf = await oac.startRendering();
+    onProgress && onProgress(0.05, total);
+    const { Muxer, ArrayBufferTarget } = await import('/brand/vendor/mp4-muxer.mjs');
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: FPS }, audio: { codec: au.mux, sampleRate: 48000, numberOfChannels: 2 }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    let fail = null;
+    const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => { fail = e; } });
+    ae.configure({ codec: au.codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
+    const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+    for (let off = 0; off < len; off += 1024) {
+      const n = Math.min(1024, len - off), data = new Float32Array(n * 2);
+      data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((off * 1e6) / 48000), data });
+      ae.encode(ad); ad.close();
+    }
+    await ae.flush(); ae.close();
+    if (fail) throw fail;
+    // the picture, one frame at a time
+    const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { fail = e; } });
+    ve.configure({ codec, width: W, height: H, bitrate, framerate: FPS, avc: { format: 'avc' } });
+    const cv = newCanvas(W, H), ctx = cv.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    const paint = framePainter(B, piece, scenes, W, H);
+    const frames = Math.ceil(total * FPS), us = 1e6 / FPS;
+    for (let i = 0; i < frames; i++) {
+      if (signal && signal.aborted) throw new Error('Stopped');
+      if (fail) throw fail;
+      const time = i / FPS;
+      for (const s of scenes) {
+        if (!s.vid) continue;
+        const local = time - s.start;
+        if (local >= 0 && local <= s.dur) await seekClip(s.vid, local * s.vidRate);
+      }
+      paint(ctx, time);
+      const vf = new VideoFrame(cv, { timestamp: Math.round(i * us), duration: Math.round(us) });
+      ve.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
+      vf.close();
+      while (ve.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 4));
+      if (i % 6 === 0) { onProgress && onProgress(0.05 + 0.95 * (i / frames), total); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    await ve.flush(); ve.close();
+    if (fail) throw fail;
+    muxer.finalize();
+    onProgress && onProgress(1, total);
+    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), mime: 'video/mp4', seconds: total, W, H };
+  } finally {
+    vids.forEach((v) => { v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute('src'); });
+  }
+}
+
+// The old way: recorded in real time from the canvas (Safari, Firefox and older browsers).
+async function renderLive(B, piece, { voBlobs = [], onProgress, signal } = {}) {
   const mime = pickMime();
   if (!mime) throw new Error('This browser cannot record video. Use Chrome or Edge on a computer.');
   const { W, H } = FORMATS[piece.format] || FORMATS['16:9'];
   const ac = new AudioContext({ sampleRate: 48000 });
-  const vids = [];
+  let vids = [];
   try {
-    // voice lines -> durations
-    const vo = [];
-    for (let i = 0; i < piece.scenes.length; i++) {
-      const b = voBlobs[i];
-      vo.push(b ? await ac.decodeAudioData(await b.arrayBuffer()) : null);
-    }
-    const scenes = piece.scenes.map((s, i) => ({ ...s, dur: Math.max(s.dur || 3, vo[i] ? vo[i].duration + 0.9 : 0) }));
-    let t = 0;
-    for (const s of scenes) { s.start = t; t += s.dur - XF; }
-    const total = t + XF;
-    // pictures
-    for (let i = 0; i < scenes.length; i++) {
-      const s = scenes[i];
-      if (s.kind !== 'post') continue;
-      if (s.spec.clip) { s.vid = await clipVideo(s.spec.clip); if (s.vid) { vids.push(s.vid); s.img = s.vid; continue; } }
-      s.img = s.spec.noPhoto ? null : await postPhoto(B, s.spec, i);
-    }
-    // audio graph: voice normalised, music ducked under it, gentle limiter
+    const prep = await prepare(B, piece, ac, voBlobs);
+    const { vo, scenes, total } = prep; vids = prep.vids;
     const dest = ac.createMediaStreamDestination();
-    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.ratio.value = 4; lim.attack.value = 0.005; lim.release.value = 0.2;
-    const outG = ac.createGain(); outG.gain.value = 0.9;
-    lim.connect(outG).connect(dest);
-    const music = ac.createGain(); music.gain.value = 0; music.connect(lim);
     const startAt = ac.currentTime + 0.35;
-    if (piece.music && piece.music !== 'none' && piece.music !== 'pad') {
-      const blob = await assetBlob(piece.music);
-      if (blob) { const src = ac.createBufferSource(); src.buffer = await ac.decodeAudioData(await blob.arrayBuffer()); src.connect(music); src.start(startAt); src.stop(startAt + total + 0.2); }
-    } else if (piece.music !== 'none') padMusic(ac, music, startAt, total + 0.5, piece.mood);
-    const mg = music.gain;
-    mg.setValueAtTime(0, startAt); mg.linearRampToValueAtTime(0.8, startAt + 0.8);
-    scenes.forEach((s, i) => {
-      if (!vo[i]) return;
-      let rms = 0; const ch = vo[i].getChannelData(0);
-      for (let j = 0; j < ch.length; j += 4) rms += ch[j] * ch[j];
-      rms = Math.sqrt(rms / (ch.length / 4)) || 0.1;
-      const g = ac.createGain(); g.gain.value = Math.min(4, 0.2 / rms);
-      const src = ac.createBufferSource(); src.buffer = vo[i]; src.connect(g).connect(lim);
-      const at = startAt + s.start + 0.35;
-      src.start(at);
-      mg.setTargetAtTime(0.22, at - 0.25, 0.12);
-      mg.setTargetAtTime(0.8, at + vo[i].duration + 0.05, 0.35);
-    });
-    scenes.forEach((s) => { if (s.kind === 'sting') chime(ac, lim, startAt + s.start + 0.6, piece.mood); });
-    mg.setTargetAtTime(0, startAt + total - 0.9, 0.25);
-    // canvas and recorder
+    await mixAudio(ac, dest, piece, scenes, vo, startAt, total);
     const cv = newCanvas(W, H), ctx = cv.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     const track = cv.captureStream(0).getVideoTracks()[0];
@@ -241,27 +374,15 @@ export async function renderPiece(B, piece, { voBlobs = [], onProgress, signal }
     const parts = [];
     rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
     const done = new Promise((ok) => { rec.onstop = ok; });
+    const paint = framePainter(B, piece, scenes, W, H);
     const frame = (time, live = true) => {
-      ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-      let cap = '', capA = 0;
       for (const s of scenes) {
+        if (!s.vid || !live || s.vidOn) continue;
         const local = time - s.start;
         if (local < 0 || local > s.dur) continue;
-        if (s.vid && live && !s.vidOn) {
-          // play the clip from its start when its scene begins; a short clip plays a little slower, then holds its last frame
-          s.vidOn = true; s.vid.currentTime = 0;
-          s.vid.playbackRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur));
-          s.vid.play().catch(() => {});
-        }
-        const a = s.start === 0 ? 1 : Math.min(1, local / XF);
-        ctx.save(); ctx.globalAlpha = a;
-        if (s.kind === 'sting') drawSting(ctx, B, W, H, local, s.dur);
-        else if (s.kind === 'end') drawEnd(ctx, B, W, H, local, s.spec);
-        else drawPost(ctx, B, s.spec, W, H, { photo: s.img, anim: { time: local, dur: s.dur } });
-        ctx.restore();
-        if (piece.captions && s.vo && local > 0.3 && local < s.dur - XF) { cap = captionAt(s.vo, local - 0.3, s.dur - XF - 0.3); capA = Math.min(1, (local - 0.3) / 0.2, (s.dur - XF - local) / 0.2); }
+        s.vidOn = true; s.vid.currentTime = 0; s.vid.playbackRate = s.vidRate; s.vid.play().catch(() => {});
       }
-      drawCaption(ctx, B, W, H, cap, capA);
+      paint(ctx, time);
     };
     frame(0, false);
     rec.start(1000);

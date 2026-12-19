@@ -1,7 +1,7 @@
 // Reading what the client sent: a website (through /api/brand) or a PDF (pdf.js, in this browser).
 // Each fact keeps where it came from, so the reviewer can check it.
 import { newCanvas, api } from './util.js';
-import { paletteOf, cssColor } from './kit.js';
+import { paletteOf, cssColor, looksLikePhoto } from './kit.js';
 import { fontMeta, isGeneric } from './fonts.js';
 
 const SOCIAL = [
@@ -295,63 +295,255 @@ export async function renderPage(doc, n, width = 1600) {
   await page.render({ canvasContext: c.getContext('2d'), viewport: vp, canvas: c }).promise;
   return { canvas: c, page };
 }
+// A PDF is read dynamically (user 19 Dec 2026: "the pdf should be read dynamically so only important pages are taken"):
+// 1. the words of EVERY page (fast), repeated pages dropped; 2. each page scored for what it says about the brand
+// (logo, colours, type, rules, voice, look) or against it (contents, tables of rates, thank-you, legal);
+// 3. the best candidates looked at as pictures: flat designed colour vs photographs;
+// 4. up to 10 brand pages feed the AI, the colours and the fonts; up to 8 photo pages give the brand's own photos.
+// The team can change the chosen pages in the brief step (choosePdfPages).
+const WORDS = [
+  [/\blogo(type|mark)?s?\b|wordmark|brand ?mark|clear ?space|exclusion zone|minimum size/i, 6, 'logo rules'],
+  [/colou?rs?\b|palette|pantone|\bcmyk\b|\brgb\s*[(:\d]|\bhex\b|#[0-9a-f]{6}\b/i, 6, 'colours'],
+  [/typograph|typeface|\bfonts?\b|font family|headline font|body copy/i, 5, 'typography'],
+  [/guidelines?|brand ?book|do'?s and don'?ts|\bdon'?t\b|misuse|usage|always use|never use/i, 4, 'brand rules'],
+  [/tone of voice|personality|brand values|belief|mission|vision|essence|positioning|tagline|manifesto|promise/i, 4, 'voice and belief'],
+  [/photograph|imagery|art direction|visual (system|universe|identity|language)|look and feel|layout|grid|key visual/i, 4, 'look and imagery'],
+  [/\bidea\b|insight|concept|campaign|big idea|proposition/i, 2, 'campaign idea'],
+];
+const LOW = /table of contents|\bcontents\b|agenda|thank you|thanks|questions\?|appendix|disclaimer|confidential|copyright|all rights reserved|terms and conditions/i;
+const PAGE_CAP = 900;   // pages read for words; a longer PDF is sampled evenly
+
+function pageLines(raw) {
+  const lines = [];
+  let cur = null, pendingSpace = false;
+  for (const it of raw) {
+    if (!it.s.trim()) { pendingSpace = true; if (it.eol) cur = null; continue; }
+    if (cur && Math.abs(cur.y - it.y) < it.size * 0.5 && it.x >= cur.end - it.size) {
+      // a space where the PDF has one, or where there is a clear gap (letter-spaced headings come one letter at a time)
+      const space = pendingSpace || it.x - cur.end > it.size * 0.45;
+      cur.s += space && !/\s$/.test(cur.s) && !/^\s/.test(it.s) ? ` ${it.s}` : it.s;
+      cur.size = Math.max(cur.size, it.size); cur.end = it.x + it.w;
+    } else { cur = { s: it.s, y: it.y, size: it.size, end: it.x + it.w }; lines.push(cur); }
+    pendingSpace = false;
+    if (it.eol) cur = null;
+  }
+  lines.sort((a, b) => b.y - a.y);
+  return lines;
+}
+// the words' score: what the page says about the brand
+function wordScore(t) {
+  let s = 0; const why = [];
+  for (const [re, w, label] of WORDS) { const m = t.match(new RegExp(re.source, 'gi')); if (m) { s += Math.min(3, m.length) * w / 2 + w / 2; why.push(label); } }
+  if (LOW.test(t) && t.length < 400) s -= 6;
+  const digits = (t.match(/\d/g) || []).length;
+  if (t.length > 80 && digits / t.length > 0.18) s -= 5;           // rate cards, budgets, tables
+  if (t.length > 2500) s -= 2;                                        // dense small print
+  if (t.length > 60 && t.length < 1600) s += 1.5;                     // a designed page with a real message
+  return { s, why };
+}
+// a picture of the page, measured: share of flat designed colour, share of photograph, the flat colours
+function looks(canvas) {
+  const w = canvas.width, h = canvas.height, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  let flat = 0, busy = 0, n = 0;
+  const flatCols = new Map();
+  for (let y = 1; y < h - 1; y += 2) for (let x = 1; x < w - 1; x += 2) {
+    const i = (y * w + x) * 4;
+    let diff = 0;
+    for (const o of [-4, 4, -w * 4, w * 4]) diff = Math.max(diff, Math.abs(d[i] - d[i + o]) + Math.abs(d[i + 1] - d[i + o + 1]) + Math.abs(d[i + 2] - d[i + o + 2]));
+    n++;
+    if (diff < 9) {
+      flat++;
+      const key = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+      const b = flatCols.get(key) || { r: 0, g: 0, b: 0, n: 0 }; b.r += d[i]; b.g += d[i + 1]; b.b += d[i + 2]; b.n++; flatCols.set(key, b);
+    } else if (diff > 24) busy++;
+  }
+  const cols = [...flatCols.values()].sort((a, b) => b.n - a.n).slice(0, 6).filter((b) => b.n / n > 0.015)
+    .map((b) => ({ hex: '#' + [b.r, b.g, b.b].map((v) => Math.round(v / b.n).toString(16).padStart(2, '0')).join('').toUpperCase(), share: b.n / n }));
+  return { flat: flat / n, busy: busy / n, cols };
+}
+const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+// a tiny picture fingerprint, so the same photo twice is kept once
+function ahash(c) {
+  const t = newCanvas(8, 8), x = t.getContext('2d', { willReadFrequently: true });
+  x.drawImage(c, 0, 0, 8, 8);
+  const d = x.getImageData(0, 0, 8, 8).data, g = [];
+  for (let i = 0; i < d.length; i += 4) g.push(d[i] + d[i + 1] + d[i + 2]);
+  const avg = g.reduce((a, b) => a + b, 0) / g.length;
+  return g.map((v) => (v > avg ? 1 : 0)).join('');
+}
+const hamming = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+
+// the photographs placed in a page (not the page itself): big, photographic, not seen before
+async function pagePhotos(doc, n, seen, lib) {
+  const page = await doc.getPage(n);
+  const ops = await page.getOperatorList();
+  const out = [];
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    if (ops.fnArray[i] !== lib.OPS.paintImageXObject) continue;
+    const id = ops.argsArray[i][0];
+    const img = await new Promise((ok) => { const t = setTimeout(() => ok(null), 3000); try { page.objs.get(id, (o) => { clearTimeout(t); ok(o); }); } catch (e) { clearTimeout(t); ok(null); } });
+    if (!img || img.width < 500 || img.height < 350 || img.width / img.height > 3 || img.height / img.width > 3) continue;
+    const c = newCanvas(img.width, img.height), x = c.getContext('2d');
+    try {
+      if (img.bitmap) x.drawImage(img.bitmap, 0, 0);
+      else if (img.data) {
+        const id2 = x.createImageData(img.width, img.height), src = img.data, dst = id2.data, px = img.width * img.height;
+        if (src.length === px * 4) dst.set(src);
+        else if (src.length === px * 3) for (let p = 0, q = 0; p < px; p++, q += 3) { dst[p * 4] = src[q]; dst[p * 4 + 1] = src[q + 1]; dst[p * 4 + 2] = src[q + 2]; dst[p * 4 + 3] = 255; }
+        else continue;
+        x.putImageData(id2, 0, 0);
+      } else continue;
+    } catch (e) { continue; }
+    const lk = looks(scaled(c, 160));
+    if (lk.flat > 0.35 || lk.busy < 0.08 || !looksLikePhoto(c)) continue; // a graphic, an ad with words, a flat texture: not a photo
+    const fp = ahash(c);
+    if (seen.some((s) => hamming(s, fp) <= 6)) continue;
+    seen.push(fp);
+    out.push(c);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+const scaled = (c, w) => { const t = newCanvas(w, Math.max(1, Math.round((c.height / c.width) * w))); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return t; };
+
 export async function readPDF(file, log = () => {}) {
   log(`Reading ${file.name}`);
   const data = new Uint8Array(await file.arrayBuffer());
   const doc = await openPDF(data.slice());
-  const n = Math.min(doc.numPages, 24);
-  const out = { name: file.name, pages: doc.numPages, text: [], thumbs: [], colors: [], fonts: [], big: [], emails: [], phones: [], urls: [], socials: {} };
+  const lib = await pdfLib();
+  const total = doc.numPages;
+  const out = { name: file.name, pages: total, text: [], thumbs: [], colors: [], fonts: [], big: [], emails: [], phones: [], urls: [], socials: {}, picked: [], cands: [] };
   try { const m = await doc.getMetadata(); out.title = clean(m && m.info && m.info.Title); } catch (e) { /* no metadata */ }
-  const fontNames = new Map();
-  for (let i = 1; i <= n; i++) {
-    const { canvas, page } = await renderPage(doc, i, 900);
+  // 1. the words of every page
+  const list = total <= PAGE_CAP ? [...Array(total).keys()].map((i) => i + 1) : [...Array(PAGE_CAP).keys()].map((i) => 1 + Math.round((i * (total - 1)) / (PAGE_CAP - 1)));
+  const pages = [], seenText = new Map();
+  for (const i of list) {
+    const page = await doc.getPage(i);
     const tc = await page.getTextContent();
-    // lines in reading order; the biggest words on the first pages are often the brand name
-    // keep the order PDF.js gives (whitespace items and line ends mark the real word breaks)
-    const raw = tc.items.filter((it) => it.str !== undefined).map((it) => ({ s: it.str, size: Math.hypot(it.transform[0], it.transform[1]) || 1, y: it.transform[5], x: it.transform[4], w: it.width || 0, font: it.fontName, eol: it.hasEOL }));
-    const items = raw.filter((it) => it.s.trim());
-    const lines = [];
-    let cur = null, pendingSpace = false;
-    for (const it of raw) {
-      if (!it.s.trim()) { pendingSpace = true; if (it.eol) cur = null; continue; }
-      if (cur && Math.abs(cur.y - it.y) < it.size * 0.5 && it.x >= cur.end - it.size) {
-        // a space where the PDF has one, or where there is a clear gap (letter-spaced headings come one letter at a time)
-        const space = pendingSpace || it.x - cur.end > it.size * 0.45;
-        cur.s += space && !/\s$/.test(cur.s) && !/^\s/.test(it.s) ? ` ${it.s}` : it.s;
-        cur.size = Math.max(cur.size, it.size); cur.end = it.x + it.w;
-      } else { cur = { s: it.s, y: it.y, size: it.size, end: it.x + it.w }; lines.push(cur); }
-      pendingSpace = false;
-      if (it.eol) cur = null;
-    }
-    lines.sort((a, b) => b.y - a.y);
-    out.text.push(lines.map((l) => clean(l.s)).join('\n'));
-    if (i <= 3) lines.filter((l) => clean(l.s).length > 1 && clean(l.s).length < 60).forEach((l) => out.big.push({ s: clean(l.s), size: l.size, page: i }));
-    for (const it of items) {
-      if (fontNames.has(it.font)) continue;
-      try { const f = page.commonObjs.get(it.font); fontNames.set(it.font, f && f.name ? f.name : ''); } catch (e) { fontNames.set(it.font, ''); }
-    }
-    const thumb = newCanvas(240, (canvas.height / canvas.width) * 240);
-    thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
-    out.thumbs.push({ page: i, url: thumb.toDataURL('image/jpeg', 0.8) });
-    // a readable copy of the first pages, so the AI can see a guidelines PDF (logo rules, layouts, colour use)
-    if (i <= 8) { const v = newCanvas(900, (canvas.height / canvas.width) * 900); v.getContext('2d').drawImage(canvas, 0, 0, v.width, v.height); out.views = out.views || []; out.views.push({ page: i, url: v.toDataURL('image/jpeg', 0.7) }); }
-    paletteOf(canvas, 8).forEach((c) => out.colors.push({ hex: c.hex, weight: c.share * 10, from: `PDF page ${i}` }));
-    log(`Page ${i} of ${n} read`);
+    const raw = tc.items.filter((it) => it.str !== undefined).map((it) => ({ s: it.str, size: Math.hypot(it.transform[0], it.transform[1]) || 1, y: it.transform[5], x: it.transform[4], w: it.width || 0, eol: it.hasEOL }));
+    const lines = pageLines(raw);
+    const t = lines.map((l) => clean(l.s)).join('\n');
+    const key = hash(t.replace(/\s+/g, ' ').toLowerCase());
+    const dupOf = t.length > 12 && seenText.has(key) ? seenText.get(key) : 0;
+    if (!dupOf && t.length > 12) seenText.set(key, i);
+    const ws = wordScore(t);
+    pages.push({ n: i, t, lines, dupOf, score: ws.s, why: ws.why, maxSize: Math.max(0, ...lines.map((l) => l.size)) });
+    page.cleanup();
+    if (i % 40 === 0) log(`Words read: page ${i} of ${total}`);
   }
-  const all = out.text.join('\n');
-  out.emails = [...new Set(all.match(/[\w.+-]+@[\w-]+\.[\w.-]+\w/g) || [])].slice(0, 4);
-  out.phones = [...new Set((all.match(/(?:\+|00)?\d[\d\s().-]{7,16}\d/g) || []).map(clean).filter(isPhone))].slice(0, 3);
-  out.urls = [...new Set(all.match(/(?:https?:\/\/|www\.)[\w.-]+\.[a-z]{2,}[\w/.-]*/gi) || [])].slice(0, 6);
-  out.urls.forEach((u) => socialOf(u, out.socials));
+  const uniq = pages.filter((p) => !p.dupOf);
+  const dups = pages.length - uniq.length;
+  log(`${total} pages${dups ? `, ${dups} repeated` : ''}: choosing the pages that matter`);
+  // 2. which pages to look at as pictures: the best by their words, the opening pages, and an even spread
+  const want = new Set();
+  uniq.slice(0, 3).forEach((p) => want.add(p.n));
+  [...uniq].sort((a, b) => b.score - a.score).slice(0, 36).forEach((p) => want.add(p.n));
+  const spread = 24;
+  for (let k = 0; k < spread; k++) want.add(uniq[Math.floor((k * uniq.length) / spread)].n);
+  const fontNames = new Map();
+  const cands = [];
+  let done = 0;
+  for (const n of [...want].sort((a, b) => a - b)) {
+    const pg = pages.find((p) => p.n === n);
+    try {
+      const { canvas, page } = await renderPage(doc, n, 320);
+      const lk = looks(canvas);
+      for (const it of (await page.getTextContent()).items) {
+        if (!it.fontName || fontNames.has(it.fontName)) continue;
+        try { const f = page.commonObjs.get(it.fontName); fontNames.set(it.fontName, f && f.name ? f.name : ''); } catch (e) { fontNames.set(it.fontName, ''); }
+      }
+      const photoPage = lk.busy > 0.35 && pg.t.length < 700;
+      // designed brand pages: flat colour, a real message; a photo page is kept for its photographs instead
+      const visual = (lk.flat > 0.5 ? 2 : 0) + (lk.cols.length >= 2 ? 1 : 0) - (lk.flat < 0.15 && pg.t.length < 40 ? 2 : 0);
+      const thumb = scaled(canvas, 240);
+      cands.push({ n, score: pg.score + visual, why: pg.why, photo: photoPage, busy: lk.busy, flat: lk.flat, cols: lk.cols, thumb: thumb.toDataURL('image/jpeg', 0.78) });
+      page.cleanup();
+    } catch (e) { /* a page that will not draw is skipped */ }
+    if (++done % 10 === 0) log(`Looked at ${done} of ${want.size} likely pages`);
+  }
+  // 3. the picks: brand pages (best first, at least two pages apart when possible) and photo pages
+  const brand = [];
+  const wordsOf = (n) => new Set(((pages.find((p) => p.n === n) || {}).t || '').toLowerCase().match(/[a-z]{3,}/g) || []);
+  const same = (a, b) => { const A = wordsOf(a), B = wordsOf(b); if (A.size < 8 || B.size < 8) return false; let k = 0; A.forEach((w) => { if (B.has(w)) k++; }); return k / Math.min(A.size, B.size) > 0.8; };
+  for (const c of [...cands].filter((c) => !c.photo).sort((a, b) => b.score - a.score)) {
+    if (brand.length >= 10) break;
+    if (brand.some((b) => same(b.n, c.n))) continue;
+    if (c.score < 1 && brand.length >= 4) break;
+    if (brand.some((b) => Math.abs(b.n - c.n) < 2) && brand.length < 6 && cands.length > 20) continue;
+    brand.push(c);
+  }
+  if (brand.length < 3) cands.filter((c) => !brand.includes(c)).slice(0, 3 - brand.length).forEach((c) => brand.push(c));
+  brand.sort((a, b) => a.n - b.n);
+  const photos = [...cands].filter((c) => c.photo).sort((a, b) => b.busy - a.busy).slice(0, 8).sort((a, b) => a.n - b.n);
+  out.picked = [...brand.map((c) => ({ page: c.n, kind: 'brand', why: c.why.length ? c.why.slice(0, 3).join(', ') : c.flat > 0.5 ? 'designed brand page' : 'key page' })),
+    ...photos.map((c) => ({ page: c.n, kind: 'photo', why: 'photography' }))];
+  out.cands = cands.map((c) => ({ page: c.n, score: Math.round(c.score * 10) / 10, photo: c.photo, cols: c.cols }));
+  out.thumbs = cands.map((c) => ({ page: c.n, url: c.thumb }));
+  applyPicks(out, pages, cands);
+  // 4. readable copies of the brand pages for the AI, and the photographs inside the photo pages
+  out.views = [];
+  for (const c of brand) {
+    const { canvas, page } = await renderPage(doc, c.n, 900);
+    out.views.push({ page: c.n, url: canvas.toDataURL('image/jpeg', 0.7) });
+    page.cleanup();
+  }
+  out._photos = [];
+  const seen = [];
+  for (const c of photos) {
+    try {
+      for (const ph of await pagePhotos(doc, c.n, seen, lib)) { if (out._photos.length < 10) out._photos.push({ canvas: ph, page: c.n }); }
+    } catch (e) { /* skip */ }
+  }
+  out.pageText = Object.fromEntries(pages.filter((p) => !p.dupOf).map((p) => [p.n, p.t.slice(0, 1500)]));
   const names = [...fontNames.values()].filter(Boolean).map((f) => f.replace(/^[A-Z]{6}\+/, '').replace(/[-,](Bold|Regular|Light|Medium|SemiBold|Semibold|Black|Book|Italic|BoldItalic|Roman|Heavy|Thin|ExtraBold|ExtraLight)+$/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/MT$|PS$|Std$|Pro$/, '').trim());
   const counts = new Map();
   names.forEach((x) => counts.set(x, (counts.get(x) || 0) + 1));
   out.fonts = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, w]) => ({ name, w, where: 'fonts inside the PDF' }));
-  out.big.sort((a, b) => b.size - a.size);
-  out.fullText = all.slice(0, 30000);
-  log(`Read ${n} page${n > 1 ? 's' : ''}${doc.numPages > n ? ` (of ${doc.numPages})` : ''}`, 'ok');
+  log(`Using ${brand.length} brand page${brand.length === 1 ? '' : 's'} (${brand.map((c) => c.n).join(', ')})${photos.length ? ` and ${out._photos.length} photo${out._photos.length === 1 ? '' : 's'} from ${photos.length} photo pages` : ''}`, 'ok');
   out._doc = doc;
   return out;
+}
+
+// The text, headings, contacts and colours, from the chosen pages first (called again when the team changes the pages).
+export function applyPicks(out, pages, cands) {
+  const byN = new Map(pages.map((p) => [p.n, p]));
+  const brandN = out.picked.filter((p) => p.kind === 'brand').map((p) => p.page);
+  const order = [...brandN, ...pages.filter((p) => !p.dupOf && !brandN.includes(p.n)).map((p) => p.n)];
+  out.text = order.map((n) => (byN.get(n) || {}).t || '').filter(Boolean);
+  out.big = [];
+  for (const n of [pages[0] && pages[0].n, ...brandN].filter(Boolean)) {
+    const p = byN.get(n); if (!p) continue;
+    p.lines.filter((l) => clean(l.s).length > 1 && clean(l.s).length < 60).forEach((l) => out.big.push({ s: clean(l.s), size: l.size, page: n }));
+  }
+  out.big.sort((a, b) => b.size - a.size);
+  const all = pages.filter((p) => !p.dupOf).map((p) => p.t).join('\n');
+  out.emails = [...new Set(all.match(/[\w.+-]+@[\w-]+\.[\w.-]+\w/g) || [])].slice(0, 4);
+  out.phones = [...new Set((all.match(/(?:\+|00)?\d[\d\s().-]{7,16}\d/g) || []).map(clean).filter(isPhone))].slice(0, 3);
+  out.urls = [...new Set(all.match(/(?:https?:\/\/|www\.)[\w.-]+\.[a-z]{2,}[\w/.-]*/gi) || [])].slice(0, 6);
+  out.socials = {};
+  out.urls.forEach((u) => socialOf(u, out.socials));
+  // colours: the flat designed colour of the brand pages (photographs do not count), weighted by how much of the page they cover
+  out.colors = [];
+  for (const n of brandN) {
+    const c = cands.find((x) => x.n === n || x.page === n);
+    (c && c.cols || []).forEach((k) => out.colors.push({ hex: k.hex, weight: k.share * 12, from: `PDF page ${n}` }));
+  }
+  out.fullText = brandN.map((n) => `[page ${n}]\n${(byN.get(n) || {}).t || ''}`).join('\n\n').slice(0, 14000) + '\n\n' + out.text.slice(brandN.length).join('\n').slice(0, 16000);
+  return out;
+}
+
+// The team changes the chosen pages (brief step): rebuilds text, colours and the AI's page pictures.
+export async function choosePdfPages(doc, ex, brandPages, log = () => {}) {
+  const pages = Object.entries(ex.pageText || {}).map(([n, t]) => ({ n: +n, t, lines: t.split('\n').map((s) => ({ s, size: 1 })), dupOf: 0 }));
+  ex.picked = [...brandPages.map((n) => ({ page: n, kind: 'brand', why: 'chosen by the team' })), ...ex.picked.filter((p) => p.kind === 'photo')];
+  const keepBig = ex.big;
+  applyPicks(ex, pages, ex.cands);
+  if (!ex.big.length) ex.big = keepBig;
+  if (doc) {
+    ex.views = [];
+    for (const n of brandPages) { const { canvas, page } = await renderPage(doc, n, 900); ex.views.push({ page: n, url: canvas.toDataURL('image/jpeg', 0.7) }); page.cleanup(); log(`Page ${n} ready`); }
+  }
+  return ex;
 }
 
 // ---------- the first brief, by rules (no AI): fills empty fields only ----------

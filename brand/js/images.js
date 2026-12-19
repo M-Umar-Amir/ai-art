@@ -5,7 +5,8 @@ import { putAsset, assetURL } from './store.js';
 import { brandContext, dropBrandCache } from './kit.js';
 import { zipBlob, pngOf, jpgOf } from './exporter.js';
 import { aiText, aiImage, aiImagesOn, usingAI, toolName, isHandoff } from './providers.js';
-import { drawPost, postPhoto, postIdeas, LAYOUTS, THEMES, SIZES, needsPhoto } from './posts.js';
+import { drawPost, postPhoto, postIdeas, LAYOUTS, THEMES, SIZES, needsPhoto, layoutList } from './posts.js';
+import { styleOf } from './style.js';
 import { stockDialog } from './pickers.js';
 
 export async function render(view, ctx) {
@@ -72,6 +73,41 @@ export async function choosePicture(ctx, B, spec, hint = '') {
 }
 const photoFor = async (B, spec, i) => (spec.noPhoto ? null : postPhoto(B, spec, i));
 
+// A picture for every post that shows one (user 19 Dec 2026: posts came out as words only).
+// The brand's own photos first (website, PDF, uploads), each used once before any repeats; then, when AI pictures are on,
+// one AI picture per remaining post in the brand's photo style. The logo and words are still drawn by us on top.
+export function picturePrompt(B, x) {
+  const S = B.S || styleOf(B.brief), b = B.brief;
+  const look = S.rules.filter((r) => /photo|image|pictur|light|colour|color/i.test(r.text)).map((r) => r.text).slice(0, 3).join(' ');
+  return [`${x.headline}${x.sub ? `: ${x.sub}` : ''}.`, `A scene for ${b.name}${b.industry ? `, ${b.industry}` : ''}${b.location ? `, in ${b.location}` : ''}${b.audience ? `, for ${String(b.audience).slice(0, 120)}` : ''}.`,
+    look || 'Real-life photograph, natural light, true colour.', S.mood.length ? `Mood: ${S.mood.join(', ')}.` : '',
+    S.photoTreat === 'mono' ? 'Black and white.' : '', 'Leave calm space for a headline. Photographic, no text, no letters, no words, no logos, no watermark.'].filter(Boolean).join(' ');
+}
+export async function fillPictures(ctx, B, list, { ai = false, onStep } = {}) {
+  const p = ctx.p;
+  const want = list.filter((x) => needsPhoto(x.layout, B) && !x.noPhoto && !x.photo && !x.bg);
+  let used = 0, made = 0;
+  const taken = new Set(list.map((x) => x.photo).filter(Boolean));
+  const free = B.photos.filter((ph) => !taken.has(ph._asset));
+  want.forEach((x, k) => {
+    if (k < free.length) { x.photo = free[k]._asset; used++; }
+    else if (!ai && B.photos.length) { x.photo = B.photos[k % B.photos.length]._asset; used++; }
+  });
+  if (ai) {
+    const rest = want.filter((x) => !x.photo);
+    for (let k = 0; k < rest.length; k++) {
+      const x = rest[k];
+      onStep && onStep(k, rest.length);
+      try {
+        const blob = await aiImage(picturePrompt(B, x), 1024, 1024, `Picture for "${String(x.headline).slice(0, 40)}"`);
+        x.bg = await putAsset(p.id, blob, { kind: 'ai-picture', name: `post-picture-${k + 1}.jpg` });
+        x.bgPrompt = picturePrompt(B, x); made++;
+      } catch (e) { if (e.cancelled) break; console.warn(e); if (!made) throw e; }
+    }
+  }
+  return { used, made, missing: want.filter((x) => !x.photo && !x.bg).length };
+}
+
 // =====================================================================================================
 // Social posts
 // =====================================================================================================
@@ -84,9 +120,20 @@ async function postsTab(view, ctx) {
     const { posts, by } = await postIdeas(B, 9);
     I.posts = posts.map((x) => ({ id: uid('po_'), ...x }));
     I.by = by;
+    I.autoPics = true;
+    ctx.touch();
+  }
+  if (I.autoPics) {
+    // the first time: pictures for every post that shows one (AI pictures only on pay as you go or a key, never a hand-off queue)
+    delete I.autoPics;
+    const ai = aiImagesOn() && !isHandoff('image');
+    const n = I.posts.filter((x) => needsPhoto(x.layout, B) && !x.noPhoto && !x.photo && !x.bg).length - B.photos.length;
+    view.innerHTML = `<p class="muted"><span class="spin"></span> Choosing pictures for the posts${ai && n > 0 ? `: making ${n} picture${n > 1 ? 's' : ''} in the brand's photo style (about a minute)` : ''}…</p>`;
+    try { await fillPictures(ctx, B, I.posts, { ai, onStep: (k, t) => { const el = view.querySelector('p'); if (el) el.innerHTML = `<span class="spin"></span> Making picture ${k + 1} of ${t}…`; } }); } catch (e) { toast(`Pictures: ${e.message}`, 'bad'); }
     ctx.touch();
   }
   const sz = SIZES[I.size];
+  const missingPics = I.posts.filter((x) => needsPhoto(x.layout, B) && !x.noPhoto && !x.photo && !x.bg && !B.photos.length).length;
   view.innerHTML = String(html`
     <div class="stack-lg">
       <section class="card">
@@ -94,17 +141,19 @@ async function postsTab(view, ctx) {
           <div><h2 class="h2">${I.posts.length} social posts</h2><p class="muted small">Words ${I.by === 'ai' ? `by ${toolName('text')}: check every line` : I.by === 'team' ? 'edited by the team' : 'built from the brief'}. Pictures: ${aiImagesOn() ? `brand photos, stock, or ${toolName('image')}` : 'brand photos and free stock'}.</p></div>
           <div class="row">
             <div class="seg" role="group" aria-label="Post size">${Object.entries(SIZES).map(([k, s]) => html`<button type="button" data-size="${k}" aria-pressed="${I.size === k}">${s.label.split(' ')[0]}</button>`)}</div>
+            <button class="btn" type="button" data-act="pics"${aiImagesOn() || B.photos.length ? '' : raw(' disabled title="Add brand photos in the brief, or turn on AI pictures in Tools &amp; keys"')}>${raw(ICON.spark)} Pictures for all posts</button>
             <button class="btn" type="button" data-act="more">${raw(ICON.refresh)} Write new posts</button>
             <button class="btn primary" type="button" data-act="zip">${raw(ICON.down)} Download all</button>
           </div>
         </div>
       </section>
+      ${missingPics ? html`<div class="notice"><span>${missingPics} post${missingPics > 1 ? 's have' : ' has'} no picture yet and ${missingPics > 1 ? 'are' : 'is'} shown in a words-only layout. Press <b>Pictures for all posts</b>, add brand photos in the brief, or pick one per post.</span></div>` : ''}
       <div class="grid" style="--min:280px" id="posts">${I.posts.map((x, i) => html`
         <article class="tile" data-id="${x.id}">
           <div class="thumb plain" data-prev="${x.id}" style="min-height:240px;padding:0;overflow:hidden"></div>
           <div class="stack" style="gap:8px;padding:12px 4px 0">
             <div class="row" style="gap:8px">
-              <label class="sr" for="lay_${x.id}">Layout</label><select id="lay_${x.id}" data-k="layout" style="flex:1;min-width:0">${LAYOUTS.map(([k, l]) => html`<option value="${k}"${x.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select>
+              <label class="sr" for="lay_${x.id}">Layout</label><select id="lay_${x.id}" data-k="layout" style="flex:1;min-width:0">${layoutList(B).map(([k, l]) => html`<option value="${k}"${x.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select>
               <label class="sr" for="th_${x.id}">Colour</label><select id="th_${x.id}" data-k="theme" style="width:120px">${THEMES.map(([k, l]) => html`<option value="${k}"${x.theme === k ? raw(' selected') : ''}>${l}</option>`)}</select>
             </div>
             <p class="small muted" style="margin:0">${x.caption || ''}</p>
@@ -129,7 +178,7 @@ async function postsTab(view, ctx) {
     drawPost(cx, B, x, sz.W, sz.H, { photo: await photoFor(B, x, i) });
     c.style.width = '100%'; c.style.height = 'auto'; c.style.display = 'block';
     box.innerHTML = ''; box.append(c);
-    if (needsPhoto(x.layout) && !(await photoFor(B, x, i))) { const n = document.createElement('p'); n.className = 'tiny muted'; n.style.padding = '4px 8px'; n.textContent = 'No picture: shown as bold type'; box.append(n); }
+    if (needsPhoto(x.layout, B) && !(await photoFor(B, x, i))) { const n = document.createElement('p'); n.className = 'tiny muted'; n.style.padding = '4px 8px'; n.textContent = 'No picture: shown as bold type'; box.append(n); }
   };
   I.posts.forEach((x, i) => drawOne(x, i));
   const find = (el) => { const t = el.closest('[data-id]'); return t ? I.posts.findIndex((x) => x.id === t.dataset.id) : -1; };
@@ -145,8 +194,16 @@ async function postsTab(view, ctx) {
     if (!btn) return;
     const a = btn.dataset.act, i = find(btn), x = I.posts[i];
     try {
-      if (a === 'more') { busy(btn, true, 'Writing…'); const { posts, by } = await postIdeas(B, 9, `Avoid repeating these headlines: ${I.posts.map((q) => q.headline).join(' | ')}`); I.posts = posts.map((q) => ({ id: uid('po_'), ...q })); I.by = by; ctx.touch(); postsTab(view, ctx); }
-      if (a === 'add') { I.posts.push({ id: uid('po_'), headline: B.brief.tagline || B.name, sub: B.brief.summary || '', cta: 'Find out more', tag: '', layout: 'type', theme: 'brand', caption: '' }); ctx.touch(); postsTab(view, ctx); }
+      if (a === 'pics') {
+        const ai = aiImagesOn();
+        I.posts.forEach((q) => { if (!q.noPhoto) { q.photo = null; q.bg = null; } });
+        busy(btn, true, 'Pictures…');
+        const r = await fillPictures(ctx, B, I.posts, { ai, onStep: (k, t) => { btn.innerHTML = `<span class="spin"></span> Picture ${k + 1} of ${t}…`; } });
+        ctx.touch(); toast(`${r.used} brand photo${r.used === 1 ? '' : 's'}${r.made ? ` and ${r.made} new picture${r.made === 1 ? '' : 's'}` : ''} placed`, 'good');
+        const B2 = await brandContext(p); Object.assign(B, B2); postsTab(view, ctx);
+      }
+      if (a === 'more') { busy(btn, true, 'Writing…'); const { posts, by } = await postIdeas(B, 9, `Avoid repeating these headlines: ${I.posts.map((q) => q.headline).join(' | ')}`); I.posts = posts.map((q) => ({ id: uid('po_'), ...q })); I.by = by; I.autoPics = true; ctx.touch(); postsTab(view, ctx); }
+      if (a === 'add') { I.posts.push({ id: uid('po_'), headline: B.brief.tagline || B.name, sub: B.brief.summary || '', cta: 'Find out more', tag: '', layout: (layoutList(B)[0] || ['type'])[0], theme: 'brand', caption: '' }); ctx.touch(); postsTab(view, ctx); }
       if (a === 'del') { I.posts.splice(i, 1); ctx.touch(); postsTab(view, ctx); }
       if (a === 'png') { const c = newCanvas(sz.W, sz.H); drawPost(c.getContext('2d'), B, x, sz.W, sz.H, { photo: await photoFor(B, x, i) }); download(await pngOf(c), `${slug(B.name)}-post-${i + 1}-${I.size}.png`); }
       if (a === 'edit') {
@@ -209,7 +266,7 @@ async function bannersTab(view, ctx) {
           <label class="field"><span>Headline</span><input data-b="headline" value="${bn.headline}" maxlength="60"></label>
           <label class="field"><span>Line under it</span><input data-b="sub" value="${bn.sub || ''}" maxlength="120"></label>
           <label class="field"><span>Button</span><input data-b="cta" value="${bn.cta || ''}" maxlength="24"></label>
-          <label class="field"><span>Layout (larger sizes)</span><select data-b="layout">${LAYOUTS.map(([k, l]) => html`<option value="${k}"${bn.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select></label>
+          <label class="field"><span>Layout (larger sizes)</span><select data-b="layout">${layoutList(B).map(([k, l]) => html`<option value="${k}"${bn.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select></label>
           <label class="field"><span>Colour</span><select data-b="theme">${THEMES.map(([k, l]) => html`<option value="${k}"${bn.theme === k ? raw(' selected') : ''}>${l}</option>`)}</select></label>
           <div class="field"><span class="label">Picture</span><button class="btn" type="button" data-act="pic">Choose the picture</button></div>
         </div>
