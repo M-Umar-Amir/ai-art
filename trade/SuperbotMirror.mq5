@@ -21,7 +21,7 @@
 //| agent token, press AutoTrading. The chart shows what it is doing.      |
 //+------------------------------------------------------------------------+
 #property copyright "Epical Studio"
-#property version   "1.01"
+#property version   "1.02"
 #property description "Copies the epical.art Superbot onto this MT5 account."
 #include <Trade\Trade.mqh>
 
@@ -422,6 +422,12 @@ int OnInit()
    trade.SetExpertMagicNumber(Magic);
    trade.SetDeviationInPoints(50);
    Load();
+   // every Superbot market, matched to this broker's symbol now (each line goes to the Experts tab)
+   string mks[] = {"SPX","DJI","NASDAQ","GOLD","SILVER","BTC","DXY","EURUSD","USDJPY","GBPUSD","OIL","COPPER","ETH","NVDA","AAPL","MSFT","AMZN","DAX","NI225","AUDUSD",
+                   "TSLA","GOOGL","META","AVGO","AMD","NFLX","RUT","UKX","SX5E","CAC","SMI","ASX","HSI","BRENT","PLAT","USDCAD","NZDUSD","USDCHF","EURJPY","GBPJPY","SOL"};
+   int okc = 0;
+   for(int i=0;i<ArraySize(mks);i++) if(Resolve(mks[i])!="") okc++;
+   Print("SuperbotMirror: ", okc, " of ", ArraySize(mks), " Superbot markets found on this account", g_unmapped=="" ? "" : "; missing: " + g_unmapped);
    EventSetTimer(5);                     // the first check 5 s after start, then every PollSeconds
    Show();
    return(INIT_SUCCEEDED);
