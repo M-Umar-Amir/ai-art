@@ -21,7 +21,7 @@
 //| agent token, press AutoTrading. The chart shows what it is doing.      |
 //+------------------------------------------------------------------------+
 #property copyright "Epical Studio"
-#property version   "1.00"
+#property version   "1.01"
 #property description "Copies the epical.art Superbot onto this MT5 account."
 #include <Trade\Trade.mqh>
 
@@ -276,7 +276,7 @@ void Sync()
    if(g_fresh)
      {
       for(int i=0;i<ArraySize(L);i++) if(Find(L[i].id)<0) Add(L[i].id, 0, "");
-      g_fresh = false; Save();
+      g_fresh = false; Save(); g_status = "in sync (first start: open Superbot trades skipped)";
       Print("SuperbotMirror: first start, ", ArraySize(L), " trades/orders already open on the Superbot are skipped; new ones will be copied.");
       return;
      }
@@ -422,13 +422,15 @@ int OnInit()
    trade.SetExpertMagicNumber(Magic);
    trade.SetDeviationInPoints(50);
    Load();
-   EventSetTimer(MathMax(15, PollSeconds));
+   EventSetTimer(5);                     // the first check 5 s after start, then every PollSeconds
    Show();
    return(INIT_SUCCEEDED);
   }
 void OnDeinit(const int reason) { EventKillTimer(); Comment(""); }
+bool g_firstTick = true;
 void OnTimer()
   {
+   if(g_firstTick) { g_firstTick = false; EventKillTimer(); EventSetTimer(MathMax(15, PollSeconds)); }
    if(!Owner()) { g_status = "idle (another chart runs the mirror)"; Show(); return; }
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)) { g_status = "press AutoTrading (and allow algo trading in the EA's settings)"; Show(); return; }
    Sync();
