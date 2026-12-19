@@ -4,7 +4,7 @@
 // in api/trade-poll.mjs.
 //   TRADE_APPROVER_KEY  phone/browser: state, decide, signal, close, scan, kill, view, chart,
 //                       insights, settings, retrain, harvest, relabel, profile
-//   TRADE_AGENT_TOKEN   MT5 Expert Advisor: ea-sync, ea-report  (older PC agent: sync, report)
+//   TRADE_AGENT_TOKEN   MT5 Expert Advisor: ea-sync, ea-report, sb-mirror (Superbot mirror EA)  (older PC agent: sync, report)
 const crypto = require('crypto');
 const { metric, waitUntil } = require('@vercel/functions');
 const { K, db, getItem, putItem, newId, expireIfLate, recentItems, validId } = require('./_lib/store');
@@ -607,6 +607,8 @@ module.exports = async (req, res) => {
     } else if (req.method === 'POST') {
       if (op === 'ea-sync') return await eaSync(req, res, b);
       if (op === 'ea-report') return await eaReport(res, b);
+      // the Superbot mirror EA (19 Dec, SuperbotMirror.mq5): read-only copy of the Superbot's trades and pullback orders
+      if (op === 'sb-mirror') { res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.status(200).send(await require('./_lib/sbmirror').reply()); }
       if (op === 'sync') return await sync(res, b);
       if (op === 'report') return await report(res, b);
     }
