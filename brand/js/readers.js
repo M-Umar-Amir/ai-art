@@ -276,6 +276,8 @@ function lookFacts(css, val) {
 let pdfjs = null;
 async function pdfLib() {
   if (!pdfjs) {
+    // pdf.js needs this in browsers before early 2024 (the legacy build covers the newer gaps)
+    if (!Promise.withResolvers) Promise.withResolvers = function () { let resolve, reject; const promise = new this((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
     pdfjs = await import('/brand/vendor/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = '/brand/vendor/pdf.worker.min.mjs';
   }
@@ -400,8 +402,15 @@ export function rulesFromPDF(b, pdf) {
   const set = (k, v, s) => { if (v && (!b[k] || (Array.isArray(b[k]) && !b[k].length))) { b[k] = v; src(k, s); } };
   // letter-spaced labels ("I N T E R N A L") are decoration, not sentences
   const spaced = (t) => { const w = t.split(' '); return w.length >= 5 && w.filter((x) => x.length === 1).length / w.length > 0.6; };
-  const big = pdf.big.find((x) => /[a-z]/i.test(x.s) && x.s.split(' ').length <= 5 && !spaced(x.s));
-  set('name', (pdf.title && pdf.title.length < 50 && !/untitled|microsoft|document|\.pdf/i.test(pdf.title) ? pdf.title : big && big.s) || '', pdf.title ? 'PDF title' : `PDF page ${big ? big.page : 1} (largest words)`);
+  const heads = pdf.big.filter((x) => /[a-z]/i.test(x.s) && x.s.split(' ').length <= 5 && !spaced(x.s));
+  // a heading that shares words with the file name ("FAYSAL BANK X RG BLUE.pdf") beats the biggest campaign title
+  const fileWords = new Set(String(pdf.name || '').toLowerCase().replace(/\.pdf$/, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+  const inFile = (t) => { const w = t.toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length >= 3); return w.length && w.filter((x) => fileWords.has(x)).length / w.length >= 0.5; };
+  const big = heads.find((x) => inFile(x.s)) || heads[0];
+  // the hidden file title is often left over from a template ("NUZZER PHARMA CC" on a Faysal deck): trust it only when the pages say it too
+  const squash = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const titleOk = pdf.title && pdf.title.length < 50 && !/untitled|microsoft|document|\.pdf/i.test(pdf.title) && squash(pdf.fullText).includes(squash(pdf.title));
+  set('name', (titleOk ? pdf.title : big && big.s) || '', titleOk ? 'PDF title' : `PDF page ${big ? big.page : 1} (largest words)`);
   set('industry', guessIndustry(pdf.fullText), 'PDF (by keywords)');
   // rebuild paragraphs from wrapped lines: join when a line runs on (no full stop) or the next starts in lower case
   const lines = pdf.fullText.split(/\n/).map(clean).filter((t) => t && !spaced(t));
