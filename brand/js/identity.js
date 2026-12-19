@@ -26,6 +26,7 @@ async function logoTab(view, ctx) {
   const variants = [
     ['color', 'Full colour', P.paper, B.logo.color], ['white', 'White', P.primary, B.logo.white],
     ['black', 'Black', tint(P.ink, 0.92), B.logo.black], ['mono', 'Single colour', P.paper, B.logo.mono],
+    ...(B.logo.dark ? [['dark', 'Full colour on dark', P.ink, B.logo.dark]] : []),
   ];
   view.innerHTML = String(html`
     <div class="stack-lg">
@@ -77,7 +78,7 @@ function busy(btn, on, label) {
   if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label || 'Working…'}`; }
   else { btn.disabled = false; btn.innerHTML = label || btn.dataset.label || btn.innerHTML; }
 }
-const variantCanvas = (B, v) => ({ color: B.logo.color, white: B.logo.white, black: B.logo.black, mono: B.logo.mono }[v] || B.logo.color);
+const variantCanvas = (B, v) => ({ color: B.logo.color, white: B.logo.white, black: B.logo.black, mono: B.logo.mono, dark: B.logo.dark }[v] || B.logo.color);
 
 // SVG of a logo version: exact for concepts; the client's vector or an automatic trace for pictures.
 const traced = new Map();
@@ -90,7 +91,8 @@ async function variantSVG(B, v) {
     const blob = await assetBlob(L.vector);
     if (blob) svg = await blob.text();
   }
-  if (!svg) svg = await traceSVG(B.logo.color, L.asset, B);
+  // one-colour versions trace the one-colour picture, so details inside a badge stay see-through (19 Dec)
+  if (!svg) svg = await traceSVG(fill ? B.logo.white : v === 'dark' && B.logo.dark ? B.logo.dark : B.logo.color, `${L.asset}:${fill ? 'mask' : v === 'dark' ? 'dark' : 'color'}`, B);
   if (!fill) return svg;
   // one-colour versions: every filled shape in the one colour, see-through parts stay see-through
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
@@ -138,23 +140,25 @@ async function makeIco(src) {
 async function iconFiles(B) {
   const ic = B.logo.icon.color;
   const sq = (s) => { const c = newCanvas(s, s); contain(c.getContext('2d'), ic, 0, 0, s, s); return c; };
+  // app icons need a solid square: the mark on paper with room around it (phones fill see-through parts black)
+  const app = (s) => { if (!B.logo.icon.mark) return sq(s); const c = newCanvas(s, s), x = c.getContext('2d'); x.fillStyle = B.P.paper; x.fillRect(0, 0, s, s); contain(x, ic, s * 0.14, s * 0.14, s * 0.72, s * 0.72); return c; };
   return [
     { name: 'favicon.ico', data: await makeIco(sq(256)) },
-    ...await Promise.all([[16, 'favicon-16.png'], [32, 'favicon-32.png'], [180, 'apple-touch-icon.png'], [192, 'icon-192.png'], [512, 'icon-512.png'], [1024, 'icon-1024.png']]
-      .map(async ([s, n]) => ({ name: n, data: await pngOf(sq(s)) }))),
+    ...await Promise.all([[16, 'favicon-16.png', sq], [32, 'favicon-32.png', sq], [180, 'apple-touch-icon.png', app], [192, 'icon-192.png', app], [512, 'icon-512.png', app], [1024, 'icon-1024.png', app]]
+      .map(async ([s, n, f]) => ({ name: n, data: await pngOf(f(s)) }))),
     { name: 'icon-white.png', data: await pngOf(B.logo.icon.white) },
   ];
 }
 export async function logoPackFiles(B) {
   const n = slug(B.name), files = [];
-  for (const v of ['color', 'white', 'black', 'mono']) {
+  for (const v of ['color', 'white', 'black', 'mono', ...(B.logo.dark ? ['dark'] : [])]) {
     files.push({ name: `logo/${v}/${n}-logo-${v}.png`, data: await pngOf(variantCanvas(B, v)) });
     try { files.push({ name: `logo/${v}/${n}-logo-${v}.svg`, data: await variantSVG(B, v) }); } catch (e) { console.error(e); }
   }
   (await iconFiles(B)).forEach((f) => files.push({ name: `logo/icon/${f.name}`, data: f.data }));
   const P = B.P;
   files.push({ name: 'logo/README.txt', data: [`${B.name}: logo pack`, `Made ${today()} by Epical Studio.`, '',
-    'color: full-colour logo for light backgrounds', 'white: for the brand colour, dark backgrounds and photos', 'black: one-colour print, stamps and forms', 'mono: one-colour logo in the primary brand colour', 'icon: square mark for app icons, social profiles and favicons', '',
+    'color: full-colour logo for light backgrounds', ...(B.logo.dark ? ['dark: full-colour logo for dark backgrounds and photos (the logo as the brand draws it)'] : []), 'white: for the brand colour, dark backgrounds and photos', 'black: one-colour print, stamps and forms', 'mono: one-colour logo in the primary brand colour', 'icon: square mark for app icons, social profiles and favicons', '',
     `Colours: primary ${P.primary} (CMYK approx. ${cmyk(P.primary).join('/')}), secondary ${P.secondary}, accent ${P.accent}, ink ${P.ink}.`,
     'CMYK values are approximate conversions: confirm them on a printed proof.',
     B.brief.logo.kind === 'concept' ? 'This is a concept logo: a designer redraws it as a clean vector before print.' : (B.brief.logo.vector ? 'The full-colour SVG is the client\'s own vector file.' : 'SVG files were traced automatically from a picture: check them before large-format print.'),
@@ -424,42 +428,72 @@ export async function stationeryFiles(B, ctx) {
 // =====================================================================================================
 // Social kit (pixels)
 // =====================================================================================================
+// 19 Dec (client: "too template driven"): the real mark on profile pictures; covers built from the brand's own photos
+// (subject kept in frame) with the brand's colour and edge lines; highlights are photo crops in the brand's colours.
 export function socialItems(B) {
-  const P = B.P, F = B.F;
+  const P = B.P, F = B.F, S = B.S || {};
   const topics = [...(B.brief.offers || []).slice(0, 4), 'Contact'].slice(0, 5);
   while (topics.length < 4) topics.unshift(['About', 'Work', 'Reviews'][topics.length] || 'News');
+  const photos = B.photos || [];
+  // the brand's own strong canvas colour (navy for Faysal): the first design that sits on a colour, not on paper
+  const d0 = (S.designs || []).find((d) => P[d.bg] && contrast(P[d.bg], '#FFFFFF') >= 3) || (S.designs || [])[0] || null;
+  const base = d0 && P[d0.bg] && contrast(P[d0.bg], '#FFFFFF') >= 3 ? P[d0.bg] : contrast(P.primary, '#FFFFFF') >= 3 ? P.primary : P.ink;
+  const lines = (d0 && d0.lines) || [];
+  const edge = (c, W, H) => { for (const l of lines) { const t = Math.max(2, l.weight * Math.min(W, H)); c.fillStyle = P[l.color] || P.accent; if (l.edge === 'top') c.fillRect(0, 0, W, t); else if (l.edge === 'bottom') c.fillRect(0, H - t, W, t); else if (l.edge === 'left') c.fillRect(0, 0, t, H); else c.fillRect(W - t, 0, t, H); } };
   const profile = (bg) => (c, W, H) => {
     c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    const ic = bg === P.primary ? B.logo.icon.white : B.logo.icon.color;
-    const useIcon = B.logo.kind !== 'image' || B.logo.aspect < 1.6;
+    const light = contrast('#FFFFFF', bg) < 3;
+    const ic = light ? B.logo.icon.color : B.logo.icon.white;
+    const useIcon = B.logo.icon.mark || B.logo.kind !== 'image' || B.logo.aspect < 1.6;
     if (useIcon) contain(c, ic, W * 0.2, H * 0.2, W * 0.6, H * 0.6);
     else contain(c, logoOn(B, bg), W * 0.14, H * 0.3, W * 0.72, H * 0.4);
   };
-  const cover = (safe) => (c, W, H) => {
-    c.fillStyle = P.primary; c.fillRect(0, 0, W, H);
-    device(c, B.device, W * 0.55, 0, W * 0.45, H, devColors(B, P.primary), 1);
+  const coverArt = (safe, i) => (c, W, H) => {
     const s = safe || { x: W * 0.08, y: H * 0.18, w: W * 0.5, h: H * 0.64 };
-    const lr = contain(c, logoOn(B, P.primary), s.x, s.y, s.w, s.h * (B.brief.tagline ? 0.55 : 0.8), 0, 0.5);
+    const ph = photos.length ? photos[i % photos.length] : null;
+    c.fillStyle = base; c.fillRect(0, 0, W, H);
+    if (ph) {
+      // the photo fills the side away from the words; the brand colour carries the words
+      const px = s.x + s.w * 0.72;
+      cover(c, ph, px, 0, W - px, H);
+      const g = c.createLinearGradient(px - W * 0.02, 0, px + (W - px) * 0.45, 0);
+      g.addColorStop(0, base); g.addColorStop(1, rgba(base, 0));
+      c.fillStyle = g; c.fillRect(px - W * 0.02, 0, (W - px) * 0.5 + W * 0.02, H);
+    } else device(c, B.device, W * 0.55, 0, W * 0.45, H, devColors(B, base), 1);
+    edge(c, W, H);
+    const lr = contain(c, logoOn(B, base), s.x, s.y, s.w * 0.62, s.h * (B.brief.tagline ? 0.42 : 0.7), 0, 0.5);
     if (B.brief.tagline) {
-      const size = fit(c, B.brief.tagline, { fam: F.b, max: s.h * 0.18, min: 10, maxW: s.w, maxH: s.h * 0.35, weight: 600 });
-      text(c, B.brief.tagline, s.x, lr.y + lr.h + s.h * 0.08, { fam: F.b, size, weight: 600, color: P.onPrimary, maxW: s.w, maxLines: 2 });
+      const size = fit(c, B.brief.tagline, { fam: F.h, max: s.h * 0.2, min: 10, maxW: s.w * 0.68, maxH: s.h * 0.4, weight: 700 });
+      text(c, B.brief.tagline, s.x, lr.y + lr.h + s.h * 0.1, { fam: F.h, size, weight: 700, color: onColor(base, P.ink), maxW: s.w * 0.68, maxLines: 2 });
     }
   };
   const highlight = (t, i) => (c, W, H) => {
-    c.fillStyle = i % 2 ? P.paper : P.soft; c.fillRect(0, 0, W, H);
-    const r = W * 0.3;
-    c.fillStyle = P.primary; c.beginPath(); c.arc(W / 2, H / 2, r, 0, Math.PI * 2); c.fill();
-    const L = String(t).trim()[0] || '•';
-    font(c, F.h, r * 1.1, 700); c.fillStyle = P.onPrimary; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(L.toUpperCase(), W / 2, H / 2 + r * 0.04);
+    const cols = [base, P.primary, P.accent, P.ink].filter((x, k, a) => a.indexOf(x) === k);
+    const bg = cols[i % cols.length];
+    c.fillStyle = bg; c.fillRect(0, 0, W, H);
+    const ph = photos.length ? photos[(i + 1) % photos.length] : null;
+    const r = W * 0.36, cy = H / 2;
+    if (ph) {
+      c.save(); c.beginPath(); c.arc(W / 2, cy, r, 0, Math.PI * 2); c.clip();
+      cover(c, ph, W / 2 - r, cy - r, r * 2, r * 2);
+      c.fillStyle = rgba(bg, 0.35); c.fillRect(W / 2 - r, cy - r, r * 2, r * 2);
+      c.restore();
+      c.lineWidth = W * 0.012; c.strokeStyle = onColor(bg, P.ink); c.beginPath(); c.arc(W / 2, cy, r, 0, Math.PI * 2); c.stroke();
+      const iw = r * 0.5; contain(c, B.logo.icon.white, W / 2 - iw / 2, cy + r - iw * 0.55, iw, iw * 0.5);
+    } else {
+      contain(c, contrast('#FFFFFF', bg) >= 3 ? B.logo.icon.white : B.logo.icon.color, W / 2 - r * 0.7, cy - r * 0.7, r * 1.4, r * 1.4);
+    }
+    const size = fit(c, String(t), { fam: F.h, max: W * 0.08, min: 20, maxW: W * 0.8, maxH: W * 0.2, weight: 700 });
+    text(c, String(t), W / 2, cy + r + W * 0.08, { fam: F.h, size, weight: 700, color: onColor(bg, P.ink), maxW: W * 0.8, align: 'center', maxLines: 2 });
   };
   return [
-    { key: 'profile-color', name: 'Profile picture (brand colour)', W: 1080, H: 1080, note: 'Instagram, Facebook, LinkedIn, YouTube, TikTok, WhatsApp', draw: profile(P.primary) },
+    { key: 'profile-color', name: 'Profile picture (brand colour)', W: 1080, H: 1080, note: 'Instagram, Facebook, LinkedIn, YouTube, TikTok, WhatsApp', draw: profile(base) },
     { key: 'profile-white', name: 'Profile picture (white)', W: 1080, H: 1080, note: 'Same, on white', draw: profile(P.paper) },
-    { key: 'facebook-cover', name: 'Facebook cover', W: 1640, H: 624, draw: cover({ x: 1640 * 0.28, y: 624 * 0.2, w: 1640 * 0.36, h: 624 * 0.6 }) },
-    { key: 'linkedin-cover', name: 'LinkedIn page cover', W: 1128, H: 191, draw: cover({ x: 1128 * 0.3, y: 191 * 0.14, w: 1128 * 0.36, h: 191 * 0.72 }) },
-    { key: 'youtube-banner', name: 'YouTube banner', W: 2560, H: 1440, note: 'Content kept inside the 1546 × 423 safe area', draw: cover({ x: 507, y: 509, w: 1000, h: 423 }) },
-    { key: 'x-header', name: 'X header', W: 1500, H: 500, draw: cover({ x: 1500 * 0.32, y: 500 * 0.18, w: 1500 * 0.36, h: 500 * 0.6 }) },
-    { key: 'whatsapp-profile', name: 'WhatsApp Business profile', W: 640, H: 640, draw: profile(P.primary) },
+    { key: 'facebook-cover', name: 'Facebook cover', W: 1640, H: 624, draw: coverArt({ x: 1640 * 0.06, y: 624 * 0.2, w: 1640 * 0.5, h: 624 * 0.6 }, 0) },
+    { key: 'linkedin-cover', name: 'LinkedIn page cover', W: 1128, H: 191, draw: coverArt({ x: 1128 * 0.3, y: 191 * 0.14, w: 1128 * 0.36, h: 191 * 0.72 }, 1) },
+    { key: 'youtube-banner', name: 'YouTube banner', W: 2560, H: 1440, note: 'Content kept inside the 1546 × 423 safe area', draw: coverArt({ x: 507, y: 509, w: 1000, h: 423 }, 2) },
+    { key: 'x-header', name: 'X header', W: 1500, H: 500, draw: coverArt({ x: 1500 * 0.32, y: 500 * 0.18, w: 1500 * 0.36, h: 500 * 0.6 }, 3) },
+    { key: 'whatsapp-profile', name: 'WhatsApp Business profile', W: 640, H: 640, draw: profile(base) },
     ...topics.map((t, i) => ({ key: `highlight-${i + 1}`, name: `Instagram highlight: ${t}`, W: 1080, H: 1920, draw: highlight(t, i) })),
   ];
 }

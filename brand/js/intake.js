@@ -9,6 +9,7 @@ import { FONTS, fontMeta, ensureFont, stack, catOf } from './fonts.js';
 import { aiText, usingAI, toolName } from './providers.js';
 import { stockDialog, pickPictures, cropDialog } from './pickers.js';
 import { STYLE_FIELDS, ARRANGEMENTS, styleOf, readStyle, setRule } from './style.js';
+import { vetPhotos, canSee } from './photocheck.js';
 
 let pdfDoc = null; // the open PDF (kept in memory for cropping; not saved)
 
@@ -125,6 +126,7 @@ async function runPdf(ctx, file, log, refresh) {
       for (const ph of photos) p.brief.photos.push({ asset: await putAsset(p.id, await canvasBlob(ph.canvas, 'image/jpeg', 0.9), { kind: 'photo', name: `pdf-page-${ph.page}.jpg` }), from: `PDF page ${ph.page}`, credit: '', use: true });
       p.brief.sources.photos = 'brand PDF';
       log(`${photos.length} photos taken from the PDF (untick any that should not be used)`, 'ok');
+      try { await vetPhotos(p.brief, { log }); } catch (e) { log(`The AI photo check did not run: ${e.message}`, 'warn'); }
     }
     if (p.brief.name && (!p.name || p.name === 'New brand')) p.name = p.brief.name;
     await afterRead(ctx, log);
@@ -175,7 +177,7 @@ async function afterRead(ctx, log) {
         n++;
       } catch (e) { /* skip */ }
     }
-    if (n) { log(`${n} photos taken from the website (untick any that should not be used)`, 'ok'); b.sources.photos = 'website'; }
+    if (n) { log(`${n} photos taken from the website (untick any that should not be used)`, 'ok'); b.sources.photos = 'website'; try { await vetPhotos(b, { log }); } catch (e) { /* checked later by hand */ } }
   }
   if (!b.device) b.device = deviceFor(b);
   if (site && site.look) { b.look = site.look; try { await readStyleQuiet(p, false); } catch (e) { /* the rules stay a guess */ } }
@@ -467,8 +469,9 @@ async function drawPhotos(ctx) {
         ${site && site.images.length ? html`<button class="btn sm" type="button" data-act="photo-site">From the website</button>` : ''}
         ${p.extract && p.extract.pdf ? html`<button class="btn sm" type="button" data-act="photo-pdf">Crop from the PDF</button>` : ''}
         <button class="btn sm" type="button" data-act="photo-stock">${raw(ICON.search)} Free stock photos</button>
+        ${b.photos.length && canSee() ? html`<button class="btn sm" type="button" data-act="photo-vet" title="One AI look at every photo (about $0.03): leaves out ads and pictures with words, and marks each subject so crops keep it in frame">Check photos with AI</button>` : ''}
       </div></div>
-    ${b.photos.length ? html`<div class="photo-grid">${b.photos.map((ph, i) => html`<button type="button" class="photo" data-act="photo-toggle" data-i="${i}" aria-pressed="${ph.use !== false}" title="${ph.credit || ph.from || ''}"><img alt="Photo ${i + 1}${ph.credit ? `: ${ph.credit}` : ''}" src="${urls[i]}"><span class="badge">${raw(ICON.check)}</span></button>`)}</div>
+    ${b.photos.length ? html`<div class="photo-grid">${b.photos.map((ph, i) => html`<button type="button" class="photo" data-act="photo-toggle" data-i="${i}" aria-pressed="${ph.use !== false}" title="${[ph.about, ph.left || ph.credit || ph.from].filter(Boolean).join(' · ')}"><img alt="Photo ${i + 1}${ph.credit ? `: ${ph.credit}` : ''}" src="${urls[i]}"><span class="badge">${raw(ICON.check)}</span></button>`)}</div>
       <div class="row" style="margin-top:12px"><span class="muted small">${b.photos.filter((x) => x.use !== false).length} of ${b.photos.length} in use</span>${b.photos.some((x) => x.use === false) ? html`<button class="btn ghost sm" type="button" data-act="photo-clean">Remove the ones left out</button>` : ''}</div>`
     : html`<div class="empty">No photos yet</div>`}`);
 }
@@ -612,6 +615,12 @@ async function act(e, ctx, log, refresh) {
       if (got && got.length) { dropBrandCache(); ctx.touch(); drawPhotos(ctx); }
     }
     if (a === 'photo-toggle') { const ph = b.photos[+btn.dataset.i]; ph.use = ph.use === false; dropBrandCache(); ctx.touch(); btn.setAttribute('aria-pressed', String(ph.use)); drawPhotos(ctx); }
+    if (a === 'photo-vet') {
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Checking…';
+      try { const r = await vetPhotos(b, { force: true }); toast(r.checked ? `${r.checked} checked${r.dropped ? `, ${r.dropped} left out (ads or pictures with words)` : ', all usable'}` : (r.why || 'Nothing to check'), r.checked ? 'good' : undefined); }
+      catch (err) { toast(`The check did not run: ${err.message}`, 'bad'); }
+      ctx.touch(); drawPhotos(ctx); return;
+    }
     if (a === 'photo-clean') { b.photos.filter((x) => x.use === false).forEach((x) => deleteAsset(x.asset)); b.photos = b.photos.filter((x) => x.use !== false); dropBrandCache(); ctx.touch(); drawPhotos(ctx); }
     if (a === 'copy-q') {
       const qs = b.questions && b.questions.length ? b.questions : gapQuestions(b);

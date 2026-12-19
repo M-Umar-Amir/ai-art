@@ -3,12 +3,14 @@
 // dropped back in: the clip replaces that frame's picture; the words, logo and end card stay ours.
 import { $, html, raw, esc, ICON, toast, download, textBlob, slug, uid } from './util.js';
 import { brandContext, text } from './kit.js';
-import { aiText, usingAI, toolName, isHandoff, noteFallback } from './providers.js';
+import { aiText, usingAI, toolName, isHandoff, noteFallback, aiImage, aiImagesOn } from './providers.js';
+import { matchPhotos, vetPhotos, canSee } from './photocheck.js';
+import { picturePrompt } from './images.js';
 import { pagesPDF, zipBlob, pngOf } from './exporter.js';
 import { LAYOUTS } from './posts.js';
 import { pieceCard } from './video.js';
 import { sceneStill, extOf } from './motion.js';
-import { assetBlob, getSettings } from './store.js';
+import { assetBlob, getSettings, putAsset } from './store.js';
 
 const LENGTHS = { 15: 'A 15-second spot', 30: 'A 30-second spot' };
 
@@ -19,6 +21,7 @@ export async function render(view, ctx) {
   S.length = S.length || 30;
   if (!S.script) { S.script = await writeScript(B, S.length); ctx.save(); }
   const sc = S.script;
+  if (!sc.pics) { await framePictures(ctx, B, sc, (t) => { view.innerHTML = `<p class="muted"><span class="spin"></span> ${esc(t)}</p>`; }); ctx.save(); }
   view.innerHTML = String(html`
     <div class="stack-lg">
       <section class="card">
@@ -99,7 +102,7 @@ function buildPieces(sc, old) {
   const toScene = (s, i, keep) => {
     if (i === last) return { kind: 'end', dur: s.dur, vo: s.vo, spec: { line: s.super || '' } };
     const k = keep && keep.scenes[i] && keep.scenes[i].kind === 'post' ? keep.scenes[i].spec : {};
-    return { kind: 'post', dur: s.dur, vo: s.vo, visual: s.visual || '', spec: { layout: k.layout || ['photo', 'split', 'photo', 'product', 'frame'][i % 5], theme: k.theme || 'brand', headline: s.super || '', sub: '', cta: '', photo: k.photo || null, bg: k.bg || null, noPhoto: k.noPhoto, clip: k.clip || null } };
+    return { kind: 'post', dur: s.dur, vo: s.vo, visual: s.visual || '', spec: { layout: k.layout || ['photo', 'split', 'photo', 'product', 'frame'][i % 5], theme: k.theme || 'brand', headline: s.super || (s.sketch && s.visual ? s.visual.split(/[,.;:]/)[0].split(' ').slice(0, 7).join(' ') : ''), sub: '', cta: '', photo: k.photo || s.photo || null, bg: k.bg || s.bg || null, noPhoto: k.noPhoto != null ? k.noPhoto : !!s.sketch, clip: k.clip || null } };
   };
   const m = prev('master');
   const master = { id: m ? m.id : uid('s_'), role: 'master', title: 'Animatic spot (16:9)', format: '16:9', kind: 'spot', captions: m ? m.captions : false, voice: true, music: m ? m.music : 'pad', vname: m && m.vname, out: m && m.out, scenes: sc.scenes.map((s, i) => toScene(s, i, m)) };
@@ -112,6 +115,39 @@ function buildPieces(sc, old) {
   const bumper = { id: bu ? bu.id : uid('s_'), role: 'bumper', title: '6-second bumper (16:9)', format: bu ? bu.format : '16:9', kind: 'spot', captions: false, voice: false, music: bu ? bu.music : 'pad', out: bu && bu.out, scenes: [{ ...first, dur: 3.4, vo: '', spec: { ...first.spec } }, { kind: 'end', dur: 3, vo: '', spec: { ...master.scenes[last].spec } }] };
   // a recording no longer matches once the script changes: keep it, but the card says "record again"
   return [master, vertical, bumper];
+}
+
+// 19 Dec (client: "storyboard pictures not relevant, generate AI if you don't find relevant in the PDF"): each shot gets
+// a brand photo only when the photo really shows that shot (matched by the AI photo check's words). Otherwise an AI
+// picture of the shot when AI pictures are on (pay as you go: about 4 cents a frame; never a hand-off job per frame),
+// otherwise a words-only frame in the brand's colours (no unrelated photo). Chosen once per script; the animatic's
+// "Change picture" still overrides any frame.
+async function framePictures(ctx, B, sc, say = () => {}) {
+  const shots = sc.scenes.slice(0, -1).map((s) => ({ text: s.visual || s.super || '' }));
+  say('Choosing a picture for each frame…');
+  const brief = ctx.p.brief;
+  if (canSee() && (brief.photos || []).some((ph) => ph.use !== false && !ph.checked)) {
+    // the photos have not been looked at yet: one AI check first, so the match is by what they really show
+    try { await vetPhotos(brief); } catch (e) { noteFallback(e); }
+    for (const im of B.photos || []) { const ph = brief.photos.find((x) => x.asset === im._asset); if (ph) { im._about = ph.about || ''; if (ph.focus) im.focus = ph.focus; } }
+  }
+  const hit = await matchPhotos(shots, B.photos || [], B.name);
+  const canMake = aiImagesOn() && !isHandoff('image');
+  for (let i = 0; i < shots.length; i++) {
+    const s = sc.scenes[i];
+    delete s.photo; delete s.bg; delete s.sketch;
+    if (hit[i] >= 0) { s.photo = B.photos[hit[i]]._asset; continue; }
+    if (canMake && shots[i].text) {
+      try {
+        say(`Making a picture for frame ${i + 1} of ${shots.length}…`);
+        const blob = await aiImage(picturePrompt(B, { headline: shots[i].text }), 1536, 864, `Storyboard frame ${i + 1}`);
+        s.bg = await putAsset(ctx.p.id, blob, { kind: 'ai-image', name: `frame-${i + 1}.png` });
+        continue;
+      } catch (e) { noteFallback(e); }
+    }
+    s.sketch = true;
+  }
+  sc.pics = true;
 }
 
 async function writeScript(B, seconds, previous) {

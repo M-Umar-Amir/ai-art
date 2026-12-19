@@ -21,10 +21,12 @@ export async function postPhoto(B, spec, n = 0) {
 
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 // anim: { time, dur } for video frames; without it everything is fully shown.
+// how the words come in: style 0 rises, 1 drops in, 2 a slower fade with a longer stagger (19 Dec: varied per scene)
 function reveal(anim, i) {
   if (!anim) return { a: 1, dy: 0 };
-  const k = ease((anim.time - 0.2 - i * 0.16) / 0.55);
-  return { a: k, dy: (1 - k) * 0.035 };
+  const st = anim.style || 0, stag = st === 2 ? 0.26 : 0.16, len = st === 2 ? 0.8 : 0.55;
+  const k = ease((anim.time - 0.2 - i * stag) / len);
+  return { a: k, dy: (1 - k) * (st === 1 ? -0.035 : st === 2 ? 0.012 : 0.035) };
 }
 function withAlpha(ctx, a, dy, H, fn) { if (a <= 0) return { h: 0 }; ctx.save(); ctx.globalAlpha *= a; ctx.translate(0, dy * H); const r = fn(); ctx.restore(); return r || { h: 0 }; }
 
@@ -55,7 +57,15 @@ export function photoIn(ctx, B, photo, x, y, w, h, o = {}) {
   else ctx.rect(x, y, w, h);
   ctx.clip();
   if (S.photoTreat === 'mono' || S.photoTreat === 'duotone') ctx.filter = 'grayscale(1) contrast(1.08)';
-  cover(ctx, photo, x, y, w, h, o.zoom || 1);
+  const an = o.anim;
+  if (an) {
+    // the camera on the photo (19 Dec): 0 towards the subject, 1 back out from it, 2 a pan across, 3 a slow rise
+    const t = Math.min(1, Math.max(0, an.time / Math.max(1, an.dur))), f = photo.focus || { x: 0.5, y: 0.5 }, mv = (an.move || 0) % 4;
+    const c01 = (v) => Math.min(1, Math.max(0, v));
+    const z = mv === 0 ? 1.03 + 0.11 * t : mv === 1 ? 1.15 - 0.11 * t : 1.14;
+    const fx = mv === 2 ? c01(f.x - 0.3 + 0.6 * t) : c01(f.x), fy = mv === 3 ? c01(f.y + 0.25 - 0.5 * t) : c01(f.y);
+    cover(ctx, photo, x, y, w, h, z, fx, fy);
+  } else cover(ctx, photo, x, y, w, h, o.zoom || 1);
   ctx.filter = 'none';
   if (S.photoTreat === 'duotone') { ctx.globalCompositeOperation = 'color'; ctx.fillStyle = P.primary; ctx.fillRect(x, y, w, h); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = rgba(P.primary, 0.18); ctx.fillRect(x, y, w, h); }
   if (S.photoTreat === 'tinted') { ctx.fillStyle = rgba(P.primary, 0.22); ctx.fillRect(x, y, w, h); }
@@ -327,7 +337,7 @@ function drawDesign(ctx, B, d, spec, W, H, o = {}) {
   if (d.motif && S.motif !== 'none' && B.device !== 'none') device(ctx, B.device, W * 0.5, H * 0.5, W * 0.5, H * 0.5, [mix(bg, readable(bg, P), 0.1), mix(bg, P.accent, 0.4)], S.motifAmount === 'bold' ? 0.9 : 0.5, 2);
   const pb = photo ? R(v.photo) : null, tb = R(v.text), nb = R(v.panel);
   if (pb) {
-    photoIn(ctx, B, photo, pb[0], pb[1], pb[2], pb[3], { shape: d.photoShape === 'rect' ? 'full' : d.photoShape, radius: d.photoRadius * Math.min(pb[2], pb[3]), zoom: zoomOf(anim) });
+    photoIn(ctx, B, photo, pb[0], pb[1], pb[2], pb[3], { shape: d.photoShape === 'rect' ? 'full' : d.photoShape, radius: d.photoRadius * Math.min(pb[2], pb[3]), zoom: zoomOf(anim), anim });
     if (d.scrim && !nb) {
       const low = tb[1] + tb[3] / 2 > pb[1] + pb[3] / 2;
       scrim(ctx, pb[0], low ? tb[1] - tb[3] * 0.5 : pb[1], pb[2], low ? pb[1] + pb[3] - (tb[1] - tb[3] * 0.5) : tb[1] + tb[3] * 1.4 - pb[1], P.ink, low ? 0 : 0.85, low ? 0.85 : 0);
@@ -358,7 +368,6 @@ function drawDesign(ctx, B, d, spec, W, H, o = {}) {
     ctx.restore();
     ty += q * 0.62; th -= q * 0.62;
   }
-  copyBlock(ctx, B, d.quote ? { ...spec, tag: '', cta: '' } : spec, tx, ty, tw, th, C, { u, anim, H, align: d.align, valign: d.valign, max: u * (d.kind === 'type' ? 12 : 10), maxLines: d.kind === 'statement' ? 6 : 4, noTag: d.quote });
   // the logo where this design puts it
   const lh = Math.max(u * 6, min * 0.075), lw = Math.min(W * d.logoSize, min * 0.42);
   const ax = d.logo[1] === 'l' ? 0 : d.logo[1] === 'r' ? 1 : 0.5, top = d.logo[0] === 't';
@@ -369,6 +378,13 @@ function drawDesign(ctx, B, d, spec, W, H, o = {}) {
     lx = Math.min(Math.max(lx, nb[0] + pad), nb[0] + nb[2] - pad - lw);
     ly = Math.min(Math.max(ly, nb[1] + pad), nb[1] + nb[3] - pad - lh);
   }
+  // 19 Dec (client: composition): the words never run under the logo; the text box gives way above or below it
+  if (lx < tx + tw && lx + lw > tx && ly < ty + th && ly + lh > ty) {
+    const gap = u * 2.5;
+    if (ly + lh / 2 < ty + th / 2) { const ny = ly + lh + gap; th -= ny - ty; ty = ny; } else th = ly - gap - ty;
+    th = Math.max(th, u * 10);
+  }
+  copyBlock(ctx, B, d.quote ? { ...spec, tag: '', cta: '' } : spec, tx, ty, tw, th, C, { u, anim, H, align: d.align, valign: d.valign, max: u * (d.kind === 'type' ? 12 : 10), maxLines: d.kind === 'statement' ? 6 : 4, noTag: d.quote });
   const cx = lx + lw * (ax === 1 ? 0.8 : ax === 0 ? 0.2 : 0.5), cy = ly + lh / 2;
   let lbg = underAt(cx, cy);
   const lkey = `${d.id}|${W}|${H}`, lcache = photo && (logoBgCache.get(photo) || logoBgCache.set(photo, new Map()).get(photo));
@@ -378,11 +394,25 @@ function drawDesign(ctx, B, d, spec, W, H, o = {}) {
     try {
       const t = ctx.getTransform(), sx = Math.max(0, Math.round(t.a * lx + t.e)), sy = Math.max(0, Math.round(t.d * ly + t.f));
       const d = ctx.getImageData(sx, sy, Math.max(1, Math.round(lw * t.a)), Math.max(1, Math.round(lh * t.d))).data;
-      let r = 0, g = 0, bl = 0, n = 0;
-      for (let i = 0; i < d.length; i += 16) { r += d[i]; g += d[i + 1]; bl += d[i + 2]; n++; }
-      if (n) lbg = '#' + [r, g, bl].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+      let r = 0, g = 0, bl = 0, n = 0, l2 = 0;
+      for (let i = 0; i < d.length; i += 16) { r += d[i]; g += d[i + 1]; bl += d[i + 2]; const L = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; l2 += L * L; n++; }
+      if (n) {
+        lbg = '#' + [r, g, bl].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+        const mean = (r * 0.3 + g * 0.59 + bl * 0.11) / n;
+        if (Math.sqrt(Math.max(0, l2 / n - mean * mean)) > 42) lbg = 'busy:' + lbg;   // light and dark both behind the logo
+      }
     } catch (e) { /* keep the guess */ }
     if (lcache) lcache.set(lkey, lbg);
+  }
+  const busy = typeof lbg === 'string' && lbg.startsWith('busy:');
+  if (busy) lbg = lbg.slice(5);
+  if (inBox(pb, cx, cy) && !inBox(nb, cx, cy) && (busy || (contrast('#FFFFFF', lbg) < 4.5 && contrast(P.ink, lbg) < 4.5))) {
+    // 19 Dec: a busy, mid-tone photo behind the logo: a soft shade from the corner so the white logo reads
+    const rx = lx + lw * (ax === 1 ? 0.75 : ax === 0 ? 0.25 : 0.5), rad = Math.max(lw, lh * 3) * 0.95;
+    const g = ctx.createRadialGradient(rx, cy, 0, rx, cy, rad);
+    g.addColorStop(0, rgba(P.ink, 0.62)); g.addColorStop(0.55, rgba(P.ink, 0.35)); g.addColorStop(1, rgba(P.ink, 0));
+    ctx.save(); ctx.beginPath(); ctx.rect(pb[0], pb[1], pb[2], pb[3]); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(rx - rad, cy - rad, rad * 2, rad * 2); ctx.restore();
+    lbg = P.ink;
   }
   logoAt(ctx, B, lbg, lx, ly, lw, lh, ax, top ? 0 : 1, anim, H);
   ctx.restore();

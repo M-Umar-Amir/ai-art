@@ -5,8 +5,8 @@ import { brandContext, personality, dropBrandCache, cover } from './kit.js';
 import { aiText, EDGE_VOICES, toolName, noteFallback } from './providers.js';
 import { handoffVideo } from './handoff.js';
 import { paygVideo } from './payg.js';
-import { postIdeas, postPhoto, needsPhoto, LAYOUTS, THEMES } from './posts.js';
-import { FORMATS, renderPiece, voiceLines, sceneStill, extOf, pickMime, canEncode } from './motion.js';
+import { postIdeas, postPhoto, needsPhoto, LAYOUTS, THEMES, layoutList } from './posts.js';
+import { FORMATS, renderPiece, voiceLines, sceneStill, extOf, pickMime, canEncode, varyScenes } from './motion.js';
 import { choosePicture } from './images.js';
 
 export async function render(view, ctx) {
@@ -85,6 +85,8 @@ export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) 
   const el = document.createElement('section');
   el.className = 'card';
   const outURL = it.out ? await assetURL(it.out.asset) : '';
+  // 19 Dec: scenes on the old shared arrangements get the brand's own layouts, one different layout per scene (saved)
+  if (it.scenes.some((sc) => sc.kind === 'post' && sc.spec && !layoutList(B).some(([k]) => k === sc.spec.layout))) { varyScenes(B, it.scenes); ctx.touch(); }
   const total = it.scenes.reduce((a, x) => a + (x.dur || 3), 0) - 0.4 * (it.scenes.length - 1);
   el.innerHTML = String(html`
     <div class="card-h"><div><h2 class="h2">${it.title}</h2><p>${it.scenes.length} scene${it.scenes.length > 1 ? 's' : ''} · about ${Math.round(total)} s before voice timing${it.out ? ` · recorded ${when(it.out.at)}` : ''}</p></div>
@@ -105,7 +107,7 @@ export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) 
           <div class="row-between"><b class="small">Scene ${i + 1} · ${sc.kind === 'end' ? 'End card' : 'Picture and headline'}</b>
             <span class="row" style="gap:6px"><label class="small" for="d_${it.id}_${i}">Seconds</label><input id="d_${it.id}_${i}" type="number" min="1.5" max="12" step="0.5" value="${sc.dur}" data-sc="dur" style="width:72px;min-height:36px;padding:4px 8px"></span></div>
           ${sc.kind === 'post' ? html`<div class="row" style="gap:8px"><input type="text" data-sc="headline" value="${sc.spec.headline || ''}" aria-label="On-screen words for scene ${i + 1}" style="flex:1;min-width:160px">
-            <select data-sc="layout" aria-label="Layout" style="width:auto">${LAYOUTS.map(([k, l]) => html`<option value="${k}"${sc.spec.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select>
+            <select data-sc="layout" aria-label="Layout" style="width:auto">${layoutList(B).map(([k, l]) => html`<option value="${k}"${sc.spec.layout === k ? raw(' selected') : ''}>${l}</option>`)}</select>
             <select data-sc="theme" aria-label="Colour" style="width:auto">${THEMES.map(([k, l]) => html`<option value="${k}"${sc.spec.theme === k ? raw(' selected') : ''}>${l}</option>`)}</select>
             <button class="btn sm" type="button" data-a="pic">Picture</button>
             ${filmOn ? html`<button class="btn sm" type="button" data-a="film">${raw(ICON.play)} ${sc.spec.clip ? 'Film again' : 'Film with AI'}</button>` : ''}</div>
@@ -161,7 +163,7 @@ export async function pieceCard(it, ctx, B, { onDelete, compact = false } = {}) 
         } else clip = await handoffVideo({ task: `${it.title} · scene ${i + 1}`, prompt: shotPrompt(B, sc), format: it.format, dur: sc.dur, frame });
         sc.spec.clip = await putAsset(ctx.p.id, clip, { kind: 'ai-clip', name: `scene-${i + 1}.${/webm/.test(clip.type) ? 'webm' : 'mp4'}` });
         if (it.role === 'vertical') sc.spec.clipOwn = true;
-        if (!needsPhoto(sc.spec.layout)) sc.spec.layout = 'photo';
+        if (!needsPhoto(sc.spec.layout, B)) { const d = ((B.S && B.S.designs) || []).find((x) => x.square && x.square.photo); sc.spec.layout = d ? d.id : 'photo'; }
         ctx.touch(); toast('Shot added: record the video to see it in place', 'good');
         return rerender();
       }

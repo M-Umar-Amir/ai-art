@@ -199,6 +199,26 @@ export async function renderPiece(B, piece, opts = {}) {
 // The caption band: when a piece has captions, the scenes are drawn above it and the words sit in it, never on the headline.
 const bandOf = (piece, W, H) => (piece.captions ? Math.round(H * (W > H ? 0.15 : W === H ? 0.14 : 0.1)) : 0);
 
+// 19 Dec (client: video "composition is template driven"): scenes still on the old shared arrangements (photo, split,
+// product...) each get a different one of the brand's own layouts (one with a photo when the scene has a picture, a
+// words-only one for a scene without), and each scene its own camera move on the photo (towards the subject, back
+// out, a pan across it) and its own way the words come in.
+export function varyScenes(B, scenes) {
+  const ds = (B.S && B.S.designs) || [];
+  const ids = new Set(ds.map((d) => d.id));
+  const withPhoto = ds.filter((d) => d.photo !== false && d.square && d.square.photo), words = ds.filter((d) => !(d.square && d.square.photo));
+  let k = 0, j = 0;
+  scenes.forEach((s, i) => {
+    if (s.kind !== 'post' || !s.spec) return;
+    if (s.move == null) s.move = i % 4;
+    if (s.style == null) s.style = i % 3;
+    if (ids.has(s.spec.layout) || !ds.length) return;
+    const photo = !s.spec.noPhoto && (s.spec.photo || s.spec.bg || s.img || (B.photos && B.photos.length));
+    const pool = photo && withPhoto.length ? withPhoto : words.length ? words : ds;
+    s.spec = { ...s.spec, layout: pool[(photo ? k++ : j++) % pool.length].id };
+  });
+}
+
 // scene timing, voice lines and pictures (shared by both ways of making the video)
 async function prepare(B, piece, ac, voBlobs) {
   const vo = [];
@@ -207,6 +227,7 @@ async function prepare(B, piece, ac, voBlobs) {
     vo.push(b ? await ac.decodeAudioData(await b.arrayBuffer()) : null);
   }
   const scenes = piece.scenes.map((s, i) => ({ ...s, dur: Math.max(s.dur || 3, vo[i] ? vo[i].duration + 0.9 : 0) }));
+  varyScenes(B, scenes);
   let t = 0;
   for (const s of scenes) { s.start = t; t += s.dur - XF; }
   const total = t + XF;
@@ -251,6 +272,9 @@ async function mixAudio(ac, out, piece, scenes, vo, startAt, total) {
 // one frame of the piece at a time (seconds); scenes above the caption band, the caption in it
 function framePainter(B, piece, scenes, W, H) {
   const band = bandOf(piece, W, H), SH = H - band;
+  // each scene drawn once, fully shown, before the film: what is behind the logo is measured on the scene itself, not
+  // on a crossfade with the scene before (19 Dec: a dark photo got the navy logo)
+  try { const warm = newCanvas(W, SH).getContext('2d'); for (const s of scenes) if (s.kind === 'post') drawPost(warm, B, s.spec, W, SH, { photo: s.img, anim: { time: s.dur * 0.6, dur: s.dur, move: s.move || 0, style: s.style || 0 } }); } catch (e) { /* only a head start */ }
   return (ctx, time) => {
     ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     let cap = '', capA = 0;
@@ -262,7 +286,7 @@ function framePainter(B, piece, scenes, W, H) {
       ctx.save(); ctx.globalAlpha = a;
       if (s.kind === 'sting') drawSting(ctx, B, W, SH, local, s.dur);
       else if (s.kind === 'end') drawEnd(ctx, B, W, SH, local, s.spec);
-      else drawPost(ctx, B, s.spec, W, SH, { photo: s.img, anim: { time: local, dur: s.dur } });
+      else drawPost(ctx, B, s.spec, W, SH, { photo: s.img, anim: { time: local, dur: s.dur, move: s.move || 0, style: s.style || 0 } });
       ctx.restore();
       if (piece.captions && s.vo && local > 0.3 && local < s.dur - XF) { cap = captionAt(s.vo, local - 0.3, s.dur - XF - 0.3); capA = Math.min(1, (local - 0.3) / 0.2, (s.dur - XF - local) / 0.2); }
     }

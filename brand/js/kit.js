@@ -161,6 +161,21 @@ export function cleanLogo(img, { holes = false, tolerance = 10 } = {}) {
           if (px > 0) visit(p - 1); if (px < w - 1) visit(p + 1);
           if (p >= w) visit(p - w); if (p < w * (h - 1)) visit(p + w);
         }
+        // 19 Dec (client: "black marks"): the background left inside letters (a, b, o...). On a dark background every
+        // enclosed patch of it goes; on a light one only small patches (letter holes), so a white panel in a badge stays.
+        const dark = (r + g + b) / 3 < 90, small = w * h * 0.015;
+        const inner = new Uint8Array(w * h);
+        for (let p0 = 0; p0 < w * h; p0++) {
+          if (seen[p0] || inner[p0] || far(p0) >= tolerance * 1.9) continue;
+          const comp = [p0]; inner[p0] = 1;
+          for (let k = 0; k < comp.length; k++) {
+            const p = comp[k], px = p % w;
+            for (const q of [px > 0 ? p - 1 : -1, px < w - 1 ? p + 1 : -1, p >= w ? p - w : -1, p < w * (h - 1) ? p + w : -1]) {
+              if (q >= 0 && !seen[q] && !inner[q] && far(q) < tolerance * 1.9) { inner[q] = 1; comp.push(q); }
+            }
+          }
+          if (dark || comp.length < small) comp.forEach((p) => { seen[p] = 1; });
+        }
       }
       for (let p = 0; p < w * h; p++) {
         if (!seen[p]) continue;
@@ -189,6 +204,107 @@ export function trim(c, pad = 0.02) {
   const o = newCanvas(x1 - x0 + 1, y1 - y0 + 1);
   o.getContext('2d').drawImage(c, -x0, -y0);
   return o;
+}
+// The logo's parts (19 Dec, client: logo pack "black marks", icon not the real mark):
+//  - light-on-dark logos (white lettering made for a dark background) get a version for light backgrounds: the white
+//    lettering turns ink, coloured parts (and white details inside them, like calligraphy in a badge) stay;
+//  - a one-colour mask with the white details inside coloured shapes knocked out (so a badge keeps its drawing);
+//  - the mark: a roughly square symbol beside the lettering, for icons and profile pictures.
+export function logoParts(src, ink = '#071B31') {
+  const w = src.width, h = src.height, N = w * h;
+  const x = src.getContext('2d', { willReadFrequently: true });
+  const d = x.getImageData(0, 0, w, h).data;
+  const op = (p) => d[p * 4 + 3] > 40;
+  const neutral = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    if (!op(p)) continue;
+    const r = d[p * 4], g = d[p * 4 + 1], b = d[p * 4 + 2];
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 42 && (r + g + b) / 3 > 90) neutral[p] = 1;
+  }
+  // near the outside: within 3 px of a see-through pixel (so a thin outline around white letters still counts as outside)
+  const R = 3, nc0 = new Uint8Array(N), nearClear = new Uint8Array(N);
+  for (let y = 0; y < h; y++) { let last = -99; for (let i = 0; i < w; i++) { if (!op(y * w + i)) last = i; if (i - last <= R) nc0[y * w + i] = 1; }
+    last = 1e9; for (let i = w - 1; i >= 0; i--) { if (!op(y * w + i)) last = i; if (last - i <= R) nc0[y * w + i] = 1; } }
+  for (let i = 0; i < w; i++) { let last = -99; for (let y = 0; y < h; y++) { if (nc0[y * w + i]) last = y; if (y - last <= R) nearClear[y * w + i] = 1; }
+    last = 1e9; for (let y = h - 1; y >= 0; y--) { if (nc0[y * w + i]) last = y; if (last - y <= R) nearClear[y * w + i] = 1; } }
+  const comp = new Int32Array(N).fill(-1), outer = [];
+  let opN = 0, lightOuter = 0;
+  for (let p = 0; p < N; p++) if (op(p)) opN++;
+  for (let p0 = 0, id = 0; p0 < N; p0++) {
+    if (!neutral[p0] || comp[p0] >= 0) continue;
+    const list = [p0]; comp[p0] = id;
+    let clear = 0, coloured = 0, lumSum = 0;
+    for (let k = 0; k < list.length; k++) {
+      const p = list[k], px = p % w;
+      lumSum += d[p * 4] + d[p * 4 + 1] + d[p * 4 + 2];
+      for (const q of [px > 0 ? p - 1 : -1, px < w - 1 ? p + 1 : -1, p >= w ? p - w : -1, p < N - w ? p + w : -1]) {
+        if (q < 0) { clear++; continue; }
+        if (neutral[q]) { if (comp[q] < 0) { comp[q] = id; list.push(q); } }
+        else if (op(q) && !nearClear[q]) coloured++; else clear++;
+      }
+    }
+    const isOuter = clear / Math.max(1, clear + coloured) > 0.35;
+    outer[id] = isOuter;
+    if (isOuter && lumSum / list.length / 3 > 170) lightOuter += list.length;
+    id++;
+  }
+  // the mark: connected opaque shapes (on a small copy, joined across 2 px gaps), a near-square one that is big
+  const S = Math.min(1, 320 / Math.max(w, h)), sw = Math.max(1, Math.round(w * S)), sh = Math.max(1, Math.round(h * S));
+  const sm = newCanvas(sw, sh), sx = sm.getContext('2d', { willReadFrequently: true });
+  sx.drawImage(src, 0, 0, sw, sh);
+  const sd = sx.getImageData(0, 0, sw, sh).data, on = new Uint8Array(sw * sh);
+  for (let p = 0; p < sw * sh; p++) if (sd[p * 4 + 3] > 60) on[p] = 1;
+  const lab = new Int32Array(sw * sh).fill(-1), boxes = [];
+  for (let p0 = 0; p0 < sw * sh; p0++) {
+    if (!on[p0] || lab[p0] >= 0) continue;
+    const list = [p0], id = boxes.length; lab[p0] = id;
+    let x0 = sw, y0 = sh, x1 = 0, y1 = 0;
+    for (let k = 0; k < list.length; k++) {
+      const p = list[k], px = p % sw, py = (p - px) / sw;
+      if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const qx = px + dx, qy = py + dy; if (qx < 0 || qy < 0 || qx >= sw || qy >= sh) continue;
+        const q = qy * sw + qx; if (on[q] && lab[q] < 0) { lab[q] = id; list.push(q); }
+      }
+    }
+    boxes.push({ x0, y0, x1, y1, n: list.length });
+  }
+  let mark = null;
+  if (w / h > 1.5 && boxes.length > 1) {
+    const cand = boxes.map((b) => ({ ...b, bw: b.x1 - b.x0 + 1, bh: b.y1 - b.y0 + 1 }))
+      .filter((b) => b.bw / b.bh > 0.72 && b.bw / b.bh < 1.4 && b.bw * b.bh > sw * sh * 0.08 && b.n / (b.bw * b.bh) > 0.4 && b.bh > sh * 0.55)
+      .sort((a, b) => b.n - a.n)[0];
+    if (cand) mark = { x: cand.x0 / S, y: cand.y0 / S, w: cand.bw / S, h: cand.bh / S };
+  }
+  const darkLogo = opN > 0 && lightOuter / opN > 0.25;
+  const color = newCanvas(w, h), mask = newCanvas(w, h);
+  const cx = color.getContext('2d'), mx = mask.getContext('2d');
+  const cd = new ImageData(new Uint8ClampedArray(d), w, h), md = new ImageData(new Uint8ClampedArray(d), w, h);
+  const [ir, ig, ib] = hexToRgb(ink);
+  // the mark is kept exactly as drawn (its rim can join its inner drawing to the outside); in one-colour versions every
+  // light detail inside it is a hole
+  const inMark = (p) => { if (!mark) return false; const px = p % w, py = (p - px) / w; return px >= mark.x && px <= mark.x + mark.w && py >= mark.y && py <= mark.y + mark.h; };
+  for (let p = 0; p < N; p++) {
+    const c = comp[p], mk = inMark(p);
+    if (c >= 0 && (!outer[c] || mk)) md.data[p * 4 + 3] = mk && outer[c] && nearClear[p] ? md.data[p * 4 + 3] : 0;
+    if (mk) continue;   // white detail inside a coloured shape: a hole in one-colour versions
+    if (darkLogo && c >= 0 && outer[c]) { cd.data[p * 4] = ir; cd.data[p * 4 + 1] = ig; cd.data[p * 4 + 2] = ib; }
+  }
+  if (darkLogo) { // the soft dark edge around white letters: ink too, so no grey halo on paper
+    for (let p = 0; p < N; p++) {
+      if (!op(p) || neutral[p] || inMark(p)) continue;
+      const r = d[p * 4], g = d[p * 4 + 1], b = d[p * 4 + 2];
+      if (Math.max(r, g, b) - Math.min(r, g, b) < 42) { cd.data[p * 4] = ir; cd.data[p * 4 + 1] = ig; cd.data[p * 4 + 2] = ib; }
+    }
+  }
+  cx.putImageData(cd, 0, 0); mx.putImageData(md, 0, 0);
+  return { darkLogo, color, mask, mark };
+}
+// a square crop of a canvas region, with padding
+export function squareOf(src, r, pad = 0.06) {
+  const side = Math.max(r.w, r.h) * (1 + pad * 2), c = newCanvas(Math.round(side), Math.round(side));
+  c.getContext('2d').drawImage(src, r.x, r.y, r.w, r.h, (side - r.w) / 2, (side - r.h) / 2, r.w, r.h);
+  return c;
 }
 // Same shape, one colour (white, black or the brand colour versions).
 export function recolor(src, hex) {
@@ -384,7 +500,7 @@ export async function brandContext(project) {
   for (const p of brief.photos || []) {
     if (p.use === false) continue;
     const im = await assetImage(p.asset);
-    if (im) photos.push(Object.assign(im, { _credit: p.credit || '', _asset: p.asset }));
+    if (im) photos.push(Object.assign(im, { _credit: p.credit || '', _asset: p.asset, _about: p.about || '', focus: p.focus || focusOf(im) }));
   }
   // the brand's Look & feel rules (style.js); a pattern chosen in the rules wins over the older identity-step choice
   const S = styleOf(brief);
@@ -398,8 +514,11 @@ async function buildLogo(brief, P) {
   const L = brief.logo || {};
   let color = null, model = null, kind = 'none';
   if (L.kind === 'image' && L.asset) {
-    const im = await assetImage(L.asset);
-    if (im) { color = newCanvas(im.naturalWidth, im.naturalHeight); color.getContext('2d').drawImage(im, 0, 0); kind = 'image'; }
+    // 19 Dec: logos cut out before the letter-hole fix are cut out again from the original picture
+    const orig = L.original && !L.vector && L.removed ? await assetImage(L.original) : null;
+    const im = orig ? null : await assetImage(L.asset);
+    if (orig) { color = cleanLogo(orig, { holes: !!L.holes }).canvas; kind = 'image'; }
+    else if (im) { color = newCanvas(im.naturalWidth, im.naturalHeight); color.getContext('2d').drawImage(im, 0, 0); kind = 'image'; }
   }
   if (!color && L.kind === 'concept' && L.spec) {
     try { model = await conceptModel(L.spec, brief); color = drawModel(model, 'color', P); kind = 'concept'; } catch (e) { model = null; }
@@ -411,20 +530,28 @@ async function buildLogo(brief, P) {
       color = trim(color); kind = 'placeholder';
     }
   }
+  let dark = null, mask = color, markBox = null;
+  if (!model) {
+    const parts = logoParts(color, P.ink);
+    if (parts.darkLogo) dark = color;   // white lettering as drawn: for dark backgrounds and photos
+    color = parts.color; mask = parts.mask; markBox = parts.mark;
+  }
   const main = paletteOf(color, 3)[0];
-  const white = model ? drawModel(model, 'white', P) : recolor(color, '#FFFFFF');
-  const black = model ? drawModel(model, 'black', P) : recolor(color, P.ink);
-  const mono = model ? drawModel(model, 'mono', P) : recolor(color, P.primary);
+  const white = model ? drawModel(model, 'white', P) : recolor(mask, '#FFFFFF');
+  const black = model ? drawModel(model, 'black', P) : recolor(mask, P.ink);
+  const mono = model ? drawModel(model, 'mono', P) : recolor(mask, P.primary);
   let icon = null;
   if (L.icon) { const im = await assetImage(L.icon); if (im) { icon = { color: toSize(im, im.naturalWidth, im.naturalHeight) }; icon.white = recolor(icon.color, '#FFFFFF'); } }
   const aspect = color.width / color.height;
   if (!icon && kind === 'image' && aspect > 0.78 && aspect < 1.28) icon = { color, white };
+  if (!icon && markBox) icon = { color: squareOf(color, markBox), white: squareOf(white, markBox), mark: true };
   if (!icon) icon = await monogram(brief, P, L.kind === 'concept' && L.spec && L.spec.style === 3 ? 'circle' : 'rrect');
-  return { kind, model, color, white, black, mono, icon, main: main ? main.hex : P.primary, aspect };
+  return { kind, model, color, dark, white, black, mono, icon, main: main ? main.hex : P.primary, aspect };
 }
 // the logo version that reads on a background colour
 export function logoOn(B, bg, prefer = 'color') {
   const L = B.logo;
+  if (prefer === 'color' && L.dark && contrast('#FFFFFF', bg) >= 3) return L.dark;   // a white-lettering logo, as drawn
   if (prefer === 'color' && contrast(L.main, bg) >= 2.4) return L.color;
   if (prefer === 'mono' && contrast(B.P.primary, bg) >= 2.4) return L.mono;
   return contrast('#FFFFFF', bg) >= contrast(B.P.ink, bg) ? L.white : L.black;
@@ -480,21 +607,52 @@ export function fit(ctx, str, o) {
     font(ctx, o.fam, size, o.weight || 400, o.style || 'normal');
     track(ctx, o.tracking || 0);
     const lines = wrap(ctx, str, o.maxW);
-    const tooWide = lines.some((l) => ctx.measureText(l).width > o.maxW + 0.5);
+    // 19 Dec (client: "Independenc / e"): a size at which a word has to be split is too big
+    const tooWide = lines.some((l) => ctx.measureText(l).width > o.maxW + 0.5) || String(str || '').split(/\s+/).some((wd) => ctx.measureText(wd).width > o.maxW + 0.5);
     if (!tooWide && lines.length <= (o.maxLines || 99) && (lines.length - 1) * lhK * size + size <= o.maxH) break;
     size *= 0.94;
   }
   track(ctx, 0);
   return Math.max(o.min, size);
 }
-export function cover(ctx, img, x, y, w, h, zoom = 1, fx = 0.5, fy = 0.5) {
+// Fill a box with a picture. The crop keeps the picture's subject in frame (19 Dec, client: "photos not cropped right"):
+// img.focus (from the AI photo check, or focusOf) is placed as near the box centre as the picture allows.
+export function cover(ctx, img, x, y, w, h, zoom = 1, fx, fy) {
   if (!img) return;
   const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   const s = Math.max(w / iw, h / ih) * zoom, dw = iw * s, dh = ih * s;
+  const f = fx == null && fy == null ? (img.focus || (img instanceof HTMLImageElement || img instanceof HTMLCanvasElement ? focusOf(img) : null)) : null;
+  const ox = fx != null ? (w - dw) * fx : f ? clamp(w / 2 - f.x * dw, w - dw, 0) : (w - dw) / 2;
+  const oy = fy != null ? (h - dh) * fy : f ? clamp(h / 2 - f.y * dh, h - dh, 0) : (h - dh) / 2;
   ctx.save();
   ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-  ctx.drawImage(img, x + (w - dw) * fx, y + (h - dh) * fy, dw, dh);
+  ctx.drawImage(img, x + ox, y + oy, dw, dh);
   ctx.restore();
+}
+// Where a picture's subject probably is, without AI: the centre of its detail (edges and colour), pulled a little to the
+// middle. Cached per picture.
+const focusCache = new WeakMap();
+export function focusOf(img) {
+  if (!img) return { x: 0.5, y: 0.5 };
+  if (focusCache.has(img)) return focusCache.get(img);
+  let out = { x: 0.5, y: 0.5 };
+  try {
+    const n = 48, c = newCanvas(n, n), x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(img, 0, 0, n, n);
+    const d = x.getImageData(0, 0, n, n).data, e = new Float32Array(n * n);
+    const L = (i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const p = j * n + i, gx = L(p + 1) - L(p - 1), gy = L(p + n) - L(p - n);
+      const sat = Math.max(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]) - Math.min(d[p * 4], d[p * 4 + 1], d[p * 4 + 2]);
+      e[p] = Math.hypot(gx, gy) + sat * 0.35;
+    }
+    const sorted = Array.from(e).sort((a, b) => b - a), cut = sorted[Math.floor(n * n * 0.18)] || 0;
+    let sx = 0, sy = 0, sw = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = e[j * n + i]; if (v > cut) { sx += (i + 0.5) * v; sy += (j + 0.5) * v; sw += v; } }
+    if (sw > 0) out = { x: 0.5 + (sx / sw / n - 0.5) * 0.85, y: 0.5 + (sy / sw / n - 0.5) * 0.85 };
+  } catch (err) { /* a picture from another site without permission: centre */ }
+  focusCache.set(img, out);
+  return out;
 }
 export function contain(ctx, img, x, y, w, h, ax = 0.5, ay = 0.5) {
   if (!img) return { x, y, w: 0, h: 0 };
