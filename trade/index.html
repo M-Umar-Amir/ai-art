@@ -138,8 +138,49 @@ body.on-signals .layout{max-width:none;padding:0}
 .ms-card.focus{outline:3px solid var(--blue);outline-offset:2px;transition:outline-color .6s}
 .st{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;margin-right:6px;vertical-align:1px}
 .st.taken{background:var(--green-soft);color:var(--green)} .st.asked{background:var(--fill-2);color:var(--text)}
-.st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
+.st.lost{background:var(--red-soft,#FDECEC);color:var(--red)} .st.held{background:var(--fill-2);color:var(--text-2)} .st.skipped{background:transparent;color:var(--text-2);box-shadow:inset 0 0 0 1px var(--sep)}
 @media (max-width:767px){.ms-stats{grid-template-columns:repeat(2,1fr)}.ms-bot{grid-template-columns:1fr auto}.ms-bot .ms-why{grid-column:1/-1;order:3}.sig-head h2{font-size:20px}}
+/* Signals in the Insights tab's look (19 Dec, user): period + type controls, gradient hero with a bot leaderboard, one card */
+.sig-page,.sig-list-card .ms-list{grid-template-columns:minmax(0,1fr)}
+.sig-upd{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 20px;border:0;border-radius:999px;background:var(--hero,linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2));color:#fff;font:600 15px var(--font);box-shadow:0 6px 20px rgba(94,92,230,.30);cursor:pointer}
+.sig-upd svg{width:18px;height:18px}.sig-upd:disabled{opacity:.7}.sig-upd.spin svg{animation:sigspin 1s linear infinite}
+@keyframes sigspin{to{transform:rotate(360deg)}}
+.sig-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;position:sticky;top:0;z-index:5;padding:8px 0;background:linear-gradient(var(--bg) 70%,transparent)}
+.sig-seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--fill,#E8E8ED);overflow-x:auto;max-width:100%;scrollbar-width:none}
+.sig-seg::-webkit-scrollbar{display:none}
+.sig-seg button{border:0;background:transparent;min-height:36px;padding:0 14px;border-radius:9px;font:600 14px var(--font);color:var(--text-2);white-space:nowrap;cursor:pointer}
+.sig-seg button .n{margin-left:6px;font-weight:500;opacity:.75;font-variant-numeric:tabular-nums}
+.sig-seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+@media (prefers-color-scheme: dark){.sig-seg button[aria-pressed="true"]{background:#3A3A3C;color:#fff;box-shadow:none}}
+.sig-ctl{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.sig-ctl select,.sig-ctl input{min-height:40px;border-radius:12px;border:1px solid var(--sep);background:var(--surface);color:var(--text);padding:0 12px;font:14px var(--font)}
+.sig-custom{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:-8px}
+.sig-note{font-size:13px;color:var(--text-2)}
+.sig-hero{background:var(--hero,linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2));color:#fff;border-radius:24px;padding:24px;display:grid;grid-template-columns:1.1fr 1.4fr;gap:24px;position:relative;overflow:hidden;box-shadow:0 12px 40px rgba(94,92,230,.25)}
+.sig-hero:before{content:"";position:absolute;inset:-40% -10% auto auto;width:60%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%);pointer-events:none}
+.sig-hero .lbl{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.85}
+.sig-hero .big{font-size:44px;line-height:1.05;font-weight:700;letter-spacing:-.03em;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.sig-hero .line{font-size:15px;opacity:.92;margin:0}
+.sig-hero .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.sig-hero .sig-chip{color:#fff;background:rgba(255,255,255,.16);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.sig-lead{display:flex;flex-direction:column;gap:4px;position:relative;align-self:center}
+.sig-lead button{display:grid;grid-template-columns:120px 1fr 92px;align-items:center;gap:8px;border:0;background:transparent;color:#fff;padding:4px 8px;border-radius:8px;text-align:left;font:13px var(--font);min-height:30px;cursor:pointer}
+.sig-lead button:hover,.sig-lead button[aria-current="true"]{background:rgba(255,255,255,.14)}
+.sig-lead .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.sig-lead .tr{position:relative;height:12px}
+.sig-lead .tr:before{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;border-left:1px dashed rgba(255,255,255,.45)}
+.sig-lead .sig-b{position:absolute;top:0;height:12px}
+.sig-lead .sig-b.up{left:50%;background:linear-gradient(90deg,rgba(255,255,255,.55),#fff);border-radius:0 4px 4px 0}
+.sig-lead .sig-b.dn{right:50%;border-radius:4px 0 0 4px;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.75) 0 3px,rgba(255,255,255,.35) 3px 6px)}
+.sig-lead .v{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+@media (max-width:800px){.sig-hero{grid-template-columns:1fr;padding:16px;border-radius:20px}.sig-hero .big{font-size:36px}.sig-lead button{grid-template-columns:96px 1fr 80px}}
+@media (prefers-color-scheme: dark){.sig-hero{box-shadow:none}}
+.sig-list-card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:24px}
+.sig-sec{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 4px;flex-wrap:wrap}
+.sig-sec h3{margin:0;font-size:20px;font-weight:700;letter-spacing:-.015em}.sig-sec span{font-size:13px;color:var(--text-2)}
+.sig-list-card .ms-card{box-shadow:none;background:var(--fill-2,#F0F0F3);background-image:none}
+.sig-list-card .ms-day:first-child{margin-top:8px}
+@media (max-width:767px){.sig-seg{display:flex;width:100%}.sig-seg button{flex:1 1 auto;padding:0 8px;font-size:13px}.sig-seg button .n{margin-left:4px}.sig-list-card{padding:12px}.sig-list-card .ms-card{padding:12px 14px}.sig-list-card .ms-bot{grid-template-columns:minmax(0,1fr) auto}.sig-list-card .ms-bot .res{white-space:normal}.sig-controls{gap:8px}.sig-ctl{flex:1 1 40%}.sig-ctl select,.sig-ctl input{flex:1;min-width:0;min-height:44px;font-size:16px}}
 body[data-tab="insights"] #scanBtn,body[data-tab="signals"] #scanBtn{display:none}
 #p-bots,#p-insights{min-width:0}
 body.on-bots .layout,body.on-insights .layout{padding-top:16px}
@@ -469,6 +510,11 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 .wm-slash i+i{background:#5AC8FA}
 .wordmark:focus-visible{outline-offset:4px}
 @media (max-width:767px){.wordmark{font-size:24px}.brand{flex:1}}
+/* 19 Dec (user): the logo spans the free space left of the tabs (its size follows the room it has) */
+.bar .brand{container-type:inline-size;min-width:0}
+.bar .wordmark{font-size:clamp(26px,20cqi,56px)}
+@media (min-width:768px) and (max-width:1120px){.bar .wordmark{font-size:44px}}
+@media (max-width:767px){.bar .wordmark{font-size:clamp(20px,13cqi,30px)}}
 .vis-h{margin:24px 0 0;font-size:15px;font-weight:700;letter-spacing:-.01em}
 .rrbar{position:relative;display:flex;gap:2px;height:8px;margin:8px 0 2px;max-width:280px}
 .rrbar i{display:block;height:100%;min-width:0}
@@ -778,9 +824,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
               <button type="button" class="btn" id="pushTest">Send a test</button></div>
             <div class="set-row ask-today"><div><div class="t">Test question</div><div class="d"><span>Send a test asks "Do the Yes / No buttons work?" with both buttons. Tap one: a second alert says which one reached the desk. Nothing is traded.</span><br><b id="pushTestRes">No test sent yet.</b></div></div></div>
             <div class="set-row ask-today"><div><div class="t">Today's questions</div><div class="d" id="askToday">–</div></div></div>
-            <div class="set-row notif-lvl"><div><div class="t">Signal alerts</div><div class="d">Every new setup on the Signals tab is sent to your phone, one alert per setup, checked every 15 minutes. At most 10 alerts a check; more come as one "and N more" alert.</div></div>
-              <div class="mini-seg sm" id="notifLevel" role="group" aria-label="Which signals"><button type="button" data-v="all">All</button><button type="button" data-v="held">Taken + held</button><button type="button" data-v="taken">Taken</button><button type="button" data-v="off">Off</button></div></div>
-            <div class="set-row"><div><div class="t">Test with real signals</div><div class="d">Sends the 5 newest signals to your phone now.</div></div>
+            <div class="set-row notif-lvl"><div><div class="t">Trade alerts</div><div class="d">Your phone gets an alert when a bot opens a trade (entry) and when a trade closes (exit), with its result. Setups a bot held back or skipped are not sent. Checked every 15 minutes; at most 10 alerts a check, more come as one "and N more" alert. Yes / No questions on close calls still come.</div></div>
+              <div class="mini-seg sm" id="notifLevel" role="group" aria-label="Which trade alerts"><button type="button" data-v="both">Entry + exit</button><button type="button" data-v="entry">Entry</button><button type="button" data-v="exit">Exit</button><button type="button" data-v="off">Off</button></div></div>
+            <div class="set-row"><div><div class="t">Test with real trades</div><div class="d">Sends the 5 newest entries and exits to your phone now.</div></div>
               <button type="button" class="btn" id="notifLatest">Send latest 5</button></div>
             <div class="set-row ask-today"><div><div class="t">Signal alerts sent</div><div class="d" id="notifFeed">–</div></div></div>
           </div>
@@ -856,15 +902,24 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       <div class="sig-page">
         <header class="sig-head">
           <div><h2>My signals</h2><p class="sub" id="msSub">Every setup your own bots found, and what each one did with it.</p></div>
-          <button class="btn sm" type="button" id="msRefresh">Refresh</button>
+          <button class="sig-upd" type="button" id="msRefresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span>Refresh</span></button>
         </header>
-        <div class="ms-stats" id="msStats"></div>
-        <div class="filters" role="group" aria-label="Show" id="msFilter"></div>
-        <div class="ms-bar">
-          <label>Bot <select id="msBot"><option value="">All bots</option></select></label>
-          <label>Market <select id="msMkt"><option value="">All markets</option></select></label>
+        <div class="sig-controls" role="group" aria-label="What to show">
+          <div class="sig-seg" id="msRange" role="group" aria-label="Period"></div>
+          <div class="sig-seg" id="msFilter" role="group" aria-label="Trade type"></div>
+          <label class="sig-ctl"><span>Bot</span><select id="msBot"><option value="">All bots</option></select></label>
+          <label class="sig-ctl"><span>Market</span><select id="msMkt"><option value="">All markets</option></select></label>
         </div>
-        <div id="msList" class="ms-list"><p class="empty">Loading your signals…</p></div>
+        <div class="sig-custom" id="msCustom" hidden>
+          <label class="sig-ctl"><span>From</span><input type="datetime-local" id="msFrom"></label>
+          <label class="sig-ctl"><span>To</span><input type="datetime-local" id="msTo"></label>
+          <span class="sig-note" id="msCustomNote"></span>
+        </div>
+        <div id="msHero"></div>
+        <section class="sig-list-card">
+          <div class="sig-sec"><h3 id="msListTitle">Setups</h3><span id="msListNote"></span></div>
+          <div id="msList" class="ms-list"><p class="empty">Loading your signals…</p></div>
+        </section>
       </div>
     </section>
   </main>
@@ -1206,7 +1261,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       pushHint(''); toast('Alerts are on for this phone'); loadAsk();
     } catch (e) { if (e.message !== 'locked') pushHint(`Could not turn on: ${e.message}`); }
   });
-  // ---- signal alerts (13 Dec: api/_lib/notify.js): every new setup on Signals goes to the phone; list of what was sent ----
+  // ---- trade alerts (13 Dec; 19 Dec: entry + exit only, api/_lib/notify.js); list of what was sent ----
   async function loadNotif() {
     try {
       const j = await call('notif-list');
@@ -1214,16 +1269,16 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
       const tm = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const dd = (iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
       $('notifFeed').innerHTML = j.feed.length ? `<ul class="notif-list">${j.feed.map((f) => `<li><b>${esc(f.title)}</b>${f.test ? ' (test)' : ''}<small>${esc(f.body)}</small><small>${dd(f.at)} ${tm(f.at)} · ${f.sent ? `sent to ${f.sent} phone${f.sent > 1 ? 's' : ''}` : `not sent${f.why ? `: ${esc(f.why)}` : ''}`}${f.url ? ` · <a href="${esc(f.url)}" data-alerturl="${esc(f.url)}">${/trade=/.test(f.url) ? 'Open the trade' : 'See the setup'}</a>` : ''}</small></li>`).join('')}</ul>`
-        : 'None yet. New signals are sent after the next 15-minute check (markets open Monday), or press Send latest 5.';
+        : 'None yet. Entries and exits are sent after the next 15-minute check (markets open Monday), or press Send latest 5.';
     } catch (e) { if (e.message !== 'locked') $('notifFeed').textContent = `Could not load: ${e.message}`; }
   }
   $('notifLevel').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-v]'); if (!b) return;
-    try { const j = await call('notif-level', { level: b.dataset.v }); if (j.error) throw new Error(j.error); toast(j.level === 'off' ? 'Signal alerts off' : 'Saved'); loadNotif(); }
+    try { const j = await call('notif-level', { level: b.dataset.v }); if (j.error) throw new Error(j.error); toast(j.level === 'off' ? 'Trade alerts off' : 'Saved'); loadNotif(); }
     catch (err) { if (err.message !== 'locked') toast(err.message, 'err'); }
   });
   $('notifLatest').addEventListener('click', async () => {
-    try { const j = await call('notif-latest', {}); toast(j.sent ? `Sent ${j.sent} signal${j.sent > 1 ? 's' : ''} to your phone` : (j.why || 'Not sent'), j.sent ? undefined : 'err'); loadNotif(); }
+    try { const j = await call('notif-latest', {}); toast(j.sent ? `Sent ${j.sent} trade alert${j.sent > 1 ? 's' : ''} to your phone` : (j.why || 'Not sent'), j.sent ? undefined : 'err'); loadNotif(); }
     catch (e) { if (e.message !== 'locked') toast(e.message, 'err'); }
   });
   // the test question (13 Dec): Yes / No buttons; this line follows its answer until it comes (every 4 s for 15 minutes)
@@ -1966,8 +2021,27 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   const whenShort = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? hm(iso) : `${d.toLocaleDateString([], {day: 'numeric', month: 'short'})}, ${hm(iso)}`; };
 
   // ---- My signals (13 Dec): every setup the user's own bots found (api/_lib/signals.js) ----
-  let MS = null, msFilter = 'acted', msBusy = false, msFocus = new URLSearchParams(location.search).get('setup') || null;
-  if (msFocus) msFilter = 'all';
+  // 19 Dec (user): a period (Today, Yesterday, Since Mon 2pm, 7 days, or your own from/to day and time) and four types:
+  // Entry (a bot opened a trade), Close (a trade closed in the period), Pending (asked you or held back), Everything.
+  let MS = null, msFilter = 'entry', msRange = 'since', msBusy = false, msFocus = new URLSearchParams(location.search).get('setup') || null;
+  try { const m = JSON.parse(localStorage.getItem('tdSig') || '{}'); if (m.f) msFilter = m.f; if (m.r && m.r !== 'custom') msRange = m.r; } catch (e) { /* private browsing */ }
+  const msSave = () => { try { localStorage.setItem('tdSig', JSON.stringify({ f: msFilter, r: msRange })); } catch (e) { /* private browsing */ } };
+  if (msFocus) { msFilter = 'all'; msRange = '7d'; }
+  const PKT = 5 * 3600e3, DAYMS = 86400e3;
+  const pktMidnight = (ms) => Math.floor((ms + PKT) / DAYMS) * DAYMS - PKT;
+  const localInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+  function msPeriod() {
+    const now = Date.now(), today = pktMidnight(now), since = MS && MS.since ? Date.parse(MS.since.from) : today;
+    const R = {
+      today: { t: 'Today', from: today, to: Infinity, sub: 'today (from midnight, Pakistan time)' },
+      yday: { t: 'Yesterday', from: today - DAYMS, to: today, sub: 'yesterday (Pakistan time)' },
+      since: { t: 'Since Mon 2pm', from: since, to: Infinity, sub: `since ${whenShort(new Date(since).toISOString())}` },
+      '7d': { t: '7 days', from: now - 7 * DAYMS, to: Infinity, sub: 'in the last 7 days' },
+      custom: { t: 'Custom', from: Date.parse($('msFrom').value) || today, to: Date.parse($('msTo').value) || Infinity, sub: '' },
+    };
+    const c = R.custom; c.sub = `from ${whenShort(new Date(c.from).toISOString())}${c.to === Infinity ? ' to now' : ` to ${whenShort(new Date(c.to).toISOString())}`}`;
+    return { list: R, cur: R[msRange] || R.since };
+  }
   const MS_WORD = { taken: 'Taken', asked: 'Asked you', held: 'Held back', skipped: 'Skipped' };
   const MS_RANK = { taken: 4, asked: 3, held: 2, skipped: 1 };
   async function loadMine(fresh) {
@@ -1991,36 +2065,69 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     if ($('msBot').options.length === 1) {
       $('msBot').innerHTML = '<option value="">All bots</option>' + ['Main', 'Experiment'].map((g) => `<optgroup label="${g === 'Main' ? 'Main bots' : 'Experiment'}">${MS.bots.filter((b) => b.group === g).map((b) => `<option value="${esc(b.b)}">${esc(b.name)}</option>`).join('')}</optgroup>`).join('');
     }
-    const mkts = [...new Set(MS.signals.map((g) => g.market))].sort();
+    const mkts = [...new Set([...MS.signals.map((g) => g.market), ...((MS.since && MS.since.trades) || []).map((x) => x.market)].filter(Boolean))].sort();
     $('msMkt').innerHTML = '<option value="">All markets</option>' + mkts.map((m) => `<option${m === mkt ? ' selected' : ''}>${esc(m)}</option>`).join('');
     $('msBot').value = bot;
+    const { list: RL, cur: R } = msPeriod();
+    $('msRange').innerHTML = Object.entries(RL).map(([k, r]) => `<button type="button" data-msr="${k}" aria-pressed="${msRange === k}">${r.t}</button>`).join('');
+    $('msCustom').hidden = msRange !== 'custom';
+    const inR = (iso) => { const t = Date.parse(iso); return t >= R.from && t < R.to; };
     const pick = (g) => (bot ? g.bots.filter((x) => x.b === bot) : g.bots);
     const base = MS.signals.filter((g) => (!mkt || g.market === mkt) && pick(g).length);
-    const bestOf = (g) => Math.max(...pick(g).map((x) => MS_RANK[x.act]));
-    const n = { acted: 0, taken: 0, asked: 0, held: 0, all: base.length };
-    base.forEach((g) => { const b = bestOf(g); if (b > 1) n.acted++; if (b === 4) n.taken++; if (b === 3) n.asked++; if (b === 2) n.held++; });
-    $('msFilter').innerHTML = [['acted', 'Acted on'], ['taken', 'Taken'], ['asked', 'Asked you'], ['held', 'Held back'], ['all', 'Everything']]
+    const kind = {
+      entry: (g) => inR(g.at) && pick(g).some((x) => x.act === 'taken'),
+      close: (g) => pick(g).some((x) => x.trade && x.trade.status === 'closed' && inR(x.trade.closed_at)),
+      pending: (g) => inR(g.at) && !pick(g).some((x) => x.act === 'taken') && pick(g).some((x) => x.act === 'asked' || x.act === 'held'),
+      all: (g) => inR(g.at) || pick(g).some((x) => x.trade && x.trade.status === 'closed' && inR(x.trade.closed_at)),
+    };
+    const n = Object.fromEntries(Object.entries(kind).map(([k, f]) => [k, base.filter(f).length]));
+    // Entry and Close come from the bots' trade records (every trade since Mon 2pm), not the decision log, which only
+    // reaches back a day or so: so any period shows every trade
+    const trAll = ((MS.since && MS.since.trades) || []).filter((x) => (!bot || x.b === bot) && (!mkt || x.market === mkt));
+    const tEntry = trAll.filter((x) => x.o && inR(x.o) && !x.part), tClose = trAll.filter((x) => x.status === 'closed' && x.c && inR(x.c));
+    n.entry = tEntry.length; n.close = tClose.length;
+    $('msFilter').innerHTML = [['entry', 'Entry'], ['close', 'Close'], ['pending', 'Pending'], ['all', 'Everything']]
       .map(([k, w]) => `<button type="button" aria-pressed="${msFilter === k}" data-msf="${k}">${w}<span class="n">${n[k]}</span></button>`).join('');
-    const want = { acted: (b) => b > 1, taken: (b) => b === 4, asked: (b) => b === 3, held: (b) => b === 2, all: () => true }[msFilter];
-    const list = base.filter((g) => want(bestOf(g)));
-    // the numbers on top (15 Dec, user: "profits since 14 Dec 2pm"): every trade opened since then, from the bots' full
-    // records (MS.since), for the bot and market picked above; open trades at the last check
-    const sinceAt = MS.since ? new Date(MS.since.from) : null;
+    const list = base.filter(kind[msFilter] || kind.all);
+    // the hero: profit of trades CLOSED in the period (by closing time, like Insights), trades open now, a bot leaderboard
     const tr = ((MS.since && MS.since.trades) || []).filter((x) => (!bot || x.b === bot) && (!mkt || x.market === mkt));
-    const shut = tr.filter((x) => x.status === 'closed' && !x.part), opened = tr.filter((x) => x.status === 'open');
-    const won = shut.filter((x) => x.pnl > 0).length;
-    const net = tr.filter((x) => x.status === 'closed').reduce((a, x) => a + x.pnl, 0), openPl = opened.reduce((a, x) => a + (x.pnl || 0), 0);
-    const sinceW = sinceAt ? sinceAt.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-    $('msStats').innerHTML = [
-      [base.length, 'setups found'],
-      [shut.length + opened.length, `trades since ${sinceW} · ${opened.length} open`],
-      [shut.length ? `${Math.round(won / shut.length * 100)}%` : '–', `won · ${shut.length} closed`],
-      [`<span class="${tone(net + openPl)}">${usd(net + openPl)}</span>`, `profit since ${sinceW} · closed ${usd(net)} + open ${usd(openPl)}`],
-    ].map(([v, l]) => `<div class="ms-stat"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+    const shutAll = tr.filter((x) => x.status === 'closed' && x.c && inR(x.c));
+    const shut = shutAll.filter((x) => !x.part), opened = tr.filter((x) => x.status === 'open');
+    const won = shut.filter((x) => x.pnl > 0).length, lost = shut.filter((x) => x.pnl < 0).length;
+    const net = shutAll.reduce((a, x) => a + x.pnl, 0), openPl = opened.reduce((a, x) => a + (x.pnl || 0), 0);
+    const entries = tr.filter((x) => x.o && inR(x.o) && !x.part).length;
+    const pend = base.filter(kind.pending).length;
+    const per = MS.bots.map((b) => ({ b, sum: shutAll.filter((x) => x.b === b.b).reduce((a, x) => a + x.pnl, 0), n: shutAll.filter((x) => x.b === b.b).length }))
+      .filter((x) => x.n).sort((a, b) => b.sum - a.sum);
+    const mx = Math.max(1, ...per.map((x) => Math.abs(x.sum)));
+    const sgn = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${usd(Math.abs(v))}`;
+    $('msHero').innerHTML = `<div class="sig-hero">
+      <div style="position:relative">
+        <div class="lbl">${esc(bot ? (MS.bots.find((b) => b.b === bot) || {}).name || 'This bot' : 'All bots')}${mkt ? ` · ${esc(mkt)}` : ''} · ${esc(R.t)}</div>
+        <div class="big">${sgn(net)}</div>
+        <p class="line">${shut.length} trade${shut.length === 1 ? '' : 's'} closed ${esc(R.sub)}${shut.length ? `; ${won} won, ${lost} lost${won + lost ? ` (${Math.round(won / (won + lost) * 100)}% won)` : ''}` : ''}. After XM's spread.</p>
+        <div class="chips">
+          <span class="sig-chip">Entries: ${entries}</span>
+          <span class="sig-chip">Open now: ${opened.length}${opened.some((x) => x.pnl != null) ? `, ${sgn(openPl)}` : ''}</span>
+          <span class="sig-chip">Pending: ${pend}</span>
+        </div>
+      </div>
+      <div class="sig-lead" role="list" aria-label="Bots ranked by profit closed in this period">
+        ${per.map((x) => { const wd = Math.abs(x.sum) / mx * 50;
+          return `<button type="button" role="listitem" data-msbot="${esc(x.b.b)}" aria-current="${x.b.b === bot}" title="Show only ${esc(x.b.name)}"><span class="nm">${esc(x.b.name)}</span><span class="tr"><span class="sig-b ${x.sum >= 0 ? 'up' : 'dn'}" style="width:${wd.toFixed(1)}%"></span></span><span class="v">${sgn(x.sum)}</span></button>`; }).join('') || '<p class="line">No trades closed in this period.</p>'}
+      </div></div>`;
     $('msSub').textContent = `Every setup your own bots found, and what each one did with it. Updated ${hm(MS.at)}.`;
-    if (!list.length) { $('msList').innerHTML = '<p class="empty">No setups here yet. The bots look every 15 minutes.</p>'; return; }
+    const TW = { entry: 'Entries', close: 'Closed trades', pending: 'Pending setups', all: 'Every setup' };
+    $('msListTitle').textContent = `${TW[msFilter]} · ${R.t}`;
+    const tradeView = msFilter === 'entry' || msFilter === 'close';
+    $('msListNote').textContent = tradeView ? `${n[msFilter]} trade${n[msFilter] === 1 ? '' : 's'}` : `${list.length} setup${list.length === 1 ? '' : 's'} · the list keeps the newest ${MS.signals.length}`;
+    const oldest = MS.signals.length ? Date.parse(MS.signals[MS.signals.length - 1].at) : null;
+    $('msCustomNote').textContent = oldest ? `Setups go back to ${whenShort(new Date(oldest).toISOString())}; profits to ${whenShort(MS.since.from)}.` : '';
+    if (tradeView) { $('msList').innerHTML = tradeCards(msFilter === 'entry' ? tEntry : tClose, msFilter) || `<p class="empty">No trades ${msFilter === 'entry' ? 'opened' : 'closed'} ${esc(R.sub)}. The bots look every 15 minutes.</p>`; return; }
+    const short = oldest && R.from < oldest ? `<p class="sig-note">Setups the bots held back or skipped are kept for about a day (back to ${esc(whenShort(new Date(oldest).toISOString()))}). Entry and Close show every trade in the period.</p>` : '';
+    if (!list.length) { $('msList').innerHTML = `${short}<p class="empty">Nothing here ${esc(R.sub)}. The bots look every 15 minutes.</p>`; return; }
     let day = '';
-    $('msList').innerHTML = list.map((g) => {
+    $('msList').innerHTML = short + list.map((g) => {
       const d = new Date(g.at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
       const head = d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
       const ctx = g.ta ? [g.ta.d1 && `daily: ${g.ta.d1}`, g.ta.h4 && `4-hour: ${g.ta.h4}`, g.ta.fibz && g.ta.fibz.split(',')[0]].filter(Boolean).join(' · ')
@@ -2029,9 +2136,8 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         const t = x.trade;
         const res = t ? (t.status === 'open'
           ? `<span class="${tone(t.pnl)}">${t.pnl == null ? '–' : usd(t.pnl)}</span><small>open · in at ${esc(fmtP(t.entry))}</small>`
-          : `<span class="${tone(t.pnl)}">${usd(t.pnl)}</span><small>${esc(t.reason ? String(t.reason).slice(0, 34) : 'closed')}</small>`) : '';
+          : `<span class="${tone(t.pnl)}">${usd(t.pnl)}</span><small>closed ${esc(whenShort(t.closed_at))}${t.reason ? ` · ${esc(String(t.reason).slice(0, 30))}` : ''}</small>`) : '';
         const why = x.act === 'taken' ? (x.asked ? 'You said yes on your phone.' : x.extra ? `Extra trade (near miss): ${x.why}` : x.why) : x.why;
-        // 13 Dec: See why on every row (its trade, or the setup itself); Chart reader 5 V3 also gets its buttons here
         const see = t && t.id ? `<button type="button" class="ms-see" data-opentrade="${esc(`${x.b}:${t.id}`)}">See why</button>`
           : `<button type="button" class="ms-see" data-setupwhy="${esc(g.key)}" data-bot="${esc(x.b)}">See why</button>`;
         const v3 = x.b !== 'xv:c5v3' ? '' : t && t.id && t.status === 'open'
@@ -2045,6 +2151,35 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         ${ctx ? `<p class="ms-ctx">${esc(ctx)}</p>` : ''}<div class="ms-bots">${rows}</div>${tv ? `<a class="ms-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : ''}</article>`;
     }).join('');
   }
+  // Entry / Close: one card per setup (same market, side and minute), one row per bot's trade, newest first
+  function tradeCards(ts, mode) {
+    const timeOf = (x) => (mode === 'close' ? x.c : x.o);
+    const nameOf = (b) => (MS.bots.find((x) => x.b === b) || {}).name || b;
+    const groups = new Map();
+    for (const x of ts.slice().sort((a, b) => Date.parse(timeOf(b)) - Date.parse(timeOf(a)))) {
+      const k = `${x.market}|${x.side}|${String(timeOf(x)).slice(0, 16)}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(x);
+    }
+    let day = '';
+    return [...groups.values()].map((g) => {
+      const f = g[0], at = timeOf(f);
+      const d = new Date(at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+      const head = d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
+      const rows = g.map((x) => {
+        const st = x.status === 'open' ? ['taken', 'Open'] : x.part ? ['asked', 'Part closed'] : x.pnl > 0 ? ['taken', 'Won'] : x.pnl < 0 ? ['lost', 'Lost'] : ['held', 'Flat'];
+        const text = x.status === 'open'
+          ? `In at ${fmtP(x.entry)}${x.sl != null ? ` · stop ${fmtP(x.sl)}` : ''} · opened ${whenShort(x.o)}${x.extra ? ' · extra trade' : ''}`
+          : `In at ${fmtP(x.entry)} → out at ${fmtP(x.exit)} · ${mode === 'close' ? `opened ${whenShort(x.o)}` : `closed ${whenShort(x.c)}`}${x.reason ? ` · ${String(x.reason).slice(0, 40)}` : ''}`;
+        const res = `<span class="${tone(x.pnl)}">${x.pnl == null ? '–' : usd(x.pnl)}</span><small>${x.status === 'open' ? 'open now' : 'after spread'}</small>`;
+        const see = x.id ? `<button type="button" class="ms-see" data-opentrade="${esc(`${x.b}:${x.id}`)}">See why</button>` : '';
+        return `<div class="ms-bot"><span class="bn">${esc(nameOf(x.b))}</span><span class="ms-why"><span class="st ${st[0]}">${st[1]}</span>${esc(text)}</span><span class="res">${res}${see}</span></div>`;
+      }).join('');
+      const tv = window.TradeTV && TradeTV.link('', f.tf, f.market);
+      return `${head}<article class="ms-card"><div class="ms-top"><span class="side-tag ${esc(f.side)}">${esc(f.side)}</span><span class="sym">${esc(f.market)}</span>${f.tf ? `<span class="tag">${esc(f.tf)}</span>` : ''}<span class="when">${mode === 'close' ? 'closed ' : ''}${esc(hm(at))}</span></div>
+        <div class="ms-bots">${rows}</div>${tv ? `<a class="ms-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : ''}</article>`;
+    }).join('');
+  }
   document.addEventListener('click', (e) => {
     const o = e.target.closest('[data-opentrade]'); if (o) { openTrade(o.dataset.opentrade); return; }
     const sw = e.target.closest('[data-setupwhy]'); if (sw) { openSetup(sw.dataset.setupwhy); return; }
@@ -2052,10 +2187,18 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const al = e.target.closest('[data-alerturl]');
     if (al) { e.preventDefault(); const q = new URL(al.dataset.alerturl, location.href).searchParams;
       if (q.get('trade')) openTrade(q.get('trade')); else { msFocus = q.get('setup'); msFilter = 'all'; setTab('signals'); } return; }
-    const f = e.target.closest('[data-msf]'); if (f) { msFilter = f.dataset.msf; renderMine(); return; }
-    if (e.target.id === 'msRefresh') { e.target.disabled = true; loadMine(true).then(() => { e.target.disabled = false; }); }
+    const f = e.target.closest('[data-msf]'); if (f) { msFilter = f.dataset.msf; msSave(); renderMine(); return; }
+    const rr = e.target.closest('[data-msr]');
+    if (rr) {
+      msRange = rr.dataset.msr; msSave();
+      if (msRange === 'custom' && !$('msFrom').value) { $('msFrom').value = localInput(MS && MS.since ? Date.parse(MS.since.from) : pktMidnight(Date.now())); $('msTo').value = ''; }
+      renderMine(); if (msRange === 'custom') $('msFrom').focus(); return;
+    }
+    const lb = e.target.closest('[data-msbot]'); if (lb) { $('msBot').value = $('msBot').value === lb.dataset.msbot ? '' : lb.dataset.msbot; renderMine(); return; }
+    const rf = e.target.closest('#msRefresh');
+    if (rf) { rf.disabled = true; rf.classList.add('spin'); loadMine(true).then(() => { rf.disabled = false; rf.classList.remove('spin'); }); }
   });
-  document.addEventListener('change', (e) => { if (e.target.id === 'msBot' || e.target.id === 'msMkt') renderMine(); });
+  document.addEventListener('change', (e) => { if (['msBot', 'msMkt', 'msFrom', 'msTo'].includes(e.target.id)) renderMine(); });
 
   // ---- every closed trade: the latest 100 come with the account, older ones with the insights ----
   function closedAll() {

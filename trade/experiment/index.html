@@ -193,6 +193,14 @@ h2{font-size:20px;font-weight:700;line-height:1.25;margin:0;letter-spacing:-.02e
 .hero .big{font-size:56px;letter-spacing:-.035em}
 @media (max-width:600px){.hero .big{font-size:40px}.hero h2{font-size:24px}}
 .hero-chart{position:relative;height:240px}
+/* 19 Dec (user): a dot per closed trade; hovering shows that trade at the top right, beside the title, never over the chart */
+.bal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;height:78px;overflow:hidden}
+.bal-tip{font-size:13px;line-height:1.45;text-align:right;color:var(--text-2);max-width:66%;min-width:0}
+.bal-tip>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bal-tip b{color:var(--text);font-weight:600}.bal-tip .pos{color:var(--green)}.bal-tip .neg{color:var(--red)}
+.bal-tip .t1{color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero-chart .bdot{cursor:pointer}
+@media (max-width:640px){.bal-head{flex-direction:column;gap:4px;height:auto}.bal-tip{text-align:left;max-width:100%;height:76px}}
 .hero-chart .chart-empty{inset:auto 12px 44px 64px;padding:0 8px}   /* below the flat start line, clear of the axis labels */
 .hero-chart svg{display:block;width:100%;height:100%;overflow:visible}
 .hero-chart .tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--text);border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.18);padding:8px 12px;font-size:13px;line-height:1.5;white-space:nowrap;border:1px solid var(--sep);top:8px;transform:translate(-50%,0)}
@@ -1022,7 +1030,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         ${f.why}
       </div>
       <div class="hero-side">
-        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">In dollars. Each step is a closed trade.</p></div>
+        <div class="o6" style="display:grid;gap:16px"><div class="bal-head"><div><h3 class="mini">Balance since it started</h3><p class="sub">In dollars. Each dot is a closed trade.</p></div><div class="bal-tip" aria-live="polite"></div></div>
         <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="${NAMES[b]}: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="ot-${b}">
           <div class="v3-head"><h3 class="mini" id="ot-${b}">Open trades${D.open.length ? ` (${D.open.length})` : ''}</h3></div>
@@ -1065,7 +1073,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         ${f.why}
       </div>
       <div class="hero-side">
-        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="o6" style="display:grid;gap:16px"><div class="bal-head"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each dot is a closed trade.</p></div><div class="bal-tip" aria-live="polite"></div></div>
         <div class="hero-chart" id="${heroId(b)}" role="img" aria-label="Dollar V1: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="usdot">
           <div class="v3-head"><h3 class="mini" id="usdot">Open trades${D.open.length ? ` (${D.open.length})` : ''}</h3></div>
@@ -1119,63 +1127,96 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     </article>`;
   }
 
-  // ---- the chart reader's balance in dollars, with what each step was ----
-  function drawHero(b) {
-    const box = $(heroId(b));
-    if (!box || !S.meta) return;
-    const start = startBal(b), t0 = startOf(b), c0 = COLOR[b];
-    const cl = [...phaseClosed(b)].sort((x, y) => Date.parse(x.closed_at) - Date.parse(y.closed_at));
+  // ---- balance since it started (19 Dec, user): one chart for every bot. A dot per closed trade (green won, red lost);
+  // hovering or tapping a dot shows that trade at the top right next to the title; clicking it opens the trade.
+  // o.from: start the line there (Dollar, Chart reader A+ and 5 start Mon 14 Dec 2pm, the Signals tab's start); the
+  // balance then is worked back from today's balance, so it is right even when older trades are not loaded.
+  const FROM_MON = Date.parse('2026-12-14T09:00:00Z');
+  const FROM_FAM = { c5: FROM_MON, ap: FROM_MON, usd: FROM_MON };
+  function balChart(box, o) {
+    if (!box) return;
+    const all = (o.closed || []).filter((c) => typeof c.pnl === 'number' && c.closed_at).sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at));
+    const endBal = typeof o.balance === 'number' ? o.balance : o.start + all.reduce((a, c) => a + c.pnl, 0);
+    const t0 = o.from && o.from > o.t0 ? o.from : o.t0;
+    const cl = all.filter((c) => Date.parse(c.closed_at) >= t0);
+    const start = Math.round((o.from && o.from > o.t0 ? endBal - cl.reduce((a, c) => a + c.pnl, 0) : o.start) * 100) / 100;
     const pts = [[t0, start, null]];
     let bal = start;
     for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), Math.round(bal * 100) / 100, c]); }
+    const eq = typeof o.equity === 'number' ? o.equity : bal;
     const now = Date.now(), t1 = Math.max(now, t0 + 3600000);
-    const W = Math.max(280, box.clientWidth), H = box.clientHeight, small = W < 560;
-    const pad = { l: 64, r: 12, t: 12, b: 28 };
-    let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+    const W = Math.max(280, box.clientWidth), H = box.clientHeight || 240, small = W < 560;
+    const pad = { l: 64, r: 14, t: 12, b: 28 };
+    let lo = Math.min(...pts.map((p) => p[1]), eq), hi = Math.max(...pts.map((p) => p[1]), eq);
     const span = Math.max(start * 0.02, hi - lo); lo -= span * 0.2; hi += span * 0.2;
     const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
     const y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
-    const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((s) => (hi - lo) / s <= 5) || 1000;
+    const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((st) => (hi - lo) / st <= 5) || 5000;
     let grid = '';
-    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
-      grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
-        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
-    }
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
     const ticks = [t0, t0 + (t1 - t0) / 2, t1].map((t, i) => (i === 1 && small ? '' : `<text x="${x(t)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : when(new Date(t).toISOString())}</text>`)).join('');
     let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
     for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0]).toFixed(1)}V${y(pts[i][1]).toFixed(1)}`;
     d += `H${x(now).toFixed(1)}`;
-    const area = `${d}V${y(lo)}H${x(t0)}Z`;
-    const last = pts.at(-1);
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}
-      <path d="${area}" fill="color-mix(in srgb, ${c0} 12%, transparent)" stroke="none"/>
+    const c0 = o.color || 'var(--c-ta)', line = o.gradient ? 'url(#sbLine)' : c0;
+    const r = small ? 4 : 4.5;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}
+      ${o.gradient ? '<defs><linearGradient id="sbLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#FF9F0A"/><stop offset=".45" stop-color="#FF375F"/><stop offset=".75" stop-color="#BF5AF2"/><stop offset="1" stop-color="#64D2FF"/></linearGradient></defs>' : ''}
+      <path d="${d}V${y(lo)}H${x(t0)}Z" fill="color-mix(in srgb, ${o.gradient ? '#FF375F' : c0} 12%, transparent)" stroke="none"/>
       <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
-      <text x="${pad.l + 6}" y="${y(start) - 6}" font-size="12" fill="var(--text-2)">Start ${usd(start).replace('.00', '')}</text>
-      <path d="${d}" fill="none" stroke="${c0}" stroke-width="2.5" stroke-linejoin="round"/>
-      ${pts.slice(1).map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${c0}" stroke="var(--surface)" stroke-width="2"/>`).join('')}
-      <circle cx="${x(now)}" cy="${y(last[1])}" r="5" fill="${c0}" stroke="var(--surface)" stroke-width="2"/>
-      ${ticks}
-      <line class="hxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" visibility="hidden"/>
-      <rect class="hhit" x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent"/></svg>
-      ${cl.length ? '' : '<div class="chart-empty">No closed trades yet. The line moves when the first trade closes.</div>'}<div class="tip htip" hidden></div>`;
-    box.setAttribute('aria-label', `${NAMES[b]}: balance since it started, ${usd(start)} to ${usd(last[1])} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
-    const hit = box.querySelector('.hhit'), xh = box.querySelector('.hxh'), tip = box.querySelector('.htip');
-    const move = (ev) => {
-      const r = box.getBoundingClientRect();
-      const px = Math.min(Math.max((ev.clientX - r.left) * (W / r.width), pad.l), W - pad.r);
-      const t = t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
-      if (t > now) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; return; }
-      let p = pts[0];
-      for (const q of pts) { if (q[0] <= t) p = q; else break; }
+      <text x="${W - pad.r - 4}" y="${eq >= start ? y(start) + 16 : y(start) - 7}" text-anchor="end" font-size="12" fill="var(--text-2)" paint-order="stroke" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round">${o.from && o.from > o.t0 ? 'Mon 2pm ' : 'Start '}${usd(start).replace('.00', '')}</text>
+      <path d="${d}" fill="none" stroke="${line}" stroke-width="${o.gradient ? 3 : 2.5}" stroke-linejoin="round"${o.gradient ? ' style="filter:drop-shadow(0 0 6px rgba(255,55,95,.6))"' : ''}/>
+      <line class="hxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
+      ${pts.slice(1).map((p, i) => { const k = o.link ? o.link(p[2]) : null;
+        return `<circle class="bdot" data-i="${i}" cx="${x(p[0]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="${r}" fill="${p[2].pnl > 0 ? 'var(--green)' : p[2].pnl < 0 ? 'var(--red)' : 'var(--text-2)'}" stroke="var(--surface)" stroke-width="1.5"${k ? ' data-k="1"' : ''}><title>${esc(`${p[2].market || p[2].symbol} ${side(p[2].direction)} ${usd(p[2].pnl, true)}`)}</title></circle>`; }).join('')}
+      <circle cx="${x(now)}" cy="${y(eq)}" r="5" fill="${o.gradient ? '#64D2FF' : c0}" stroke="var(--surface)" stroke-width="2"/>
+      ${ticks}</svg>
+      ${cl.length ? '' : '<div class="chart-empty">No closed trades yet. A dot appears when the first trade closes.</div>'}`;
+    box.setAttribute('aria-label', `${o.name}: balance ${o.from && o.from > o.t0 ? `since ${when(new Date(t0).toISOString())}` : 'since it started'}, ${usd(start)} to ${usd(bal)} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
+    const tip = box.parentElement && box.parentElement.querySelector('.bal-tip');
+    const idle = cl.length ? `Hover a dot to see that trade${o.link ? '; click it to open the trade' : ''}.` : '';
+    if (tip) tip.innerHTML = esc(idle);
+    const svg = box.querySelector('svg'), xh = box.querySelector('.hxh'), dots = [...box.querySelectorAll('.bdot')];
+    let on = null;
+    const show = (i) => {
+      if (on === i) return;
+      if (on != null && dots[on]) dots[on].setAttribute('r', r);
+      on = i;
+      if (i == null) { xh.setAttribute('visibility', 'hidden'); if (tip) tip.innerHTML = esc(idle); return; }
+      const p = pts[i + 1], c = p[2], px = x(p[0]);
+      dots[i].setAttribute('r', r + 2.5);
       xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
-      const c = p[2];
-      tip.innerHTML = `<b>${when(new Date(t).toISOString())}</b><br>Balance <b>${usd(p[1])}</b> (${usd(p[1] - start, true)})${c ? `<br>Last close: ${esc(c.market || c.symbol)} ${side(c.direction).toLowerCase()} <b class="${tone(c.pnl)}">${usd(c.pnl, true)}</b>` : ''}`;
-      tip.hidden = false;
-      tip.style.left = `${Math.min(Math.max(px * r.width / W, 120), r.width - 120)}px`;
+      if (!tip) return;
+      const held = c.opened_at ? Math.round((Date.parse(c.closed_at) - Date.parse(c.opened_at)) / 60000) : null;
+      const dur = held == null ? '' : held < 60 ? `${held} min` : held < 2880 ? `${(held / 60).toFixed(held < 600 ? 1 : 0)} h` : `${Math.round(held / 1440)} days`;
+      tip.innerHTML = `<div class="t1">${esc(c.market || c.symbol)} · ${side(c.direction)}${c.part ? ' (part)' : ''} · <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span></div>
+        <div>${c.opened_at ? `${esc(when(c.opened_at))} → ` : ''}${esc(when(c.closed_at))}${dur ? ` (${dur})` : ''}</div>
+        <div>${c.entry != null ? `In ${apx(c.entry)}` : ''}${c.exit != null ? ` → out ${apx(c.exit)}` : ''}${c.volume != null ? ` · ${c.volume} lots` : ''}${c.reason ? ` · ${esc(plainWhy(String(c.reason)).slice(0, 48))}` : ''}</div>
+        <div>Balance after <b>${usd(p[1])}</b> (${usd(p[1] - start, true)})</div>`;
     };
-    hit.addEventListener('pointermove', move);
-    hit.addEventListener('pointerdown', move);
-    hit.addEventListener('pointerleave', () => { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+    // the dot nearest the pointer (across and up-down, so trades that closed together can each be reached)
+    const near = (ev) => {
+      const rc = svg.getBoundingClientRect(), px = (ev.clientX - rc.left) * (W / rc.width), py = (ev.clientY - rc.top) * (H / rc.height);
+      if (px < pad.l - 8 || !dots.length) return null;
+      let best = null, bd = Infinity;
+      pts.slice(1).forEach((p, i) => { const dx = x(p[0]) - px, dy = (y(p[1]) - py) * 0.6, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = i; } });
+      return Math.sqrt(bd) <= 28 ? best : null;
+    };
+    let tapShown = false;
+    svg.addEventListener('pointermove', (ev) => show(near(ev)));
+    svg.addEventListener('pointerdown', (ev) => { const i = near(ev); tapShown = ev.pointerType !== 'mouse' && i !== on; show(i); });
+    svg.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(null); });
+    // click (or a second tap on a phone) opens the trade being shown
+    svg.addEventListener('click', () => { if (tapShown || on == null || !o.link) return; const k = o.link(pts[on + 1][2]); if (k) openTrade(k); });
+    svg.style.cursor = cl.length && o.link ? 'pointer' : '';
+  }
+
+  // ---- the chart reader's balance in dollars, with what each step was ----
+  function drawHero(b) {
+    if (!S.meta) return;
+    const D = S.bots[b];
+    balChart($(heroId(b)), { name: NAMES[b], start: startBal(b), t0: startOf(b), from: FAM && FROM_FAM[FAM], closed: phaseClosed(b),
+      balance: D && typeof D.balance === 'number' ? D.balance : undefined, equity: D && D.equity, color: COLOR[b], link: (c) => (c.id ? `${b}:${c.id}` : null) });
   }
 
   // ---- the model bot's own model (since 7 Dec night) ----
@@ -1370,6 +1411,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     return pts;
   }
   function drawChart() {
+    // 19 Dec (user): the bot tabs no longer show the "balance change (%)" chart; each bot's own balance chart is enough
+    const card = $('chart') && $('chart').closest('section'); if (card) card.hidden = !!FAM;
+    if (FAM) { const hb = $('howBotsCard'), hf = $('howFairCard'); if (hb) hb.hidden = FAM === 'sb' || FAM === 'ewp'; if (hf) hf.hidden = FAM === 'sb' || FAM === 'ewp'; return; }
     const CB = FAM ? FAM_BOTS[FAM].filter((b) => (BOTS.includes(b) ? S.bots[b] : XV && XV.bots[b])) : [...BOTS, ...(XV ? ['sb', 'ewp'].filter((b) => XV.bots[b]) : [])];
     if (FAM) famLegend(CB);   // + the $500 wallet test (14 Dec, a version: XV)
     const box = $('chart');
@@ -2571,7 +2615,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         </dl>
       </div>
       <div class="hero-side">
-        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="o6" style="display:grid;gap:16px"><div class="bal-head"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each dot is a closed trade.</p></div><div class="bal-tip" aria-live="polite"></div></div>
         <div class="hero-chart" id="v3Chart" role="img" aria-label="Chart reader 5 V3: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="v3ot">
           <div class="v3-head"><h3 class="mini" id="v3ot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3>
@@ -2662,7 +2706,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         ${seed ? `<p class="xv-test o3">Its trades from ${when(seed.from)} to ${when(seed.at)} were replayed on the candles of that time with the same code it runs live (no hindsight: each check saw only the candles closed by then); since ${when(seed.at)} it trades live.</p>` : ''}
       </div>
       <div class="hero-side">
-        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="o6" style="display:grid;gap:16px"><div class="bal-head"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each dot is a closed trade.</p></div><div class="bal-tip" aria-live="polite"></div></div>
         <div class="hero-chart" id="sbChart" role="img" aria-label="Superbot: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="sbot">
           <div class="v3-head"><h3 class="mini" id="sbot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
@@ -2706,7 +2750,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         ${seed ? `<p class="xv-test o3">Its trades from ${when(seed.from)} to ${when(seed.at)} were replayed on the candles of that time with the same code it runs live (no hindsight: each check saw only the candles closed by then); since ${when(seed.at)} it trades live.</p>` : ''}
       </div>
       <div class="hero-side">
-        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each step is a closed trade.</p></div>
+        <div class="o6" style="display:grid;gap:16px"><div class="bal-head"><div><h3 class="mini">Balance since it started</h3><p class="sub">Each dot is a closed trade.</p></div><div class="bal-tip" aria-live="polite"></div></div>
         <div class="hero-chart" id="ewpChart" role="img" aria-label="Chart reader EWP Udemy: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="ewot">
           <div class="v3-head"><h3 class="mini" id="ewot">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
@@ -2722,29 +2766,11 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
   function drawV3() { if (XV) drawBal('v3Chart', XV.bots.c5v3); }
   function drawBal(id, B) {
-    const box = $(id); if (!box || !B) return;
-    const start = B.start, t0 = Date.parse(B.started_at || (XV.meta && XV.meta.started_at) || new Date().toISOString());
-    const cl = B.closed.slice().sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at));
-    const pts = [[t0, start]]; let bal = start;
-    for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), bal]); }
-    const now = Date.now(), t1 = Math.max(now, t0 + 3600000), W = Math.max(280, box.clientWidth), H = box.clientHeight || 240, pad = { l: 64, r: 12, t: 12, b: 28 };
-    let lo = Math.min(...pts.map((p) => p[1]), B.equity), hi = Math.max(...pts.map((p) => p[1]), B.equity);
-    const span = Math.max(start * 0.02, hi - lo); lo -= span * 0.2; hi += span * 0.2;
-    const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r), y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
-    const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => (hi - lo) / s <= 5) || 5000;
-    let g = '';
-    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
-    let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
-    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0]).toFixed(1)}V${y(pts[i][1]).toFixed(1)}`;
-    d += `H${x(now).toFixed(1)}`;
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}
-      <path d="${d}V${y(lo)}H${x(t0)}Z" fill="color-mix(in srgb, var(--c-ta) 12%, transparent)"/>
-      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
-      <text x="${pad.l + 6}" y="${y(start) - 6}" font-size="12" fill="var(--text-2)">Start ${usd(start).replace('.00', '')}</text>
-      ${id === 'sbChart' ? '<defs><linearGradient id="sbLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#FF9F0A"/><stop offset=".45" stop-color="#FF375F"/><stop offset=".75" stop-color="#BF5AF2"/><stop offset="1" stop-color="#64D2FF"/></linearGradient></defs>' : ''}
-      <path d="${d}" fill="none" stroke="${id === 'sbChart' ? 'url(#sbLine)' : 'var(--c-ta)'}" stroke-width="${id === 'sbChart' ? 3 : 2.5}" stroke-linejoin="round"${id === 'sbChart' ? ' style="filter:drop-shadow(0 0 6px rgba(255,55,95,.6))"' : ''}/>
-      <circle cx="${x(now)}" cy="${y(B.equity)}" r="${id === 'sbChart' ? 5 : 4}" fill="${id === 'sbChart' ? '#64D2FF' : 'var(--c-ta)'}"${id === 'sbChart' ? ' style="filter:drop-shadow(0 0 6px #64D2FF)"' : ''}/>
-      <text x="${pad.l}" y="${H - 6}" font-size="12" fill="var(--text-2)">${when(new Date(t0).toISOString())}</text><text x="${W - pad.r}" y="${H - 6}" text-anchor="end" font-size="12" fill="var(--text-2)">Now</text></svg>`;
+    if (!B) return;
+    const xb = XV && Object.keys(XV.bots).find((k) => XV.bots[k] === B);
+    balChart($(id), { name: B.name || xb, start: B.start, t0: Date.parse(B.started_at || (XV.meta && XV.meta.started_at) || new Date().toISOString()),
+      from: FAM && FROM_FAM[FAM], closed: B.closed, balance: typeof B.balance === 'number' ? B.balance : undefined, equity: B.equity,
+      color: id === 'sbChart' ? '#FF375F' : COLOR[xb] || 'var(--c-ta)', gradient: id === 'sbChart', link: (c) => (xb && c.id ? `xv:${xb}:${c.id}` : null) });
   }
   // take profit on a V3 trade: half (the rest keeps running) or full; asks first, says so when the trade is losing
   // 15 Dec (user: "$3 profit shown, a loss booked"): asks the server what it would book now at XM's live bid/ask, spread
@@ -2915,7 +2941,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         ${B.test ? `<p class="xv-test o3">${xvTest(b, B.test)}</p>` : ''}
       </div>
       <div class="hero-side">
-        <div class="o6" style="display:grid;gap:16px"><div><h3 class="mini">Balance since it started</h3><p class="sub">In dollars. Each step is a closed trade.</p></div>
+        <div class="o6" style="display:grid;gap:16px"><div class="bal-head"><div><h3 class="mini">Balance since it started</h3><p class="sub">In dollars. Each dot is a closed trade.</p></div><div class="bal-tip" aria-live="polite"></div></div>
         <div class="hero-chart" id="xvChart-${b}" role="img" aria-label="${esc(B.name)}: balance since it started"></div></div>
         <section class="v3-sec o4" aria-labelledby="ot-${b}">
           <div class="v3-head"><h3 class="mini" id="ot-${b}">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>

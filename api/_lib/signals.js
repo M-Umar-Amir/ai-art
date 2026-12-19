@@ -10,7 +10,8 @@ const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 300, KEEP = 200, SKIPPED_N = 50;
 // The profit on top of the Signals tab (user 15 Dec: "profits since 14 Dec 2pm"): every trade the bots OPENED since
 // Mon 14 Dec 2:00 pm Pakistan time (09:00 UTC), from their full trade records (not only the setups in the list);
-// open trades at the last check, a sell with XM's live spread.
+// open trades at the last check, a sell with XM's live spread. Each has its open (o) and close (c) time, so the Signals
+// tab can show any period (19 Dec, user: "add day/time range").
 const SINCE = '2026-12-14T09:00:00.000Z';
 const BOTS = [
   ...experiment.BOTS.map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' }[b], group: 'Main' })),   // the scalper removed 14 Dec
@@ -45,8 +46,8 @@ async function build(nowMs = Date.now()) {
     const done = Object.fromEntries((closed || []).map(parse).map((c) => [c.id, c]));
     const mk = bot.raw ? marksX : marks;
     // every trade opened since SINCE (part closes count; their open rest shows as open)
-    for (const c of (closed || []).map(parse)) if (Date.parse(c.opened_at) >= from && typeof c.pnl === 'number') since.push({ b: bot.b, market: c.market || c.symbol, status: 'closed', part: !!c.part, pnl: r2(c.pnl) });
-    for (const p of Object.values(open)) if (Date.parse(p.opened_at) >= from) since.push({ b: bot.b, market: p.market || p.symbol, status: 'open', pnl: mk[p.id] != null ? r2(experiment.floatOrNull(p, mk[p.id], spreads)) : null });
+    for (const c of (closed || []).map(parse)) if (Date.parse(c.opened_at) >= from && typeof c.pnl === 'number') since.push({ b: bot.b, market: c.market || c.symbol, status: 'closed', part: !!c.part, pnl: r2(c.pnl), o: c.opened_at, c: c.closed_at, id: c.id, side: c.direction, tf: c.tf || null, entry: c.entry, exit: c.exit ?? null, reason: c.reason || null, extra: !!c.extra });
+    for (const p of Object.values(open)) if (Date.parse(p.opened_at) >= from) since.push({ b: bot.b, market: p.market || p.symbol, status: 'open', o: p.opened_at, id: p.id, side: p.direction, tf: p.tf || null, entry: p.entry, sl: p.sl ?? null, extra: !!p.extra, pnl: mk[p.id] != null ? r2(experiment.floatOrNull(p, mk[p.id], spreads)) : null });
     const seen = new Set();
     for (const e of (log || []).map(parse)) {
       if (!own(e) || !ACT[e.act]) continue;
