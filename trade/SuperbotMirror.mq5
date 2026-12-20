@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------------+
 //| SuperbotMirror.mq5                                                     |
 //| Copies the Superbot from epical.art/trade onto an MT5 account          |
-//| (made for the IC Markets demo, 19 Dec 2026).                           |
+//| (made for the IC Markets demo 19 Dec 2026; XM names added 20 Dec).                           |
 //|                                                                        |
 //| The Superbot keeps deciding on epical.art. Every PollSeconds this EA   |
 //| asks it what it holds (op=sb-mirror) and copies it:                    |
@@ -12,6 +12,8 @@
 //|    amount; part closes are copied; when the Superbot closes a trade    |
 //|    (or cancels an order), it is closed or cancelled here.              |
 //| Trades that were already open when the EA first started are skipped.   |
+//| 1.04 (20 Dec): it also reports what it holds here (account, trades,     |
+//| orders, closed trades, skips with the reason) for the Superbot tab.    |
 //| XM's prices differ a little from this broker's: every price is shifted |
 //| by the gap measured when the trade or order started.                   |
 //|                                                                        |
@@ -21,7 +23,7 @@
 //| agent token, press AutoTrading. The chart shows what it is doing.      |
 //+------------------------------------------------------------------------+
 #property copyright "Epical Studio"
-#property version   "1.02"
+#property version   "1.04"
 #property description "Copies the epical.art Superbot onto this MT5 account."
 #include <Trade\Trade.mqh>
 
@@ -36,6 +38,7 @@ input int    MaxAgeMin      = 30;        // Copy a new Superbot trade only this 
 input double MinStopLeft    = 0.5;       // ...and only while at least this share of its stop distance is left
 input long   Magic          = 26121901;  // Tags this EA's trades
 input string SymbolMap      = "";        // Overrides, e.g. "OIL=XTIUSD;NASDAQ=USTEC"
+input bool   ReportToSite   = true;      // Show this account's trades on the Superbot tab of epical.art/trade
 
 CTrade trade;
 
@@ -50,6 +53,7 @@ struct Rec
    int    miss;      // polls in a row the Superbot did not list it
    string sym;       // broker symbol
    long   at;        // last change (unix)
+   string why;       // why it was skipped (shown on the Superbot tab)
   };
 Rec    R[];
 bool   g_loaded = false, g_fresh = false;
@@ -61,32 +65,45 @@ int    g_brokerOff = 0;
 //---------------------------------------------------------------- markets
 string MarketCands(const string mk)
   {
-   if(mk=="SPX")    return "US500,SP500,SPX500";
-   if(mk=="DJI")    return "US30,DJ30,WS30";
-   if(mk=="NASDAQ") return "USTEC,NAS100,US100";
-   if(mk=="GOLD")   return "XAUUSD,GOLD";
-   if(mk=="SILVER") return "XAGUSD,SILVER";
+   // XM names first (checked against the XM demo's full symbol list, 20 Dec 2026), then IC / other brokers.
+   // "NAME-*" = any symbol that starts with NAME- (XM monthly futures such as USDX-MAR27; picks the month on offer).
+   if(mk=="SPX")    return "US500Cash,US500,SP500,SPX500";
+   if(mk=="DJI")    return "US30Cash,US30,DJ30,WS30";
+   if(mk=="NASDAQ") return "US100Cash,USTEC,NAS100,US100";
+   if(mk=="GOLD")   return "GOLD,XAUUSD";
+   if(mk=="SILVER") return "SILVER,XAGUSD";
    if(mk=="BTC")    return "BTCUSD";
    if(mk=="ETH")    return "ETHUSD";
    if(mk=="SOL")    return "SOLUSD";
-   if(mk=="DXY")    return "USDX,DXY";
-   if(mk=="OIL")    return "XTIUSD,WTI,USOIL";
-   if(mk=="BRENT")  return "XBRUSD,UKOIL,BRENT";
-   if(mk=="COPPER") return "XCUUSD,COPPER";
+   if(mk=="DXY")    return "USDX#,USDX-*,USDX,DXY";
+   if(mk=="OIL")    return "OILCash,XTIUSD,WTI,USOIL";
+   if(mk=="BRENT")  return "BRENTCash,XBRUSD,UKOIL,BRENT";
+   if(mk=="COPPER") return "HGCOP#,HGCOP-*,XCUUSD,COPPER";
    if(mk=="PLAT")   return "XPTUSD";
-   if(mk=="DAX")    return "DE40,GER40,DE30";
-   if(mk=="NI225")  return "JP225";
-   if(mk=="RUT")    return "US2000";
-   if(mk=="UKX")    return "UK100";
-   if(mk=="SX5E")   return "STOXX50,EU50";
-   if(mk=="CAC")    return "F40,FRA40";
-   if(mk=="SMI")    return "CH20,SWI20";
-   if(mk=="ASX")    return "AUS200";
-   if(mk=="HSI")    return "HK50";
-   if(mk=="NVDA" || mk=="AAPL" || mk=="MSFT" || mk=="AMZN" || mk=="TSLA" || mk=="GOOGL" || mk=="META" || mk=="AVGO" || mk=="AMD" || mk=="NFLX")
-      return mk + ".NAS," + mk;
+   if(mk=="DAX")    return "GER40Cash,DE40,GER40,DE30";
+   if(mk=="NI225")  return "JP225Cash,JP225";
+   if(mk=="RUT")    return "US2000Cash,US2000";
+   if(mk=="UKX")    return "UK100Cash,UK100";
+   if(mk=="SX5E")   return "EU50Cash,STOXX50,EU50";
+   if(mk=="CAC")    return "FRA40Cash,F40,FRA40";
+   if(mk=="SMI")    return "SWI20Cash,CH20,SWI20";
+   if(mk=="ASX")    return "AUS200Cash,AUS200";
+   if(mk=="HSI")    return "HK50Cash,HK50";
+   // US stocks: XM uses company names (Nvidia, Facebook...); AMD = AdvMicroDev (the real share, not AMD_turbo)
+   if(mk=="NVDA")   return "Nvidia,NVDA.NAS,NVDA";
+   if(mk=="AAPL")   return "Apple,AAPL.NAS,AAPL";
+   if(mk=="MSFT")   return "Microsoft,MSFT.NAS,MSFT";
+   if(mk=="AMZN")   return "Amazon,AMZN.NAS,AMZN";
+   if(mk=="TSLA")   return "Tesla,TSLA.NAS,TSLA";
+   if(mk=="GOOGL")  return "Google,GOOGL.NAS,GOOGL";
+   if(mk=="META")   return "Facebook,META.NAS,META";
+   if(mk=="AVGO")   return "Broadcom,AVGO.NAS,AVGO";
+   if(mk=="AMD")    return "AdvMicroDev,AMD.NAS,AMD";
+   if(mk=="NFLX")   return "Netflix,NFLX.NAS,NFLX";
    return mk;                                   // currency pairs keep their names
   }
+
+bool Tradeable(const string s) { bool custom=false; return SymbolExist(s, custom) && !custom && SymbolInfoInteger(s, SYMBOL_TRADE_MODE)==SYMBOL_TRADE_MODE_FULL; }
 
 string g_mapK[], g_mapV[];
 string Resolve(const string mk)
@@ -103,9 +120,18 @@ string Resolve(const string mk)
    if(found=="")
      {
       string c[]; int nc = StringSplit(MarketCands(mk), ',', c);
-      for(int i=0;i<nc && found=="";i++) { bool custom=false; if(SymbolExist(c[i], custom) && !custom) found=c[i]; }
       for(int i=0;i<nc && found=="";i++)
-         for(int j=0;j<SymbolsTotal(false) && found=="";j++) { string s=SymbolName(j,false); if(StringFind(s, c[i])==0 && StringLen(s)<=StringLen(c[i])+4) found=s; }
+        {
+         int cl = StringLen(c[i]);
+         if(cl>2 && StringSubstr(c[i], cl-2)=="-*")      // monthly futures: first tradeable symbol starting with NAME-
+           { string pre = StringSubstr(c[i], 0, cl-1); for(int j=0;j<SymbolsTotal(false) && found=="";j++) { string s=SymbolName(j,false); if(StringFind(s, pre)==0 && Tradeable(s)) found=s; } }
+         else if(Tradeable(c[i])) found=c[i];
+        }
+      for(int i=0;i<nc && found=="";i++)
+        {
+         if(StringFind(c[i], "*")>=0) continue;
+         for(int j=0;j<SymbolsTotal(false) && found=="";j++) { string s=SymbolName(j,false); if(StringFind(s, c[i])==0 && StringLen(s)<=StringLen(c[i])+4 && Tradeable(s)) found=s; }
+        }
      }
    if(found!="") SymbolSelect(found, true);
    int n = ArraySize(g_mapK); ArrayResize(g_mapK, n+1); ArrayResize(g_mapV, n+1); g_mapK[n]=mk; g_mapV[n]=found;
@@ -120,7 +146,7 @@ int Find(const string id) { for(int i=0;i<ArraySize(R);i++) if(R[i].id==id) retu
 int Add(const string id, int st, const string sym)
   {
    int n = ArraySize(R); ArrayResize(R, n+1);
-   R[n].id=id; R[n].st=st; R[n].tk=0; R[n].off=0; R[n].vol0=0; R[n].miss=0; R[n].sym=sym; R[n].at=(long)TimeGMT();
+   R[n].id=id; R[n].st=st; R[n].tk=0; R[n].off=0; R[n].vol0=0; R[n].miss=0; R[n].sym=sym; R[n].at=(long)TimeGMT(); R[n].why="";
    return n;
   }
 void Load()
@@ -130,9 +156,9 @@ void Load()
    if(h==INVALID_HANDLE) { g_fresh = true; g_loaded = true; return; }
    while(!FileIsEnding(h))
      {
-      string f[]; if(StringSplit(FileReadString(h), '|', f) < 8) continue;
+      string f[]; int k = StringSplit(FileReadString(h), '|', f); if(k < 8) continue;
       int i = Add(f[0], (int)StringToInteger(f[1]), f[6]);
-      R[i].tk=(ulong)StringToInteger(f[2]); R[i].off=StringToDouble(f[3]); R[i].vol0=StringToDouble(f[4]); R[i].miss=(int)StringToInteger(f[5]); R[i].at=StringToInteger(f[7]);
+      R[i].tk=(ulong)StringToInteger(f[2]); R[i].off=StringToDouble(f[3]); R[i].vol0=StringToDouble(f[4]); R[i].miss=(int)StringToInteger(f[5]); R[i].at=StringToInteger(f[7]); if(k>=9) R[i].why=f[8];
      }
    FileClose(h); g_loaded = true;
   }
@@ -145,10 +171,12 @@ void Save()
      {
       if(R[i].st!=1 && R[i].st!=2 && R[i].at<cut) continue;     // forget finished ones after 2 weeks
       FileWriteString(h, R[i].id+"|"+IntegerToString(R[i].st)+"|"+IntegerToString((long)R[i].tk)+"|"+DoubleToString(R[i].off,8)+"|"+
-                      DoubleToString(R[i].vol0,2)+"|"+IntegerToString(R[i].miss)+"|"+R[i].sym+"|"+IntegerToString(R[i].at)+"\r\n");
+                      DoubleToString(R[i].vol0,2)+"|"+IntegerToString(R[i].miss)+"|"+R[i].sym+"|"+IntegerToString(R[i].at)+"|"+R[i].why+"\r\n");
      }
    FileClose(h);
   }
+
+void Skip(int r, const string why) { if(r<0) return; string w=why; StringReplace(w, "|", "/"); StringReplace(w, "\r", " "); StringReplace(w, "\n", " "); R[r].why=w; R[r].at=(long)TimeGMT(); }
 
 // a short tag for the order comment (the full id is too long for MT5)
 string Tag(const string id)
@@ -232,13 +260,94 @@ double Gap(const string sym, ENUM_TIMEFRAMES tf, long utc, double xmPrice)
    return MathAbs(g) > xmPrice * 0.03 ? 0 : g;            // a wild gap = wrong bar: trust XM's price
   }
 
+//---------------------------------------------------------------- the report for the Superbot tab (1.04)
+string IdOfTicket(ulong tk) { for(int i=0;i<ArraySize(R);i++) if(R[i].tk==tk && (R[i].st==1 || R[i].st==2 || R[i].st==3)) { string id=R[i].id; StringReplace(id, "#order", ""); return id; } return ""; }
+string Px(const string sym, double v) { return DoubleToString(v, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS)); }
+string Clean(const string v) { string s=v; StringReplace(s, "|", "/"); StringReplace(s, "\\", "/"); StringReplace(s, "\"", "'"); StringReplace(s, "\r", " "); StringReplace(s, "\n", " "); return s; }
+// body = the lines that change only when something happens; live = with the floating profit/loss and equity
+void BuildReport(string &body, string &live)
+  {
+   string st = "", fl = "";
+   g_brokerOff = (int)MathRound((double)(TimeTradeServer() - TimeGMT()) / 3600.0) * 3600;   // broker time -> UTC
+   for(int i=0;i<PositionsTotal();i++)
+     {
+      ulong t = PositionGetTicket(i); if(t==0 || PositionGetInteger(POSITION_MAGIC)!=Magic) continue;
+      string s = PositionGetString(POSITION_SYMBOL); ulong ident = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      string head = "POS|" + IntegerToString((long)ident) + "|" + IdOfTicket(ident) + "|" + s + "|" + (PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY ? "BUY" : "SELL") + "|" +
+                    DoubleToString(PositionGetDouble(POSITION_VOLUME),2) + "|" + Px(s, PositionGetDouble(POSITION_PRICE_OPEN)) + "|" + Px(s, PositionGetDouble(POSITION_SL)) + "|";
+      st += head + "|" + IntegerToString((long)PositionGetInteger(POSITION_TIME) - g_brokerOff) + "\n";
+      fl += head + DoubleToString(PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP), 2) + "|" + IntegerToString((long)PositionGetInteger(POSITION_TIME) - g_brokerOff) + "\n";
+     }
+   for(int i=0;i<OrdersTotal();i++)
+     {
+      ulong t = OrderGetTicket(i); if(t==0 || OrderGetInteger(ORDER_MAGIC)!=Magic) continue;
+      string s = OrderGetString(ORDER_SYMBOL);
+      st += "ORD|" + IntegerToString((long)t) + "|" + IdOfTicket(t) + "|" + s + "|" + (OrderGetInteger(ORDER_TYPE)==ORDER_TYPE_BUY_LIMIT || OrderGetInteger(ORDER_TYPE)==ORDER_TYPE_BUY_STOP ? "BUY" : "SELL") + "|" +
+            DoubleToString(OrderGetDouble(ORDER_VOLUME_CURRENT),2) + "|" + Px(s, OrderGetDouble(ORDER_PRICE_OPEN)) + "|" + Px(s, OrderGetDouble(ORDER_SL)) + "|" + IntegerToString((long)OrderGetInteger(ORDER_TIME_SETUP) - g_brokerOff) + "\n";
+     }
+   // closed trades: exits of positions this EA opened (an exit by the stop-loss may carry no magic, so match by position)
+   if(HistorySelect(0, TimeCurrent() + 86400))
+     {
+      int nd = HistoryDealsTotal();
+      ulong ins[]; double inPx[]; double inFee[]; int ni = 0;
+      for(int i=0;i<nd;i++)
+        {
+         ulong d = HistoryDealGetTicket(i); if(d==0) continue;
+         if(HistoryDealGetInteger(d, DEAL_ENTRY)!=DEAL_ENTRY_IN || HistoryDealGetInteger(d, DEAL_MAGIC)!=Magic) continue;
+         ArrayResize(ins, ni+1); ArrayResize(inPx, ni+1); ArrayResize(inFee, ni+1);
+         ins[ni] = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID); inPx[ni] = HistoryDealGetDouble(d, DEAL_PRICE); inFee[ni] = HistoryDealGetDouble(d, DEAL_COMMISSION); ni++;
+        }
+      int sent = 0;
+      for(int i=nd-1;i>=0 && sent<200;i--)
+        {
+         ulong d = HistoryDealGetTicket(i); if(d==0) continue;
+         long en = HistoryDealGetInteger(d, DEAL_ENTRY); if(en!=DEAL_ENTRY_OUT && en!=DEAL_ENTRY_OUT_BY && en!=DEAL_ENTRY_INOUT) continue;
+         ulong pid = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID); int k = -1;
+         for(int j=0;j<ni;j++) if(ins[j]==pid) { k=j; break; }
+         if(k<0) continue;
+         string s = HistoryDealGetString(d, DEAL_SYMBOL);
+         long why = HistoryDealGetInteger(d, DEAL_REASON);
+         string how = why==DEAL_REASON_SL ? "sl" : why==DEAL_REASON_TP ? "tp" : why==DEAL_REASON_SO ? "stopout" : why==DEAL_REASON_EXPERT ? "ea" : "manual";
+         // the exit deal is the opposite side: a SELL exit closes a BUY
+         string side = HistoryDealGetInteger(d, DEAL_TYPE)==DEAL_TYPE_SELL ? "BUY" : "SELL";
+         double pl = HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION) + HistoryDealGetDouble(d, DEAL_FEE);
+         st += "DEAL|" + IntegerToString((long)d) + "|" + IntegerToString((long)pid) + "|" + IdOfTicket(pid) + "|" + s + "|" + side + "|" + DoubleToString(HistoryDealGetDouble(d, DEAL_VOLUME),2) + "|" +
+               Px(s, inPx[k]) + "|" + Px(s, HistoryDealGetDouble(d, DEAL_PRICE)) + "|" + DoubleToString(pl + inFee[k], 2) + "|" + IntegerToString((long)HistoryDealGetInteger(d, DEAL_TIME) - g_brokerOff) + "|" + how + "\n";
+         inFee[k] = 0; sent++;        // the opening fee counts once
+        }
+     }
+   // the latest 40 skipped Superbot trades and orders, with the reason
+   int idx[]; int ns = 0;
+   for(int i=0;i<ArraySize(R);i++) if(R[i].st==0 && R[i].why!="") { ArrayResize(idx, ns+1); idx[ns++] = i; }
+   for(int a=0;a<ns;a++) for(int b=a+1;b<ns;b++) if(R[idx[b]].at > R[idx[a]].at) { int x=idx[a]; idx[a]=idx[b]; idx[b]=x; }
+   for(int a=0;a<ns && a<40;a++) st += "SKIP|" + R[idx[a]].id + "|" + Clean(R[idx[a]].why) + "|" + IntegerToString(R[idx[a]].at) + "\n";
+   string acc = "ACC|1.04|" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "|" + Clean(AccountInfoString(ACCOUNT_SERVER)) + "|" + AccountInfoString(ACCOUNT_CURRENCY) + "|" +
+                DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE),2) + "|";
+   string tail = "|" + IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE)) + "|" + Clean(g_status) + "\n";
+   body = acc + "|" + tail + st;
+   // the closed-trade, order and skip lines are the same in both; positions carry the live profit/loss here
+   string rest = "";
+   string parts[]; int np = StringSplit(st, '\n', parts);
+   for(int i=0;i<np;i++) if(StringFind(parts[i], "POS|")!=0 && parts[i]!="") rest += parts[i] + "\n";
+   live = acc + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2) + "|" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE),2) + tail + fl + rest;
+  }
+string g_lastBody = ""; datetime g_lastSent = 0;
+string JsonStr(const string v) { string s=v; StringReplace(s, "\\", "\\\\"); StringReplace(s, "\"", "\\\""); StringReplace(s, "\n", "\\n"); StringReplace(s, "\r", ""); StringReplace(s, "\t", " "); return "\"" + s + "\""; }
+
 //---------------------------------------------------------------- the Superbot's list
 struct Item { string kind, id, mk, side; double a, b, c, d, e; long t1, t2; string part; };
 Item L[];
 bool Fetch()
   {
    char data[], res[]; string rh;
-   StringToCharArray("{}", data, 0, 2);
+   string payload = "{}", body = "", live = "";
+   if(ReportToSite && g_loaded && !g_fresh)
+     {
+      BuildReport(body, live);
+      // send when something happened here, else every 5 minutes (keeps the website's storage use low)
+      if(body != g_lastBody || TimeLocal() - g_lastSent >= 300) payload = "{\"rep\":" + JsonStr(live) + "}";
+     }
+   int nb = StringToCharArray(payload, data, 0, WHOLE_ARRAY, CP_UTF8); if(nb>0) ArrayResize(data, nb-1);
    string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + AgentToken + "\r\n";
    ResetLastError();
    int code = WebRequest("POST", ApiUrl + "?op=sb-mirror", headers, 15000, data, res, rh);
@@ -257,6 +366,7 @@ bool Fetch()
       else { L[j].t1=StringToInteger(f[7]); L[j].d=StringToDouble(f[8]); L[j].t2=StringToInteger(f[9]); }
      }
    if(!ok) { g_status = "the server reply was not understood"; return false; }
+   if(payload != "{}") { g_lastBody = body; g_lastSent = TimeLocal(); }
    return true;
   }
 bool Listed(const string id) { for(int i=0;i<ArraySize(L);i++) if(L[i].id==id) return true; return false; }
@@ -275,7 +385,7 @@ void Sync()
    // the very first start: everything the Superbot already holds is skipped (only new trades are copied)
    if(g_fresh)
      {
-      for(int i=0;i<ArraySize(L);i++) if(Find(L[i].id)<0) Add(L[i].id, 0, "");
+      for(int i=0;i<ArraySize(L);i++) if(Find(L[i].id)<0) Skip(Add(L[i].id, 0, ""), "already open on the Superbot when the EA first started here");
       g_fresh = false; Save(); g_status = "in sync (first start: open Superbot trades skipped)";
       Print("SuperbotMirror: first start, ", ArraySize(L), " trades/orders already open on the Superbot are skipped; new ones will be copied.");
       return;
@@ -287,18 +397,18 @@ void Sync()
       if(L[i].kind!="PEND" || Find(L[i].id)>=0) continue;
       string sym = Resolve(L[i].mk);
       int r = Add(L[i].id, 0, sym); changed = true;
-      if(sym=="") continue;
+      if(sym=="") { Skip(r, "no symbol for " + L[i].mk + " on this broker"); continue; }
       bool buy = L[i].side=="BUY";
       double off = Gap(sym, PERIOD_H1, L[i].t1, L[i].d);
       double lim = Norm(sym, L[i].a + off), sl = Norm(sym, L[i].b + off);
       double ask = SymbolInfoDouble(sym, SYMBOL_ASK), bid = SymbolInfoDouble(sym, SYMBOL_BID);
       string why = ""; double lots = Size(sym, buy, lim, sl, L[i].c, why);
-      if(lots<=0) { Print("SuperbotMirror: pullback order ", L[i].id, " skipped: ", why); continue; }
+      if(lots<=0) { Print("SuperbotMirror: pullback order ", L[i].id, " skipped: ", why); Skip(r, why); continue; }
       trade.SetTypeFillingBySymbol(sym);
       bool okk;
       if(buy ? ask <= lim : bid >= lim) okk = buy ? trade.Buy(lots, sym, 0, sl, 0, Tag(L[i].id)) : trade.Sell(lots, sym, 0, sl, 0, Tag(L[i].id));   // already past the level: in now
       else okk = buy ? trade.BuyLimit(lots, lim, sym, sl, 0, ORDER_TIME_GTC, 0, Tag(L[i].id)) : trade.SellLimit(lots, lim, sym, sl, 0, ORDER_TIME_GTC, 0, Tag(L[i].id));
-      if(!okk || trade.ResultOrder()==0) { Print("SuperbotMirror: pullback order ", L[i].id, " failed: ", trade.ResultRetcodeDescription()); continue; }
+      if(!okk || trade.ResultOrder()==0) { Print("SuperbotMirror: pullback order ", L[i].id, " failed: ", trade.ResultRetcodeDescription()); Skip(r, "the broker refused the order: " + trade.ResultRetcodeDescription()); continue; }
       R[r].st=1; R[r].tk=trade.ResultOrder(); R[r].off=off; R[r].vol0=lots;
       Print("SuperbotMirror: pullback ", L[i].side, " ", sym, " ", DoubleToString(lots,2), " lots at ", DoubleToString(lim,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS)), ", stop ", DoubleToString(sl,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS)));
      }
@@ -315,7 +425,7 @@ void Sync()
       if(r>=0 && R[r].st==0) continue;          // skipped
       if(r>=0 && R[r].st==3) continue;          // finished here (stopped out here first)
       string sym = r>=0 && R[r].sym!="" ? R[r].sym : Resolve(L[i].mk);
-      if(sym=="") { if(r<0) { Add(id, 0, ""); changed=true; } continue; }
+      if(sym=="") { if(r<0) { Skip(Add(id, 0, ""), "no symbol for " + L[i].mk + " on this broker"); changed=true; } continue; }
       bool buy = L[i].side=="BUY";
       ulong pt = 0;
 
@@ -339,17 +449,17 @@ void Sync()
          else
            {
             r = Add(id, 0, sym); changed = true;
-            if(now - L[i].t1 > MaxAgeMin*60) { Print("SuperbotMirror: ", id, " opened ", (now-L[i].t1)/60, " min ago: skipped (MaxAgeMin ", MaxAgeMin, ")"); continue; }
+            if(now - L[i].t1 > MaxAgeMin*60) { Print("SuperbotMirror: ", id, " opened ", (now-L[i].t1)/60, " min ago: skipped (MaxAgeMin ", MaxAgeMin, ")"); Skip(r, StringFormat("the Superbot opened it %d min before the EA saw it (limit %d min)", (int)((now-L[i].t1)/60), MaxAgeMin)); continue; }
             double off = Gap(sym, PERIOD_M1, L[i].t1, L[i].a);
             double sl = Norm(sym, L[i].b + off);
             double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
             double dist0 = MathAbs(L[i].a - L[i].b), left = buy ? px - sl : sl - px;
-            if(dist0<=0 || left < MinStopLeft * dist0) { Print("SuperbotMirror: ", id, " skipped: the price already moved too far toward the stop"); continue; }
+            if(dist0<=0 || left < MinStopLeft * dist0) { Print("SuperbotMirror: ", id, " skipped: the price already moved too far toward the stop"); Skip(r, "the price had already moved too far toward the stop"); continue; }
             string why = ""; double lots = Size(sym, buy, px, sl, L[i].d, why);
-            if(lots<=0) { Print("SuperbotMirror: ", id, " skipped: ", why); continue; }
+            if(lots<=0) { Print("SuperbotMirror: ", id, " skipped: ", why); Skip(r, why); continue; }
             trade.SetTypeFillingBySymbol(sym);
             bool okk = buy ? trade.Buy(lots, sym, 0, sl, 0, Tag(id)) : trade.Sell(lots, sym, 0, sl, 0, Tag(id));
-            if(!okk || trade.ResultOrder()==0) { Print("SuperbotMirror: ", id, " failed: ", trade.ResultRetcodeDescription()); continue; }
+            if(!okk || trade.ResultOrder()==0) { Print("SuperbotMirror: ", id, " failed: ", trade.ResultRetcodeDescription()); Skip(r, "the broker refused the trade: " + trade.ResultRetcodeDescription()); continue; }
             R[r].st=2; R[r].tk=trade.ResultOrder(); R[r].off=off; R[r].vol0=lots;
             Print("SuperbotMirror: ", L[i].side, " ", sym, " ", DoubleToString(lots,2), " lots (", L[i].part, " part, ", DoubleToString(L[i].d*RiskScale,2), "% risk), stop ", DoubleToString(sl,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS)));
             continue;

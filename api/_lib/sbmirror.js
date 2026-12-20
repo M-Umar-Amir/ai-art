@@ -8,9 +8,18 @@
 //   PEND|<id>|<market key>|<BUY/SELL>|<limit>|<stop>|<risk %>|<candle open unix>|<candle close price>|<until unix>
 // The EA sizes from the risk % on its own account and moves its stops by the same distance the Superbot moves its own
 // (each price shifted by the gap between XM's and the broker's price, measured when the trade or order started).
+//
+// 20 Dec 2026 (user: "sync so mt5 trades show to superbot as well"): the EA may send what IT holds in the same request,
+// body {"rep": "<plain lines>"} (SuperbotMirror.mq5 1.04+; only when something changed, else every 5 min). One Redis SET, no
+// read: the Superbot tab shows it next to the Superbot's own trades; the Superbot's records are never changed by it.
+//   ACC|<ea version>|<login>|<server>|<currency>|<balance>|<equity>|<free margin>|<leverage>|<status>
+//   POS|<ticket>|<superbot id>|<symbol>|<BUY/SELL>|<lots>|<open price>|<stop>|<p/l incl. swap>|<opened unix>
+//   ORD|<ticket>|<superbot id>|<symbol>|<BUY/SELL>|<lots>|<limit>|<stop>|<placed unix>
+//   DEAL|<deal>|<position>|<superbot id>|<symbol>|<BUY/SELL>|<lots>|<open price>|<close price>|<p/l incl. swap+fees>|<closed unix>|<sl/tp/ea/manual/stopout>
+//   SKIP|<superbot id>|<why>|<unix>
 const { db } = require('./store');
 
-const BAL = 'xv:sb:balance', POS = 'xv:sb:pos', PEND = 'xv:sb:pend';
+const BAL = 'xv:sb:balance', POS = 'xv:sb:pos', PEND = 'xv:sb:pend', MT5 = 'xv:sb:mt5';
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const unix = (iso) => Math.floor(Date.parse(iso) / 1000) || 0;
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -42,4 +51,29 @@ async function reply(nowMs = Date.now()) {
   return lines(balance, posHash, parse(pend), nowMs).join('\n') + '\n';
 }
 
-module.exports = { lines, reply };
+// the Superbot market key from an id: sb-GOLD-H1-<t>, sb-ta-GOLD-H1-<t>, sb-P-NFLX-<t>, sb-pb-BTC-<t>
+const mkOf = (id) => { const a = String(id || '').split('-'); return (a[1] === 'P' || a[1] === 'pb' || a[1] === 'ta' ? a[2] : a[1]) || ''; };
+const txt = (v, max = 40) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').slice(0, max);
+const iso = (u) => (n(u) > 0 ? new Date(n(u) * 1000).toISOString() : null);
+const SIDES = new Set(['BUY', 'SELL']);
+function parseReport(rep, nowMs = Date.now()) {
+  const out = { at: new Date(nowMs).toISOString(), acct: null, pos: [], ord: [], deals: [], skips: [] };
+  for (const line of String(rep || '').slice(0, 64000).split(/\r?\n/)) {
+    const f = line.split('|');
+    if (f[0] === 'ACC' && f.length >= 10) out.acct = { ver: txt(f[1], 10), login: txt(f[2], 20), server: txt(f[3]), ccy: txt(f[4], 6), balance: n(f[5]), equity: n(f[6]), free: n(f[7]), leverage: n(f[8]), status: txt(f[9], 120) };
+    else if (f[0] === 'POS' && f.length >= 10 && SIDES.has(f[4]) && out.pos.length < 60) out.pos.push({ ticket: txt(f[1], 20), id: txt(f[2], 80), mk: mkOf(f[2]), symbol: txt(f[3]), side: f[4], lots: n(f[5]), open: n(f[6]), sl: n(f[7]) || null, pl: n(f[8]), opened_at: iso(f[9]) });
+    else if (f[0] === 'ORD' && f.length >= 9 && SIDES.has(f[4]) && out.ord.length < 60) out.ord.push({ ticket: txt(f[1], 20), id: txt(f[2], 80), mk: mkOf(f[2]), symbol: txt(f[3]), side: f[4], lots: n(f[5]), limit: n(f[6]), sl: n(f[7]) || null, placed_at: iso(f[8]) });
+    else if (f[0] === 'DEAL' && f.length >= 12 && SIDES.has(f[5]) && out.deals.length < 200) out.deals.push({ deal: txt(f[1], 20), position: txt(f[2], 20), id: txt(f[3], 80), mk: mkOf(f[3]), symbol: txt(f[4]), side: f[5], lots: n(f[6]), open: n(f[7]), close: n(f[8]), pl: n(f[9]), closed_at: iso(f[10]), how: txt(f[11], 10) });
+    else if (f[0] === 'SKIP' && f.length >= 4 && out.skips.length < 40) out.skips.push({ id: txt(f[1], 80), mk: mkOf(f[1]), why: txt(f[2], 120), at: iso(f[3]) });
+  }
+  out.deals.sort((a, b) => Date.parse(b.closed_at || 0) - Date.parse(a.closed_at || 0));
+  out.skips.sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
+  return out.acct ? out : null;
+}
+async function store(rep, nowMs = Date.now()) {
+  const r = parseReport(rep, nowMs);
+  if (r) await db().set(MT5, r);
+  return !!r;
+}
+
+module.exports = { lines, reply, parseReport, store, mkOf, MT5 };

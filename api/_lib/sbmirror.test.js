@@ -15,3 +15,25 @@ test('positions and live pullback orders become plain lines', () => {
   assert.equal(L[2], `PEND|sb-pb-OIL-1|OIL|SELL|60.1|61|0.25|${now / 1000 - 3600}|59.8|${now / 1000 + 3600}`);
   assert.equal(L.length, 3);
 });
+
+test('the EA report (20 Dec): account, positions, orders, deals and skips; junk lines dropped', () => {
+  const { parseReport, mkOf } = require('./sbmirror');
+  assert.equal(mkOf('sb-GOLD-H1-1797616800000'), 'GOLD');
+  assert.equal(mkOf('sb-P-NFLX-1797607800000'), 'NFLX');
+  assert.equal(mkOf('sb-pb-BTC-1797732000000'), 'BTC');
+  assert.equal(mkOf('sb-ta-GOLD-H1-1'), 'GOLD');
+  const rep = ['ACC|1.04|1302491053|XMGlobal-MT5 6|USD|1000|1003.5|990|100|in sync',
+    'POS|111|sb-GOLD-H1-1|GOLD|SELL|0.01|3671.9|3705.7|3.5|1797616820',
+    'ORD|222|sb-pb-BTC-2|BTCUSD|SELL|0.01|46815.4|46995.06|1797732060',
+    'DEAL|9|8|sb-P-NFLX-3|Netflix|BUY|0.11|61.6|62.1|5.5|1797700000|ea',
+    'DEAL|10|7|sb-A-1|Apple|HOLD|1|1|1|1|1|x',
+    'SKIP|sb-OIL-H1-4|the smallest lot risks more than 1.50%|1797710000',
+    'garbage', 'POS|short'].join('\n');
+  const r = parseReport(rep, Date.parse('2026-12-20T10:00:00Z'));
+  assert.equal(r.acct.balance, 1000); assert.equal(r.acct.server, 'XMGlobal-MT5 6');
+  assert.equal(r.pos.length, 1); assert.equal(r.pos[0].mk, 'GOLD'); assert.equal(r.pos[0].pl, 3.5); assert.equal(r.pos[0].opened_at, new Date(1797616820e3).toISOString());
+  assert.equal(r.ord[0].limit, 46815.4); assert.equal(r.ord[0].mk, 'BTC');
+  assert.equal(r.deals.length, 1); assert.equal(r.deals[0].mk, 'NFLX'); assert.equal(r.deals[0].how, 'ea');
+  assert.equal(r.skips[0].mk, 'OIL');
+  assert.equal(parseReport('POS|1|x|y|BUY|1|1|1|1|1'), null);   // no ACC line = not stored
+});
