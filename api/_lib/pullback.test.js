@@ -9,21 +9,24 @@ function bars(last) {
   return k;
 }
 test('pullback: risk by candle size', () => {
-  assert.equal(pb.tierOf(3.2), 1); assert.equal(pb.tierOf(2.7), 0.25); assert.equal(pb.tierOf(1.7), 0.1); assert.equal(pb.tierOf(1.5), 0);
+  // 21 Dec audit: only 3x+ candles, 0.5%
+  assert.equal(pb.tierOf(3.2), 0.5); assert.equal(pb.tierOf(2.7), 0); assert.equal(pb.tierOf(1.7), 0); assert.equal(pb.MULT, 3);
 });
 test('pullback: a strong 3x candle with the trend becomes a limit order at its 61.8% retracement', () => {
   const k = bars(null), c = k[k.length - 1][4];
   k.push([T0 + 30 * 24 * H, c, c + 3.1, c - 0.1, c + 3.0]);   // range 3.2 vs ATR 1 (plus the drift)
   const J = pb.judge(k, k.length - 1, {});
   assert.ok(J.setup, J.why);
-  assert.equal(J.setup.side, 'BUY'); assert.equal(J.setup.risk, 1);
+  assert.equal(J.setup.side, 'BUY'); assert.equal(J.setup.risk, 0.5);
   const h = c + 3.1, l = c - 0.1;
   assert.ok(Math.abs(J.setup.limit - (h - 0.618 * (h - l))) < 1e-9);
   assert.ok(J.setup.stop < c);
 });
 test('pullback: weak body, trend against it, news and wide spread are rejected with a reason', () => {
   const k = bars(null), c = k[k.length - 1][4], t = T0 + 30 * 24 * H;
-  const weak = [...k, [t, c, c + 2, c - 1.5, c + 0.3]];
+  const weak = [...k, [t, c, c + 3, c - 1.5, c + 0.3]];
+  const small = [...k, [t, c, c + 2.1, c - 0.1, c + 2.0]];   // a strong 2.2x candle: no longer a setup (21 Dec), no message
+  assert.equal(pb.judge(small, small.length - 1, {}).why, null);
   assert.match(pb.judge(weak, weak.length - 1, {}).why, /not a strong one/);
   const down = [...k, [t, c, c + 0.1, c - 3.1, c - 3.0]];
   assert.match(pb.judge(down, down.length - 1, {}).why, /daily trend points up/);
@@ -43,4 +46,20 @@ test('pullback: the order fills at the level (or a gap open), else expires after
   const none = Array.from({ length: 12 }, (_, j) => [t + (j + 1) * H, 102, 103, 101, 102]);
   assert.equal(pb.fillOf(o, none, t + 5 * H), null);
   assert.deepEqual(pb.fillOf(o, none, t + 13 * H), { expired: true });
+});
+
+test('pullback: XM fills (21 Dec audit) - a buy needs the ask (low + spread) at the limit, a stop touched in the fill bar counts', () => {
+  const t = T0, o = { s: 1, t, limit: 100, stop: 98, until: t + 13 * H }, sp = 0.3;
+  // the low touches 100 on the bid: the ask (100.3) never reached the limit -> no fill
+  assert.equal(pb.fillOf(o, [[t + H, 101, 101.5, 100, 100.5]], t + 2 * H, sp), null);
+  // low 99.6: ask 99.9 <= 100 -> fills at the limit (ask 100), bid-chart price 99.7
+  const f = pb.fillOf(o, [[t + H, 101, 101.5, 99.6, 100.5]], t + 2 * H, sp).fill;
+  assert.ok(Math.abs(f.price - 99.7) < 1e-9); assert.equal(f.stopped, false);
+  // the fill bar dips to the stop but closes back above: stopped (it was kept open before 21 Dec)
+  assert.equal(pb.fillOf(o, [[t + H, 101, 101.5, 97.9, 100.5]], t + 2 * H, sp).fill.stopped, true);
+  // a sell fills on the bid; its stop triggers on the ask (high + spread)
+  const s = { s: -1, t, limit: 100, stop: 102, until: t + 13 * H };
+  const fs = pb.fillOf(s, [[t + H, 99, 101.8, 98.5, 99]], t + 2 * H, sp).fill;
+  assert.equal(fs.price, 100); assert.equal(fs.stopped, true);
+  assert.equal(pb.fillOf(s, [[t + H, 99, 101.6, 98.5, 99]], t + 2 * H, sp).fill.stopped, false);
 });

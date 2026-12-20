@@ -2733,14 +2733,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="bot-head o1"><div>
           <p class="eyebrow"><span class="sb-spark" aria-hidden="true">✦</span>Superbot · $2,000 · one wallet · three strategies</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-sb">${headHTML('sb')}</h2></div>
-          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.5% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.5% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 1.618 times the normal move, strong and with the daily trend, and places a limit order at its 61.8% retracement for 12 hours; risk 1% from 3x, 0.25% from 2.5x, 0.1% below. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped, and all open trades together may risk 6.28% of the wallet at most. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
+          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.5% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.5% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 3 times the normal move, strong and with the daily trend, and places a limit order at its 61.8% retracement for 12 hours, filled the way XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts); risk 0.5%. Since 21 Dec: the smaller 1.618x and 2.5x candles were dropped after a check with realistic XM fills showed they lose money. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped, and all open trades together may risk 6.28% of the wallet at most. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
         </div></div>
         <div class="o2"><div class="label"><span class="sb-live" aria-hidden="true"></span>Account value</div><div class="big sb-big">${usd(B.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> (${chg >= 0 ? '+' : '−'}${Math.abs(chg / B.start * 100).toFixed(2)}%) on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
         <div class="sb-parts o3" role="list" aria-label="The three parts">
           ${tile('C', '#FF375F', 'Chart reader 5', '1.5% risk · Wilder exit + step lock')}
           ${tile('A', '#BF5AF2', 'Chart reader A+', '0.5% risk · trailing stop + break-even')}
-          ${tile('P', '#0A84FF', 'Fibonacci pullback', '1% / 0.25% / 0.1% · Chart reader 5 exit')}
+          ${tile('P', '#0A84FF', 'Fibonacci pullback', '3x+ candles · 0.5% · XM fills · Chart reader 5 exit')}
         </div>
         <dl class="stats o3">
           <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
