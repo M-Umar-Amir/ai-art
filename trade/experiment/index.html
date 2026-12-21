@@ -1831,7 +1831,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       xv('sb', 'sbmain', 'Superbot'); xv('ewp', 'ewpmain', 'EWP Udemy'); xv('c5v3', 'v3main', 'Chart reader 5 V3');
       if (S && S.bots) for (const b of ['ta', 'ta41', 'usd']) if (S.bots[b]) add(b, SHORT[b] === 'Dollar' ? 'Dollar V1' : SHORT[b], startBal(b), phaseClosed(b), S.bots[b].open, `h-${b}`);
     } else if (XV) {
-      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'sb' && x !== 'ewp' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
+      for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'sb' && x !== 'sbn' && x !== 'ewp' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
     }
     if (!rows.length) { box.hidden = true; return; }
     const tot = rows.reduce((a, r) => a + r.sum, 0), n = rows.reduce((a, r) => a + r.n, 0), w = rows.reduce((a, r) => a + r.w, 0), l = rows.reduce((a, r) => a + r.l, 0), fl = Math.max(0, n - w - l);
@@ -3042,7 +3042,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       $('v3main').innerHTML = v3Card(); drawV3(); tryOpen(); lookHero(); return;
     }
     // 14 Dec: Chart reader 5 V3 shows on the Bots tab only; Tradepedia V2-V4 on the Tradepedia tab (with V1's card)
-    const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'sb' && b !== 'ewp' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
+    const isTpB = (b) => /^tp/.test(b), shownB = (b) => XV.bots[b] && b !== 'c5v3' && b !== 'sb' && b !== 'sbn' && b !== 'ewp' && (VIEW === 'tp' ? isTpB(b) : !isTpB(b));
     const order = [...(VIEW === 'tp' && EMBED ? ['tp1'] : []), ...XV.order.filter(shownB)];   // tp1 = Tradepedia V1, the desk (14 Dec)
     if (!order.includes(xvBot)) xvBot = order[0];
     const groups = XV_GROUPS.map(([g, bs]) => [g, bs.filter(shownB)]).filter(([, bs]) => bs.length);

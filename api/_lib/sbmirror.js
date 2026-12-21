@@ -19,7 +19,7 @@
 //   SKIP|<superbot id>|<why>|<unix>
 const { db } = require('./store');
 
-const BAL = 'xv:sb:balance', POS = 'xv:sb:pos', PEND = 'xv:sb:pend', MT5 = 'xv:sb:mt5';
+const BAL = 'xv:sb:balance', POS = 'xv:sb:pos', PEND = 'xv:sb:pend', MT5 = 'xv:sb:mt5', NEAR = 'xv:sbn:pos';
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const unix = (iso) => Math.floor(Date.parse(iso) / 1000) || 0;
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -45,13 +45,29 @@ function lines(balance, posHash, pend, nowMs) {
   return out;
 }
 
-async function reply(nowMs = Date.now()) {
-  const r = db();
-  const [balance, posHash, pend] = await Promise.all([r.get(BAL), r.hgetall(POS), r.get(PEND)]);
-  return lines(balance, posHash, parse(pend), nowMs).join('\n') + '\n';
+// 21 Dec: the hidden near-miss account (versions.js 'sbn') rides along as part 'N'. Its risk % is worked out on the EA's own
+// balance (the last report) with 2% headroom, so the EA's sizing lands on the smallest lot as the paper account did.
+function nearLines(posHash, mt5) {
+  const eaBal = n(mt5 && mt5.acct && mt5.acct.balance);
+  if (!(eaBal > 0)) return [];
+  const out = [];
+  for (const raw of Object.values(posHash || {})) {
+    let p; try { p = parse(raw); } catch (e) { continue; }
+    if (!p || !p.id || !p.x || !p.x.mk) continue;
+    const left = p.vol0 > 0 ? Math.min(1, Math.max(0, n(p.volume) / n(p.vol0))) : 1;
+    out.push(['POS', clean(p.id), clean(p.x.mk), String(p.direction).toUpperCase(), n(p.entry), n(p.sl), +left.toFixed(4),
+      +((n(p.risk0 || p.risk_amount) / eaBal) * 100 * 1.02).toFixed(3), unix(p.opened_at), 'N'].join('|'));
+  }
+  return out;
 }
 
-// the Superbot market key from an id: sb-GOLD-H1-<t>, sb-ta-GOLD-H1-<t>, sb-P-NFLX-<t>, sb-pb-BTC-<t>
+async function reply(nowMs = Date.now()) {
+  const r = db();
+  const [balance, posHash, pend, nearHash, mt5] = await Promise.all([r.get(BAL), r.hgetall(POS), r.get(PEND), r.hgetall(NEAR), r.get(MT5)]);
+  return [...lines(balance, posHash, parse(pend), nowMs), ...nearLines(nearHash, parse(mt5))].join('\n') + '\n';
+}
+
+// the Superbot market key from an id (near misses: sbn-GOLD-H1-<t>-x): sb-GOLD-H1-<t>, sb-ta-GOLD-H1-<t>, sb-P-NFLX-<t>, sb-pb-BTC-<t>
 const mkOf = (id) => { const a = String(id || '').split('-'); return (a[1] === 'P' || a[1] === 'pb' || a[1] === 'ta' ? a[2] : a[1]) || ''; };
 const txt = (v, max = 40) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').slice(0, max);
 const iso = (u) => (n(u) > 0 ? new Date(n(u) * 1000).toISOString() : null);
@@ -76,4 +92,4 @@ async function store(rep, nowMs = Date.now()) {
   return !!r;
 }
 
-module.exports = { lines, reply, parseReport, store, mkOf, MT5 };
+module.exports = { lines, nearLines, reply, parseReport, store, mkOf, MT5 };

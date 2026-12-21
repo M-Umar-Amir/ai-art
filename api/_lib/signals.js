@@ -15,7 +15,7 @@ const CACHE = 'sig:mine', TTL = 300, LOG_N = 150, CLOSED_N = 300, KEEP = 200, SK
 const SINCE = '2026-12-14T09:00:00.000Z';
 const BOTS = [
   ...experiment.BOTS.map((b) => ({ b, X: experiment.X, name: { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' }[b], group: 'Main' })),   // the scalper removed 14 Dec
-  ...versions.BOTS.filter((b) => !/^tp/.test(b)).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: b === 'sb' || b === 'w500' || b === 'ewp' ? 'Main' : 'Experiment' })),   // the $500 test (14 Dec) and EWP Udemy (16 Dec) are main bots
+  ...versions.BOTS.filter((b) => !/^tp/.test(b) && !versions.V[b].hidden).map((b) => ({ b: `xv:${b}`, raw: b, X: versions.X, name: versions.V[b].short || versions.V[b].name, group: b === 'sb' || b === 'w500' || b === 'ewp' ? 'Main' : 'Experiment' })),   // the $500 test (14 Dec) and EWP Udemy (16 Dec) are main bots
 ];
 // what the bot did, in four plain words
 const ACT = { took: 'taken', 'took-extra': 'taken', asked: 'asked', blocked: 'held', 'extra-blocked': 'held', passed: 'skipped' };

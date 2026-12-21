@@ -37,3 +37,14 @@ test('the EA report (20 Dec): account, positions, orders, deals and skips; junk 
   assert.equal(r.skips[0].mk, 'OIL');
   assert.equal(parseReport('POS|1|x|y|BUY|1|1|1|1|1'), null);   // no ACC line = not stored
 });
+
+test('21 Dec: near-miss trades (sbn) go to the EA as part N, risk % on the EA balance (+2%) so it lands on the smallest lot', () => {
+  const { nearLines } = require('./sbmirror');
+  const pos = { a: JSON.stringify({ id: 'sbn-BTC-H1-1797840000000-x', x: { mk: 'BTC' }, direction: 'SELL', entry: 45600, sl: 46000, volume: 0.01, vol0: 0.01, risk0: 4, opened_at: '2026-12-21T10:20:00.000Z' }) };
+  const out = nearLines(pos, { acct: { balance: 1000 } });
+  assert.equal(out.length, 1);
+  const f = out[0].split('|');
+  assert.deepEqual([f[0], f[1], f[2], f[3], f[9]], ['POS', 'sbn-BTC-H1-1797840000000-x', 'BTC', 'SELL', 'N']);
+  assert.equal(Number(f[7]), 0.408);
+  assert.deepEqual(nearLines(pos, null), []);   // no EA report yet: nothing sent
+});

@@ -131,6 +131,11 @@ const V = {
     about: "One $2,000 wallet with three parts. Chart reader 5 V1's Elliott rule on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour) at 1.5% risk with Wilder's exit and the step lock; Chart reader A+ V1's rule on the other A+ markets at 0.5% risk with the trailing stop, break-even and step lock (half risk after 3 losses in a row), skipping a market and direction the wallet already holds; and the large-candle pullback: an hourly candle at least 3x the normal move, strong and with the daily trend, bought or sold with a limit order at its 61.8% retracement (12 hours) that fills as XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts), the stop at the candle's start, Chart reader 5's exit, at 0.5% risk (since 21 Dec: the smaller 1.618x and 2.5x candles lost money once fills were made realistic). Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped." },
   // ewp: Sir Mudassir only since 17 Dec (ewpcore.js). Was (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
   // timeframes from M15 to D1, include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm")
+  // 21 Dec (user: "let superbot take near-miss trades, how do I test it on MT5 if it doesn't take trades"): a hidden paper
+  // account that takes ONLY the Superbot's near misses (setups its rules passed on), at the smallest lot, up to the daily
+  // target of 20 a day. Never counted in the Superbot's record; sbmirror.js sends its open trades to the MT5 EA as part 'N'.
+  sbn: { kind: 'chart', hidden: true, extrasOnly: true, name: 'Superbot near misses (MT5 test)', short: 'SB near miss', start: 1000, risk: 0.25, markets: 'sb', tfs: ['H1', 'H4'], exit: 'vols', noExtras: false,
+    brief: "The Superbot's near misses only, smallest lot, for testing the MT5 copy; not part of the Superbot's record" },
   ewp: { kind: 'ewp', brief: ewp.BRIEF, name: 'Chart reader EWP Udemy', short: 'EWP Udemy', start: ewp.START, risk: ewp.RISK, noExtras: true, exit: 'ewp',
     about: "Sir Mudassir's EW Masterclass only (since 17 Dec; before that it mixed in Chart reader 5 / A+, the Dollar check and KG's levels). It counts the waves of the 1-hour and 4-hour charts of the 41 markets and checks Elliott's three hard rules (wave 2 never past the start of wave 1, wave 4 never into wave 1, wave 3 never the shortest). It trades only wave 3: with waves 1 and 2 in place it waits for the break of wave 1's end and of the base channel (a line from the start of wave 1 to the end of wave 2, drawn again through the end of wave 1: the course's sign that wave 3 has started), for up to 12 candles; cancelled if the stop is reached first (the count was wrong). The stop sits beyond the end of wave 2; once wave 3 is over it moves to wave 1's end (wave 4 cannot overlap wave 1), then under each finished wave 4. 2% risk; no opening 21:00-23:00 UTC (wide spreads) or within an hour of big news for the market's currency; XM's spread at most 10% of the stop. One trade or order per market. In the 2-year test, wave-5 trades and the daily chart lost money, so they are off. Its own trades only. Trades since 14 Dec 2pm PKT (09:00 UTC) were replayed with the new rules on the candles of that time." },
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
@@ -481,9 +486,10 @@ async function run(opts = {}) {
     const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
     const cands = Object.fromEntries(BOTS.map((b) => [b, []]));
     const RX = { ...rulesFor(quota.EXTRA_RISK.riskPct), minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct };
+    const RMIN = { ...rulesFor(0.25), targetPct: 0, minPct: 0, maxPct: 2, nearest: true };   // sbn: always the smallest lot (skipped if that risks over 2%)
     const riskOf = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).risk : b === 'sb' ? V.sb.parts[sbPartOf(mk)].risk : V[b].risk);
     const exitFor = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).exit : b === 'sb' ? V.sb.parts[sbPartOf(mk)].exit : V[b].exit);
-    const apOf = (b, mk) => V[b].markets === 'aplus' || (b === 'sb' && sbPartOf(mk) === 'A');   // the A+ rule's market (currencies not traded)
+    const apOf = (b, mk) => V[b].markets === 'aplus' || ((b === 'sb' || b === 'sbn') && sbPartOf(mk) === 'A');   // the A+ rule's market (currencies not traded)
 
     // prices: hourly (6 months) of the A+ markets + the 5, 5-minute of markets with an open trade
     const openChart = BOTS.filter((b) => V[b].kind === 'chart' || V[b].kind === 'usd' || V[b].kind === 'inv').flatMap((b) => accts[b].positions.map((p) => p.x.mk));
@@ -653,6 +659,7 @@ async function run(opts = {}) {
           const e = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName, ...(b === 'sb' ? { sbPart: sbPartOf(mk) } : {}) };
           const nearC = () => { if (apOf(b, mk) && own.skip41(m.group)) return;
             const n = own.near(jd, cand.window, d.hourly, cand.t, d.off || 0, d.price); if (n) cands[b].push({ kind: 'chart', ...n, b, mk, m, tfName, tf, t: cand.t, d, w: cand.window, e }); };
+          if (V[b].extrasOnly) { if (!jd.take && !accts[b].positions.some((p) => p.x.mk === mk)) nearC(); continue; }   // sbn: near misses only (the Superbot takes its own setups)
           if (!jd.take && jd.side && !(apOf(b, mk) && own.skip41(m.group)))   // inverse accounts (17 Dec)
             await invOpen(b, { mk, tf, tfName, t: cand.t, price: d.price, side: jd.side, stop: jd.stop ?? null, atr: jd.atr || chartread.atr(cand.window), why: jd.why, w: cand.window, off: d.off || 0 });
           let why = jd.take ? null : jd.why;
@@ -1015,7 +1022,7 @@ async function run(opts = {}) {
         if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         if (family.blockWhy(b, accts[b].positions, c.mk, c.side)) continue;   // linked markets (17 Dec)
         if (session.blockWhy(c.mk, nowMs, b)) continue;   // market sessions (18 Dec)
-        const r = await extraTrade(c);
+        const r = await extraTrade(c, b === 'sbn' ? RMIN : RX);
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
         accts[b].positions.push(r.p); marks[r.p.id] = r.p.entry; writes.opens.push({ b, p: r.p });
@@ -1064,7 +1071,7 @@ async function run(opts = {}) {
     // just missed the rule is asked on the phone instead of skipped; yes = the bot's normal risk (ask.js). Not the scalper.
     const asked = {}, asks = new Map();
     if (!opts.noAsk) for (const b of BOTS) {
-      if (!['chart', 'usd'].includes(V[b].kind) || V[b].noExtras) continue;   // own-rule-only bots ask nothing (14 Dec: $500 test)
+      if (!['chart', 'usd'].includes(V[b].kind) || V[b].noExtras || V[b].hidden) continue;   // sbn (21 Dec): never asks   // own-rule-only bots ask nothing (14 Dec: $500 test)
       const c = quota.rank(cands[b]).find((x) => ask.closeCall(x, V[b].kind) && !accts[b].positions.some((p) => p.id === `${x.e.id}-x` || p.id === `${x.e.id}-a`)
         && !(b === 'c5v3' && againstView(manual, x.mk, x.side, nowMs)) && !family.blockWhy(b, accts[b].positions, x.mk, x.side));
       if (!c) continue;
