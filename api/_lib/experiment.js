@@ -56,6 +56,11 @@ const family = require('./family');
 const inverse = require('./inverse');
 const REMOVED = ['lp', 'model'];                                   // removed 8 Dec night (see the top)
 const REMOVED_SC = ['sc'];                                         // the scalper, removed 14 Dec (see the top)
+// the dollar bot STOPPED 21 Dec (user, after the lab audit ml-lab/out/audit/dollar_audit.js: its rule did no better than random
+// trades, profit factor 1.00 over 2 years and 0.95 on unseen months; its extra trades lost): on the first run after, its open
+// trades close at the last price seen (meta.usd_stopped, reason 'bot stopped'); it judges no more candles; its account and
+// history stay on the Dollar tab.
+const STOPPED = ['usd'];
 // Tradepedia off for every experiment bot (user 15 Dec: "make sure tradepedia doesnt influence any bots except tradepedia
 // v1-v4"): the dollar bot no longer takes Tradepedia signals the dollar agrees with (step 2 is skipped). On the first run
 // after, its open Tradepedia trades close at the last price seen (meta.usd_tp_off, reason 'Tradepedia removed').
@@ -292,7 +297,7 @@ async function run(opts = {}) {
     // the model bot and the learned-points bot are removed (user, 8 Dec night): on this first run after, their open paper
     // trades close at the last price the experiment saw (exp:snap marks; a sell pays one spread to close), and they stop
     let removedNow = null;
-    for (const [flag, list, which, reason] of [['bots_removed', REMOVED], ['sc_removed', REMOVED_SC], ['usd_tp_off', TP_OFF, (p) => !p.own, 'Tradepedia removed']]) {
+    for (const [flag, list, which, reason] of [['bots_removed', REMOVED], ['sc_removed', REMOVED_SC], ['usd_tp_off', TP_OFF, (p) => !p.own, 'Tradepedia removed'], ['usd_stopped', STOPPED, null, 'bot stopped']]) {
       if (meta[flag]) continue;
       const prev = (await db().get(X.snap)) || {}, pm = prev.marks || {}, out = {};
       for (const b of list) {
@@ -564,7 +569,7 @@ async function run(opts = {}) {
           ownSeen41W[sk] = cand.t;
           if (nowMs - cand.t <= own.FRESH_MS) { own41Checked++; await judgeOwn('ta41', mk, own.ALL[mk], tfName, tf, cand, px); }
         }
-        if (USD_OWN[mk] && tfName === 'H1' && Number(usdSeen[mk] || 0) < cand.t) {
+        if (USD_OWN[mk] && !STOPPED.includes('usd') && tfName === 'H1' && Number(usdSeen[mk] || 0) < cand.t) {
           usdSeenW[mk] = cand.t;
           if (nowMs - cand.t <= own.FRESH_MS) { usdChecked++; judgeUsd(mk, cand, px); }
         }
@@ -918,4 +923,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { RULES_1PCT, floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };
+module.exports = { STOPPED, RULES_1PCT, floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };

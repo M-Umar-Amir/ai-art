@@ -747,7 +747,7 @@ test('14 Dec: the scalper is removed: its open trades close once at the last pri
   mem.set(experiment.X.snap, { at: '2026-12-14T09:58:00.000Z', marks: { [p.id]: 4005 } });
   const r = await experiment.run({ now: new Date('2026-12-14T10:00:00.000Z'), fetchDetail });
   assert.ok(!r.scalper, 'no scalper step');
-  assert.deepEqual(r.removed, { sc: { closed: 1, balance: 4588 } });
+  assert.deepEqual(r.removed, { sc: { closed: 1, balance: 4588 }, usd: { closed: 0, balance: 2000 } });   // 21 Dec: the dollar bot's stop runs once too
   assert.equal(mem.get(experiment.X.bal('sc')), 4588);   // +$5: 0.01 lot of gold x $5
   const c = mem.get(experiment.X.closed('sc'))[0];
   assert.equal(c.reason, 'bot removed'); assert.equal(c.exit, 4005); assert.equal(c.pnl, 5);
@@ -832,4 +832,21 @@ test('15 Dec: no experiment bot follows Tradepedia; the dollar bot\'s open Trade
   assert.equal(c.pnl, 5);
   for (const b of ['usd', 'ta', 'ta41']) assert.ok(!s.bots[b].open.some((p) => p.id === 'tp-NEW1') && !s.bots[b].log.some((e) => e.id === 'tp-NEW1'), `${b} ignores Tradepedia`);
   assert.ok(s.meta.usd_tp_off && s.meta.usd_tp_off.usd.closed === 1);
+});
+
+test('21 Dec: the dollar bot is stopped: its open trades close once at the last price seen', async () => {
+  for (const key of [...mem.keys()]) if (/^exp:/.test(key)) mem.delete(key);
+  mem.set(experiment.X.meta, { started_at: '2026-12-06T14:30:38.000Z', bots_removed: { at: '2026-12-08T22:00:00.000Z', bots: ['lp', 'model'] }, sc_removed: { at: '2026-12-14T10:00:00.000Z', bots: ['sc'] },
+    usd_tp_off: { at: '2026-12-15T10:00:00.000Z', bots: ['usd'] }, bots_started: { usd: '2026-12-07T05:47:46.940Z', ta: '2026-12-07T05:59:47.904Z', ta41: '2026-12-08T07:40:38.000Z' } });
+  const p = { id: 'usd-GOLD-H1-1', symbol: 'GOLD', direction: 'SELL', volume: 0.01, entry: 4000, sl: 4010, spread: 0.3, risk_amount: 10, opened_at: '2026-12-21T09:00:00.000Z', own: true, x: { mk: 'GOLD' } };
+  mem.set(experiment.X.bal('usd'), 2000);
+  mem.set(experiment.X.pos('usd'), { [p.id]: p });
+  mem.set(experiment.X.snap, { at: '2026-12-21T09:58:00.000Z', marks: { [p.id]: 3995 } });
+  const r = await experiment.run({ now: new Date('2026-12-21T10:00:00.000Z'), fetchDetail });
+  assert.deepEqual(r.removed, { usd: { closed: 1, balance: 2004.7 } });   // sold 4000, closed at 3995 + 0.3 spread: +$4.70
+  assert.equal(Object.keys(mem.get(experiment.X.pos('usd')) || {}).length, 0);
+  assert.equal(mem.get(experiment.X.closed('usd'))[0].reason, 'bot stopped');
+  const r2 = await experiment.run({ now: new Date('2026-12-21T11:00:00.000Z'), fetchDetail });
+  assert.ok(!r2.removed, 'closes only once');
+  assert.ok(experiment.STOPPED.includes('usd'));
 });
