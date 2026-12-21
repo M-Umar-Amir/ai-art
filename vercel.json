@@ -51,11 +51,11 @@
   },
   "schedules": {
     "trade-poll": {
-      "schedule": "*/15 * * * *",
+      "schedule": "20 * * * *",
       "function": "api/trade-poll"
     },
     "trade-exp": {
-      "schedule": "*/15 * * * *",
+      "schedule": "20 * * * *",
       "function": "api/trade-exp-poll"
     }
   }

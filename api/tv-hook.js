@@ -29,6 +29,10 @@ function handler(deps) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex');
     if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+    // 21 Dec (user: "vercel fluid compute reached 90%, make the checks on trade desk hourly"): the hourly schedules at
+    // :20 past (vercel.json; an H1 candle is judged 15-45 min after it closes) now do all checks. The TradingView alert
+    // pings are answered at once without touching Redis or running anything. TV_HOOK_ON=1 turns the 2-minute runs back on.
+    if (process.env.TV_HOOK_ON !== '1') return res.status(200).json({ ok: true, ran: false, why: 'checks run hourly from the schedule' });
     const b = bodyOf(req);
     if (!sameSecret(b.key, process.env.TV_HOOK_KEY)) { metric('trade.tvhook', 1, { outcome: 'denied' }); return res.status(401).json({ error: 'not authorised' }); }
     // one run per gap, whatever the number of alerts (a second alert or a TradingView retry is dropped)

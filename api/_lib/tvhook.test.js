@@ -1,6 +1,7 @@
 // node --test api/_lib/tvhook.test.js — the TradingView webhook: key, one run per gap, answers before the runs finish
 const test = require('node:test');
 const assert = require('node:assert/strict');
+process.env.TV_HOOK_ON = '1';   // the older tests below check the 2-minute mode
 const { handler } = require('../tv-hook');
 
 function fakeRes() { const r = { code: 0, body: null, headers: {} }; r.setHeader = (k, v) => { r.headers[k] = v; }; r.status = (c) => { r.code = c; return r; }; r.json = (b) => { r.body = b; return r; }; return r; }
@@ -32,4 +33,15 @@ test('tv-hook: the right key runs both checks once per gap (JSON object or text 
   r = fakeRes(); await h({ method: 'POST', body: { key: 'k'.repeat(32) } }, r);
   assert.equal(r.code, 200); assert.equal(r.body.ran, false, 'a second alert inside the gap does nothing');
   assert.equal(d.calls.length, 2);
+});
+
+test('21 Dec: hourly mode (default): the hook answers at once and runs nothing; TV_HOOK_ON=1 brings the runs back', async () => {
+  process.env.TV_HOOK_KEY = 'k'.repeat(32);
+  const d = deps(), h = handler(d);
+  delete process.env.TV_HOOK_ON;
+  let r = fakeRes(); await h({ method: 'POST', body: { key: 'k'.repeat(32) } }, r);
+  assert.equal(r.code, 200); assert.equal(r.body.ran, false); assert.equal(d.store.size, 0); assert.equal(d.pending.length, 0);
+  process.env.TV_HOOK_ON = '1';
+  r = fakeRes(); await h({ method: 'POST', body: { key: 'k'.repeat(32) } }, r);
+  assert.equal(r.body.ran, true);
 });
