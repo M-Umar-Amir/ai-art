@@ -1,218 +1,565 @@
-// Step 5 · Commercial / DVC: the script, a storyboard and an animatic spot with voice-over, plus social cutdowns.
-// Any shot can be filmed in the team's video subscription (Kling, Flow/Veo, Runway, Sora, Higgsfield, Hailuo) and
-// dropped back in: the clip replaces that frame's picture; the words, logo and end card stay ours.
-import { $, html, raw, esc, ICON, toast, download, textBlob, slug, uid } from './util.js';
-import { brandContext, text } from './kit.js';
-import { aiText, usingAI, toolName, isHandoff, noteFallback, aiImage, aiImagesOn } from './providers.js';
+// Step 1 · Commercial (21 Dec 2026, user: "make it DVC / commercial only, but top quality").
+// The way a production company makes a spot, in six parts on one page:
+//   1 The idea     three creative routes from the brief (executive creative director); the team picks one
+//   2 The shots    a director's shot list (size, camera move, action, voice-over, on-screen words) plus a continuity
+//                  bible (cast, location, product, look) that goes into every frame and every filmed shot
+//   3 Key frames   one start frame per shot: a matching brand photo, else an AI frame (GPT Image on Best)
+//   4 Filming      every shot filmed from its key frame (Veo 3.1 on Best, pay as you go; or the team's own tool)
+//   5 Sound        voice-over (ElevenLabs) and an instrumental bed composed to the spot's length (ElevenLabs Music)
+//   6 Finish       the 16:9 master, a 9:16 cutdown with captions and a 6-second bumper, plus a treatment PDF
+// Logos and on-screen words are always ours (drawn on top), never generated inside the footage.
+import { $, html, raw, esc, ICON, toast, download, textBlob, slug, confirmDialog, pickFile, when, newCanvas, canvasBlob } from './util.js';
+import { brandContext, text, cover, personality } from './kit.js';
+import { aiText, aiImage, speak, noteFallback, toolName, usingAI, isHandoff, aiImagesOn, PAYG_VOICES } from './providers.js';
+import { paygVideo, paygMusic, paygSpeech, usd } from './payg.js';
+import { handoffVideo } from './handoff.js';
 import { matchPhotos, vetPhotos, canSee } from './photocheck.js';
-import { picturePrompt } from './images.js';
-import { pagesPDF, zipBlob, pngOf } from './exporter.js';
-import { LAYOUTS } from './posts.js';
-import { pieceCard } from './video.js';
-import { sceneStill, extOf } from './motion.js';
-import { assetBlob, getSettings, putAsset } from './store.js';
+import { pagesPDF } from './exporter.js';
+import { renderPiece, sceneStill, extOf, canEncode, pickMime } from './motion.js';
+import { assetBlob, assetURL, putAsset, deleteAsset, getSettings, assetImage } from './store.js';
 
-const LENGTHS = { 15: 'A 15-second spot', 30: 'A 30-second spot' };
+export const SIZES = ['Extreme close-up', 'Close-up', 'Medium close-up', 'Medium', 'Wide', 'Extreme wide', 'Aerial', 'Over the shoulder', 'Macro product'];
+export const MOVES = ['Locked off', 'Slow push in', 'Slow pull out', 'Dolly left', 'Dolly right', 'Tracking', 'Handheld', 'Orbit', 'Crane up', 'Tilt down', 'Rack focus'];
+const END_DUR = 3.5;
+const LENGTHS = [15, 30];
+// pay-as-you-go prices (AI Gateway list, 21 Dec 2026): filming per second at 1080p without sound, one key frame
+const FILM_RATE = { best: 0.2, balanced: 0.1 };
+const FRAME_RATE = { best: 0.17, balanced: 0.04 };
+export const billed = (d) => [4, 6, 8].find((s) => s >= (Number(d) || 4)) || 8;
+const tier = () => (getSettings().payTier === 'balanced' ? 'balanced' : 'best');
+const payg = (k) => getSettings()[k] === 'payg';
 
-export async function render(view, ctx) {
-  const p = ctx.p, S = p.spot;
-  view.innerHTML = '<p class="muted"><span class="spin"></span> Writing the spot…</p>';
-  const B = await brandContext(p);
-  S.length = S.length || 30;
-  if (!S.script) { S.script = await writeScript(B, S.length); ctx.save(); }
-  const sc = S.script;
-  if (!sc.pics) { await framePictures(ctx, B, sc, (t) => { view.innerHTML = `<p class="muted"><span class="spin"></span> ${esc(t)}</p>`; }); ctx.save(); }
-  view.innerHTML = String(html`
-    <div class="stack-lg">
-      <section class="card">
-        <div class="card-h"><div><h2 class="h2">${sc.title || 'The spot'}</h2><p>${sc.idea || ''}</p></div>
-          <div class="row">
-            <div class="seg" role="group" aria-label="Length">${Object.keys(LENGTHS).map((k) => html`<button type="button" data-len="${k}" aria-pressed="${+S.length === +k}">${k} s</button>`)}</div>
-            <button class="btn" type="button" data-act="rewrite">${raw(ICON.refresh)} ${usingAI() ? 'Write another script' : 'Rebuild the script'}</button>
-            <button class="btn" type="button" data-act="pdf">${raw(ICON.down)} Script and storyboard PDF</button>
-          </div></div>
-        <p class="small muted" style="margin:-4px 0 16px">Script ${sc.by === 'ai' ? `by ${toolName('text')}: check every line and claim` : sc.by === 'team' ? 'edited by the team' : 'built from the brief'}. Each row is one shot: what we see, what we hear, and the words on screen.</p>
-        <div class="table-wrap"><table class="t" id="script"><thead><tr><th style="width:60px">Shot</th><th style="width:70px">Secs</th><th>What we see</th><th>Voice-over</th><th style="width:22%">On screen</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
-          <tbody>${sc.scenes.map((s, i) => html`<tr data-i="${i}">
-            <td>${i + 1}</td>
-            <td><input type="number" min="1" max="12" step="0.5" value="${s.dur}" data-f="dur" aria-label="Seconds for shot ${i + 1}" style="width:64px;min-height:36px;padding:4px 8px"></td>
-            <td><textarea rows="2" data-f="visual" aria-label="What we see in shot ${i + 1}">${s.visual || ''}</textarea></td>
-            <td><textarea rows="2" data-f="vo" aria-label="Voice-over for shot ${i + 1}">${s.vo || ''}</textarea></td>
-            <td><input type="text" data-f="super" value="${s.super || ''}" aria-label="On-screen words for shot ${i + 1}"></td>
-            <td><button class="icon-btn" type="button" data-act="del" aria-label="Remove shot ${i + 1}">${raw(ICON.trash)}</button></td></tr>`)}</tbody></table></div>
-        <div class="row-between" style="margin-top:12px"><button class="btn sm" type="button" data-act="add">${raw(ICON.plus)} Add a shot</button><span class="small muted" id="tot"></span></div>
-      </section>
-      <section class="card">
-        <div class="card-h"><div><h2 class="h2">Storyboard</h2><p>One frame per shot, in the brand. Change a frame's picture in the animatic below.</p></div></div>
-        <div class="grid" style="--min:220px" id="board">${sc.scenes.map((s, i) => html`<figure style="margin:0"><div class="thumb plain" data-fr="${i}" style="min-height:120px;padding:0;overflow:hidden"></div><figcaption class="small" style="margin-top:6px"><b>${i + 1}.</b> ${s.visual || ''}</figcaption></figure>`)}</div>
-      </section>
-      <div id="anim"></div>
-      <div class="notice"><span>${raw(ICON.play)}</span><span>${getSettings().video === 'payg'
-        ? html`<b>Film any shot with AI, pay as you go.</b> Press "Film with AI" on a scene in the animatic above: the shot is filmed from "What we see" and its start frame in 1 to 4 minutes (about 10 cents a second on Balanced). Record again to see it in place. The logo, words and end card stay ours.`
-        : isHandoff('video')
-        ? html`<b>Film any shot with your video subscription.</b> Press "Film with AI" on a scene in the animatic above: the studio writes the shot prompt from "What we see" and gives you the start frame. Drop the clip back in and record again. The logo, words and end card stay ours.`
-        : html`<b>Filmed shots:</b> choose "Filmed shots from your video subscription" under <a href="#/settings">Tools &amp; keys</a> to film any scene in Kling, Flow (Veo), Runway, Sora, Higgsfield or Hailuo.`}</span></div>
-    </div>`);
-  const total = () => sc.scenes.reduce((a, s) => a + (+s.dur || 0), 0);
-  const showTotal = () => { const t = total(); $('#tot').textContent = `Total ${t.toFixed(1)} s (aim for ${S.length} s)${Math.abs(t - S.length) > 1.5 ? ': adjust the seconds' : ''}`; };
-  showTotal();
-  const syncPieces = () => { S.pieces = buildPieces(sc, S.pieces); };
-  syncPieces();
-  const drawBoard = async () => {
-    const master = S.pieces.find((x) => x.role === 'master');
-    for (let i = 0; i < sc.scenes.length; i++) {
-      const box = view.querySelector(`[data-fr="${i}"]`); if (!box) continue;
-      const c = await sceneStill(B, master.scenes[i], '16:9', i);
-      c.style.width = '100%'; c.style.height = 'auto'; c.style.display = 'block'; box.innerHTML = ''; box.append(c);
-    }
-  };
-  const drawAnim = async () => {
-    const box = $('#anim'); box.innerHTML = '';
-    for (const it of S.pieces) box.append(await pieceCard(it, ctx, B, { compact: true }));
-  };
-  drawBoard(); drawAnim();
-  let tmr;
-  view.addEventListener('input', (e) => {
-    const f = e.target.dataset.f, tr = e.target.closest('tr[data-i]');
-    if (!f || !tr) return;
-    const s = sc.scenes[+tr.dataset.i];
-    s[f] = f === 'dur' ? Math.max(1, Math.min(12, +e.target.value || 2)) : e.target.value;
-    sc.by = 'team'; ctx.touch(); showTotal();
-    clearTimeout(tmr); tmr = setTimeout(() => { syncPieces(); ctx.save(); drawBoard(); drawAnim(); }, 900);
-  });
-  view.addEventListener('click', async (e) => {
-    const l = e.target.closest('[data-len]');
-    if (l) { S.length = +l.dataset.len; S.script = await writeScript(B, S.length); S.pieces = null; ctx.touch(); return render(view, ctx); }
-    const btn = e.target.closest('[data-act]');
-    if (!btn) return;
-    const a = btn.dataset.act;
-    try {
-      if (a === 'rewrite') { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Writing…'; S.script = await writeScript(B, S.length, sc); S.pieces = null; ctx.touch(); render(view, ctx); }
-      if (a === 'add') { sc.scenes.splice(Math.max(0, sc.scenes.length - 1), 0, { dur: 3, visual: '', vo: '', super: '' }); ctx.touch(); render(view, ctx); }
-      if (a === 'del') { const i = +btn.closest('tr').dataset.i; if (sc.scenes.length > 2) { sc.scenes.splice(i, 1); ctx.touch(); render(view, ctx); } else toast('A spot needs at least two shots', 'bad'); }
-      if (a === 'pdf') { btn.disabled = true; download(await scriptPDF(B, S), `${slug(B.name)}-${S.length}s-script-storyboard.pdf`); btn.disabled = false; }
-    } catch (err) { console.error(err); toast(err.message, 'bad'); btn.disabled = false; }
-  });
+// ---------- the job's commercial (older jobs had the animatic shape; it is kept under `old`) ----------
+export function ensure(p) {
+  const S = p.spot || {};
+  if (S.v !== 2) p.spot = { v: 2, length: S.length || 30, routes: null, route: null, bible: null, shots: null, end: null, voice: getSettings().payVoice || 'bella', music: null, cuts: {}, voCache: {}, ...(S.script ? { old: S } : {}) };
+  const T = p.spot;
+  T.cuts = T.cuts || {}; T.voCache = T.voCache || {};
+  return T;
 }
 
-// The master animatic (16:9), a vertical cutdown and a 6-second bumper, all from the one script.
-function buildPieces(sc, old) {
-  const prev = (role) => (old || []).find((x) => x.role === role);
-  const last = sc.scenes.length - 1;
-  const toScene = (s, i, keep) => {
-    if (i === last) return { kind: 'end', dur: s.dur, vo: s.vo, spec: { line: s.super || '' } };
-    const k = keep && keep.scenes[i] && keep.scenes[i].kind === 'post' ? keep.scenes[i].spec : {};
-    return { kind: 'post', dur: s.dur, vo: s.vo, visual: s.visual || '', spec: { layout: k.layout || ['photo', 'split', 'photo', 'product', 'frame'][i % 5], theme: k.theme || 'brand', headline: s.super || (s.sketch && s.visual ? s.visual.split(/[,.;:]/)[0].split(' ').slice(0, 7).join(' ') : ''), sub: '', cta: '', photo: k.photo || s.photo || null, bg: k.bg || s.bg || null, noPhoto: k.noPhoto != null ? k.noPhoto : !!s.sketch, clip: k.clip || null } };
-  };
-  const m = prev('master');
-  const master = { id: m ? m.id : uid('s_'), role: 'master', title: 'Animatic spot (16:9)', format: '16:9', kind: 'spot', captions: m ? m.captions : false, voice: true, music: m ? m.music : 'pad', vname: m && m.vname, out: m && m.out, scenes: sc.scenes.map((s, i) => toScene(s, i, m)) };
-  const v = prev('vertical');
-  // the cutdown follows the master's frames; a shot filmed for 9:16 on the cutdown itself stays
-  const ownClip = (i) => { const vs = v && v.scenes[i] && v.scenes[i].spec; return vs && vs.clipOwn && vs.clip ? { clip: vs.clip, clipOwn: true } : {}; };
-  const vertical = { id: v ? v.id : uid('s_'), role: 'vertical', title: 'Vertical cutdown (9:16)', format: '9:16', kind: 'spot', captions: v ? v.captions : true, voice: true, music: v ? v.music : 'pad', vname: v && v.vname, out: v && v.out, scenes: master.scenes.map((s, i) => ({ ...s, spec: { ...s.spec, ...ownClip(i) } })) };
-  const bu = prev('bumper');
-  const first = master.scenes[0];
-  const bumper = { id: bu ? bu.id : uid('s_'), role: 'bumper', title: '6-second bumper (16:9)', format: bu ? bu.format : '16:9', kind: 'spot', captions: false, voice: false, music: bu ? bu.music : 'pad', out: bu && bu.out, scenes: [{ ...first, dur: 3.4, vo: '', spec: { ...first.spec } }, { kind: 'end', dur: 3, vo: '', spec: { ...master.scenes[last].spec } }] };
-  // a recording no longer matches once the script changes: keep it, but the card says "record again"
-  return [master, vertical, bumper];
-}
-
-// 19 Dec (client: "storyboard pictures not relevant, generate AI if you don't find relevant in the PDF"): each shot gets
-// a brand photo only when the photo really shows that shot (matched by the AI photo check's words). Otherwise an AI
-// picture of the shot when AI pictures are on (pay as you go: about 4 cents a frame; never a hand-off job per frame),
-// otherwise a words-only frame in the brand's colours (no unrelated photo). Chosen once per script; the animatic's
-// "Change picture" still overrides any frame.
-async function framePictures(ctx, B, sc, say = () => {}) {
-  const shots = sc.scenes.slice(0, -1).map((s) => ({ text: s.visual || s.super || '' }));
-  say('Choosing a picture for each frame…');
-  const brief = ctx.p.brief;
-  if (canSee() && (brief.photos || []).some((ph) => ph.use !== false && !ph.checked)) {
-    // the photos have not been looked at yet: one AI check first, so the match is by what they really show
-    try { await vetPhotos(brief); } catch (e) { noteFallback(e); }
-    for (const im of B.photos || []) { const ph = brief.photos.find((x) => x.asset === im._asset); if (ph) { im._about = ph.about || ''; if (ph.focus) im.focus = ph.focus; } }
-  }
-  const hit = await matchPhotos(shots, B.photos || [], B.name);
-  const canMake = aiImagesOn() && !isHandoff('image');
-  for (let i = 0; i < shots.length; i++) {
-    const s = sc.scenes[i];
-    delete s.photo; delete s.bg; delete s.sketch;
-    if (hit[i] >= 0) { s.photo = B.photos[hit[i]]._asset; continue; }
-    if (canMake && shots[i].text) {
-      try {
-        say(`Making a picture for frame ${i + 1} of ${shots.length}…`);
-        const blob = await aiImage(picturePrompt(B, { headline: shots[i].text }), 1536, 864, `Storyboard frame ${i + 1}`);
-        s.bg = await putAsset(ctx.p.id, blob, { kind: 'ai-image', name: `frame-${i + 1}.png` });
-        continue;
-      } catch (e) { noteFallback(e); }
-    }
-    s.sketch = true;
-  }
-  sc.pics = true;
-}
-
-async function writeScript(B, seconds, previous) {
+// ---------- writing ----------
+function briefFacts(B) {
   const b = B.brief;
+  return { name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, about: String(b.about || '').slice(0, 1200), audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, claims: b.claims, location: b.location };
+}
+const styleRules = (B) => ((B.S && B.S.rules) || []).map((r) => r.text).slice(0, 8);
+const SYSTEM_ECD = 'You are the executive creative director of a world-class advertising agency. You write TV and digital commercials that are simple, visual, emotional and true to the brand, and you know exactly what AI video models can film well. Never invent prices, offers, statistics, awards, testimonials or product claims that are not in the brief.';
+
+export async function writeRoutes(B, seconds, avoid = []) {
   try {
     const j = await aiText({
-      json: true, purpose: 'main', task: `${seconds}-second spot script`,
-      system: 'You are an award-winning commercial director and copywriter. You write TV and digital spots that are simple, visual and true. Never invent prices, offers, statistics, awards, testimonials or product claims that are not in the brief.',
-      prompt: `BRIEF: ${JSON.stringify({ name: b.name, tagline: b.tagline, industry: b.industry, summary: b.summary, audience: b.audience, tone: b.tone, values: b.values, offers: b.offers, location: b.location })}\n${previous ? `Write a DIFFERENT idea from this one: ${previous.idea}\n` : ''}Write a ${seconds}-second spot. Return JSON {"title": short working title, "idea": one sentence, "scenes": [${seconds <= 15 ? '4 or 5' : '6 to 8'} shots, each {"dur": seconds, "visual": what we see in one sentence (real places, people and products), "vo": the spoken line (natural, about 2.3 words per second of the shot), "super": on-screen words, max 5, or ""}]}. The last shot is the end card: logo, the tagline as "super", and a closing voice line with the brand name. Durations add up to ${seconds}.`,
+      json: true, purpose: 'main', task: `Three ideas for a ${seconds}-second commercial`, maxTokens: 5000,
+      system: SYSTEM_ECD,
+      prompt: `BRIEF: ${JSON.stringify(briefFacts(B))}\nBRAND RULES: ${JSON.stringify(styleRules(B))}\n${avoid.length ? `Do NOT repeat these earlier ideas: ${JSON.stringify(avoid)}\n` : ''}Write THREE genuinely different creative routes for a ${seconds}-second commercial (for example: an emotional human story, a product-hero film, a bold high-energy montage). Return JSON {"routes": [{"title": short working title, "logline": one sentence, "hook": what happens in the first 2 seconds that stops people scrolling, "beats": [3 to 5 short story beats], "tone": 3 or 4 words, "look": colour grade, lighting, lenses and camera style in one sentence, "music": a prompt for an instrumental track (genre, instruments, tempo in BPM, mood, how it builds and lands on the end card), "cast": who we see (or "no people"), "why": why it works for this audience, one sentence}]}.\nEvery route must be filmable with AI video: real places, one to three people at most, simple continuous actions, no crowds, no on-screen text or signs inside the footage, no fiddly hand work, no brand logos in the footage.`,
     });
-    if (j && Array.isArray(j.scenes) && j.scenes.length >= 3) {
-      return { by: 'ai', title: String(j.title || `${b.name} ${seconds}`), idea: String(j.idea || ''), scenes: j.scenes.slice(0, 10).map((s) => ({ dur: Math.max(1, Math.min(12, +s.dur || 3)), visual: String(s.visual || ''), vo: String(s.vo || ''), super: String(s.super || '').split(' ').slice(0, 6).join(' ') })) };
-    }
+    const rs = (j && Array.isArray(j.routes) ? j.routes : []).filter((r) => r && r.title).slice(0, 3);
+    if (rs.length) return rs.map((r) => ({ by: 'ai', title: String(r.title), logline: String(r.logline || ''), hook: String(r.hook || ''), beats: (Array.isArray(r.beats) ? r.beats : []).map(String).slice(0, 6), tone: String(r.tone || ''), look: String(r.look || ''), music: String(r.music || ''), cast: String(r.cast || ''), why: String(r.why || '') }));
   } catch (e) { if (!e.noAI) noteFallback(e); }
-  // rules: a simple problem, product, promise and end-card shape from the brief
-  const offers = (b.offers || []).slice(0, seconds <= 15 ? 2 : 4);
-  const scenes = [{ dur: 3, visual: `Opening: ${b.audience ? `a customer: ${b.audience.split(/[.,;]/)[0]}` : 'the place where the brand lives'}, natural light.`, vo: b.summary || `This is ${b.name}.`, super: '' }];
-  offers.forEach((o) => scenes.push({ dur: 3.5, visual: `${o}: close-up of the real thing, then a customer enjoying it.`, vo: `${o}.`, super: o.split(' ').slice(0, 5).join(' ') }));
-  if (b.values && b.values[0]) scenes.push({ dur: 3.5, visual: 'The team at work, a genuine moment.', vo: `Because ${b.values[0].toLowerCase()} matters.`, super: '' });
-  scenes.push({ dur: 4, visual: 'End card: logo, tagline and website.', vo: `${b.name}.${b.tagline ? ` ${b.tagline}` : ''}`, super: b.tagline || '' });
-  const sum = scenes.reduce((a, s) => a + s.dur, 0), k = seconds / sum;
-  scenes.forEach((s) => { s.dur = Math.max(1.5, Math.round(s.dur * k * 2) / 2); });
-  return { by: 'rules', title: `${b.name}: ${seconds} seconds`, idea: `A simple ${seconds}-second introduction to ${b.name} and what it offers.`, scenes };
+  const b = B.brief, offer = (b.offers || [])[0] || b.industry || 'what we do';
+  return [{ by: 'rules', title: `${b.name || 'The brand'}: a day with ${offer}`, logline: `A real customer's moment with ${offer}, ending on ${b.name}.`, hook: `A close-up of ${offer}, in warm morning light.`, beats: ['The everyday moment', `${offer} up close`, 'The customer smiles', 'The end card'], tone: (b.tone || []).slice(0, 3).join(', ') || 'warm, honest', look: 'Natural daylight, soft contrast, 35 mm lens, gentle handheld.', music: 'Warm acoustic guitar and soft piano, 90 BPM, hopeful, builds gently and resolves on the last chord.', cast: b.audience ? String(b.audience).split(/[.,;]/)[0] : 'one customer', why: 'Simple, true and easy to remember.' }];
 }
 
-async function scriptPDF(B, S) {
-  const sc = S.script, master = S.pieces.find((x) => x.role === 'master'), P = B.P, F = B.F, PT = 0.3528;
+export async function writeShots(B, seconds, route) {
+  const body = seconds - END_DUR, n = seconds <= 15 ? '4 or 5' : '7 to 9';
+  try {
+    const j = await aiText({
+      json: true, purpose: 'main', task: `Shot list for "${route.title}"`, maxTokens: 6000,
+      system: `${SYSTEM_ECD} You are also the director: you think in shots, lenses and cuts.`,
+      prompt: `BRIEF: ${JSON.stringify(briefFacts(B))}\nBRAND RULES: ${JSON.stringify(styleRules(B))}\nTHE CHOSEN IDEA: ${JSON.stringify(route)}\nWrite the director's shot list for the ${seconds}-second commercial. Return JSON {"bible": {"cast": an exact description of every recurring person (age, look, hair, skin, wardrobe) so every shot shows the same people, or "no people", "location": the places, exactly, "product": what the product or service looks like, only from the brief, "look": grade, lighting, lenses, film stock}, "shots": [${n} shots, each {"dur": seconds from 2 to 8, "size": one of ${JSON.stringify(SIZES)}, "move": one of ${JSON.stringify(MOVES)}, "action": what happens in one continuous take, concrete and visual, 1 or 2 sentences, "vo": the voice-over during this shot, natural and spoken (about 2.4 words a second; "" for a silent beat), "super": on-screen words of at most 5, on only 2 or 3 of the shots, else ""}], "end": {"line": the end-card line (the tagline if there is one), "vo": the closing voice line, which says the brand name}}.\nShot durations add up to ${body} seconds; an end card with the logo takes the last ${END_DUR} seconds. Open on the hook. Vary the sizes like a real edit (wide, close, macro). One action per shot, no cuts inside a shot, no on-screen text or logos inside the footage.`,
+    });
+    if (j && Array.isArray(j.shots) && j.shots.length >= 3) {
+      const shots = j.shots.slice(0, 12).map(cleanShot);
+      fitDurations(shots, body);
+      const bi = j.bible || {};
+      return { by: 'ai', bible: { cast: String(bi.cast || route.cast || ''), location: String(bi.location || ''), product: String(bi.product || ''), look: String(bi.look || route.look || '') }, shots, end: { line: String((j.end && j.end.line) || B.brief.tagline || ''), vo: String((j.end && j.end.vo) || `${B.brief.name}.`), cta: '', dur: END_DUR } };
+    }
+  } catch (e) { if (!e.noAI) noteFallback(e); }
+  const b = B.brief, offers = (b.offers || []).slice(0, seconds <= 15 ? 2 : 4);
+  const shots = [cleanShot({ dur: 3, size: 'Wide', move: 'Slow push in', action: route.hook || `The place where ${b.name} lives, morning light.`, vo: b.summary ? String(b.summary).split(/[.!?]/)[0] + '.' : `This is ${b.name}.` })];
+  offers.forEach((o) => shots.push(cleanShot({ dur: 3.5, size: 'Close-up', move: 'Slow push in', action: `${o}, up close, then a customer enjoying it.`, vo: `${o}.`, super: String(o).split(' ').slice(0, 4).join(' ') })));
+  shots.push(cleanShot({ dur: 3, size: 'Medium', move: 'Handheld', action: 'A genuine smile from the customer.', vo: '' }));
+  fitDurations(shots, body);
+  return { by: 'rules', bible: { cast: route.cast || '', location: b.location || '', product: offers.join(', '), look: route.look || '' }, shots, end: { line: b.tagline || '', vo: `${b.name}.${b.tagline ? ` ${b.tagline}` : ''}`, cta: '', dur: END_DUR } };
+}
+export function cleanShot(s) {
+  return { dur: Math.max(2, Math.min(8, Math.round((+s.dur || 3) * 2) / 2)), size: SIZES.includes(s.size) ? s.size : 'Medium', move: MOVES.includes(s.move) ? s.move : 'Slow push in',
+    action: String(s.action || s.visual || ''), vo: String(s.vo || ''), super: String(s.super || '').split(/\s+/).filter(Boolean).slice(0, 6).join(' '), still: null, clip: null };
+}
+// scale the shots so they fill the body of the spot, each 2 to 8 seconds, in half seconds
+export function fitDurations(shots, body) {
+  const sum = shots.reduce((a, s) => a + s.dur, 0) || 1;
+  shots.forEach((s) => { s.dur = Math.max(2, Math.min(8, Math.round((s.dur * body / sum) * 2) / 2)); });
+}
+
+// ---------- prompts for a frame and a filmed shot ----------
+const camLine = (x) => `${x.size} shot, ${x.move === 'Locked off' ? 'locked-off camera' : x.move.toLowerCase()}.`;
+function bibleLines(S) {
+  const b = S.bible || {};
+  return [b.cast && !/^no people/i.test(b.cast) ? `Cast (same people in every shot): ${b.cast}` : '', b.location ? `Location: ${b.location}` : '', b.product ? `Product: ${b.product}` : '', b.look ? `Look: ${b.look}` : ''].filter(Boolean);
+}
+export function framePrompt(B, S, x) {
+  return [`${camLine(x)} ${x.action}`, ...bibleLines(S),
+    'A still from a high-end live-action commercial: photorealistic, cinematic lighting, shallow depth of field, natural skin texture, true colour, 16:9 frame.',
+    'No text, letters, captions, signs, logos, watermarks or brand marks anywhere in the picture.'].join('\n');
+}
+export function shotPrompt(B, S, x) {
+  return [x.action, `Camera: ${camLine(x)}`, ...bibleLines(S),
+    'Photorealistic live-action commercial footage, smooth natural motion, real physics, consistent with the start frame, high production value.',
+    'No on-screen text, captions, logos or watermarks.'].join('\n');
+}
+
+// ---------- page ----------
+export async function render(view, ctx) {
+  const p = ctx.p, S = ensure(p);
+  view.innerHTML = '<p class="muted"><span class="spin"></span> Reading the brief…</p>';
+  const B = await brandContext(p);
+  if (!S.routes) {
+    view.innerHTML = `<p class="muted"><span class="spin"></span> Writing three ideas${usingAI() ? ` with ${esc(toolName('text'))}` : ''}…</p>`;
+    S.routes = await writeRoutes(B, S.length); ctx.save();
+  }
+  const route = S.route != null ? S.routes[S.route] : null;
+  const st = getSettings(), filmOn = st.video === 'payg' || st.video === 'handoff';
+  const shots = S.shots || [];
+  const framesDone = shots.filter((x) => x.still).length, filmed = shots.filter((x) => x.clip).length;
+  const filmCost = shots.filter((x) => !x.clip).reduce((a, x) => a + billed(x.dur), 0) * FILM_RATE[tier()];
+  const frameCost = shots.filter((x) => !x.still).length * FRAME_RATE[tier()];
+  const total = shots.reduce((a, x) => a + x.dur, 0) + (S.end ? S.end.dur : END_DUR);
+  // a fresh element per render, so the click and input handlers never pile up on the step's container
+  const root = document.createElement('div');
+  root.innerHTML = String(html`
+    <div class="stack-lg">
+      <section class="card" aria-labelledby="h1i">
+        <div class="card-h"><div><h2 class="h2" id="h1i">1 · The idea</h2><p>Three creative routes from the brief. Pick the one to make.</p></div>
+          <div class="row"><div class="seg" role="group" aria-label="Length">${LENGTHS.map((k) => html`<button type="button" data-len="${k}" aria-pressed="${+S.length === k}">${k} s</button>`)}</div>
+            <button class="btn" type="button" data-act="routes">${raw(ICON.refresh)} Three new ideas</button></div></div>
+        <div class="grid" style="--min:260px">${S.routes.map((r, i) => html`
+          <article class="card flat route" style="padding:16px;border:2px solid ${S.route === i ? 'var(--accent)' : 'var(--sep)'}">
+            <h3 class="h3" style="margin:0 0 6px">${r.title}</h3>
+            <p style="margin:0 0 8px">${r.logline}</p>
+            <p class="small" style="margin:0 0 6px"><b>Opens on:</b> ${r.hook}</p>
+            ${r.beats.length ? html`<ol class="small" style="margin:0 0 8px;padding-left:18px">${r.beats.map((x) => html`<li>${x}</li>`)}</ol>` : ''}
+            <p class="small muted" style="margin:0 0 4px"><b>Tone:</b> ${r.tone} · <b>Cast:</b> ${r.cast}</p>
+            <p class="small muted" style="margin:0 0 4px"><b>Look:</b> ${r.look}</p>
+            <p class="small muted" style="margin:0 0 10px"><b>Music:</b> ${r.music}</p>
+            ${r.why ? html`<p class="small" style="margin:0 0 10px"><i>${r.why}</i></p>` : ''}
+            <button class="btn ${S.route === i ? 'good' : 'primary'} sm" type="button" data-route="${i}">${S.route === i ? raw(`${ICON.check} Chosen`) : 'Make this one'}</button>
+          </article>`)}</div>
+      </section>
+
+      ${route && S.shots ? html`
+      <section class="card" aria-labelledby="h2s">
+        <div class="card-h"><div><h2 class="h2" id="h2s">2 · The shots</h2><p>The director's shot list${S.by === 'ai' ? ` by ${toolName('text')}: check every line and claim` : ''}. The bible below goes into every frame and every filmed shot, so the people, place and product stay the same.</p></div>
+          <button class="btn" type="button" data-act="reshoot">${raw(ICON.refresh)} Rewrite the shots</button></div>
+        <div class="grid" style="--min:240px;margin-bottom:16px">${['cast', 'location', 'product', 'look'].map((k) => html`
+          <label class="field"><span>${{ cast: 'Cast', location: 'Location', product: 'Product', look: 'Look (grade, light, lens)' }[k]}</span><textarea rows="3" data-bible="${k}">${(S.bible || {})[k] || ''}</textarea></label>`)}</div>
+        <div class="table-wrap"><table class="t" id="shotlist"><thead><tr><th style="width:44px">Shot</th><th style="width:70px">Secs</th><th style="width:150px">Camera</th><th>Action</th><th>Voice-over</th><th style="width:18%">On screen</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
+          <tbody>${shots.map((x, i) => html`<tr data-i="${i}">
+            <td>${i + 1}</td>
+            <td><input type="number" min="2" max="8" step="0.5" value="${x.dur}" data-f="dur" aria-label="Seconds for shot ${i + 1}" style="width:64px;min-height:36px;padding:4px 8px"></td>
+            <td><select data-f="size" aria-label="Shot size for shot ${i + 1}" style="margin-bottom:6px">${SIZES.map((k) => html`<option${x.size === k ? raw(' selected') : ''}>${k}</option>`)}</select>
+                <select data-f="move" aria-label="Camera move for shot ${i + 1}">${MOVES.map((k) => html`<option${x.move === k ? raw(' selected') : ''}>${k}</option>`)}</select></td>
+            <td><textarea rows="3" data-f="action" aria-label="Action in shot ${i + 1}">${x.action}</textarea></td>
+            <td><textarea rows="3" data-f="vo" aria-label="Voice-over for shot ${i + 1}">${x.vo}</textarea></td>
+            <td><input type="text" data-f="super" value="${x.super}" aria-label="On-screen words for shot ${i + 1}"></td>
+            <td><button class="icon-btn" type="button" data-act="del" aria-label="Remove shot ${i + 1}">${raw(ICON.trash)}</button></td></tr>`)}
+            <tr data-end="1"><td>End</td><td><input type="number" min="2" max="6" step="0.5" value="${S.end.dur}" data-e="dur" aria-label="Seconds for the end card" style="width:64px;min-height:36px;padding:4px 8px"></td>
+              <td class="small muted">Logo end card</td>
+              <td><input type="text" data-e="line" value="${S.end.line}" aria-label="End-card line" placeholder="End-card line (tagline)"></td>
+              <td><textarea rows="2" data-e="vo" aria-label="Closing voice-over">${S.end.vo}</textarea></td>
+              <td><input type="text" data-e="cta" value="${S.end.cta || ''}" aria-label="Call to action" placeholder="Website or call to action"></td><td></td></tr></tbody></table></div>
+        <div class="row-between" style="margin-top:12px"><button class="btn sm" type="button" data-act="add">${raw(ICON.plus)} Add a shot</button><span class="small muted" id="tot">Total ${total.toFixed(1)} s (aim for ${S.length} s)</span></div>
+      </section>
+
+      <section class="card" aria-labelledby="h3f">
+        <div class="card-h"><div><h2 class="h2" id="h3f">3 · Key frames</h2><p>The first frame of each shot. A brand photo is used when it really shows the shot; otherwise an AI frame from the shot and the bible. Each shot is filmed from its frame.</p></div>
+          ${framesDone < shots.length ? html`<button class="btn primary" type="button" data-act="frames"${aiImagesOn() ? '' : raw(' disabled')}>${raw(ICON.spark)} Make ${framesDone ? 'the missing' : 'all'} frames${payg('image') ? ` (about ${usd(frameCost)})` : ''}</button>` : html`<span class="tag ai">${raw(ICON.check)} All ${shots.length} frames ready</span>`}</div>
+        <div class="grid" style="--min:230px" id="frames">${shots.map((x, i) => html`<figure style="margin:0" data-fi="${i}">
+          <div class="thumb plain" data-fr="${i}" style="aspect-ratio:16/9;padding:0;overflow:hidden;display:grid;place-items:center">${x.still ? '' : html`<span class="small muted">No frame yet</span>`}</div>
+          <figcaption class="small" style="margin-top:6px"><b>${i + 1}.</b> ${x.size}, ${x.move.toLowerCase()} · ${x.dur} s${x.stillBy ? html` · <span class="muted">${{ ai: 'AI frame', photo: 'brand photo', upload: 'uploaded' }[x.stillBy] || ''}</span>` : ''}</figcaption>
+          <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="frame"${aiImagesOn() ? '' : raw(' disabled')}>${raw(ICON.spark)} ${x.still ? 'New' : 'Make'} frame</button>
+            ${B.photos.length ? html`<button class="btn sm" type="button" data-act="photo">Brand photo</button>` : ''}
+            <button class="btn sm ghost" type="button" data-act="upframe">${raw(ICON.upload)} Upload</button></div>
+        </figure>`)}</div>
+      </section>
+
+      <section class="card" aria-labelledby="h4v">
+        <div class="card-h"><div><h2 class="h2" id="h4v">4 · Filming</h2><p>${filmOn ? (st.video === 'payg' ? html`Each shot is filmed from its key frame on ${tier() === 'best' ? 'Veo 3.1 (top quality)' : 'Veo 3.1 Fast (draft quality)'}, pay as you go, in 1 to 4 minutes. Shots are billed in 4, 6 or 8-second takes.` : html`Each shot gets a prompt and its start frame for your video tool (${toolName('video')}); bring the clip back.`) : html`Choose a video tool under <a href="#/settings">Tools &amp; keys</a> to film the shots.`} The 9:16 cutdown is reframed from the same footage.</p></div>
+          ${filmOn && filmed < shots.length ? html`<button class="btn primary" type="button" data-act="filmall">${raw(ICON.play)} Film ${filmed ? 'the remaining' : 'all'} ${shots.length - filmed} shots${st.video === 'payg' ? ` (about ${usd(filmCost)})` : ''}</button>` : filmed ? html`<span class="tag ai">${raw(ICON.check)} ${filmed} of ${shots.length} filmed</span>` : ''}</div>
+        <ol style="list-style:none;margin:0;padding:0;display:grid;gap:12px" id="filmrows">${shots.map((x, i) => html`
+          <li data-vi="${i}" style="display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:start;padding:12px;border:1px solid var(--sep);border-radius:var(--r-sm)">
+            <div data-clip="${i}" style="aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden"></div>
+            <div class="stack" style="gap:8px">
+              <div class="row-between"><b class="small">Shot ${i + 1} · ${x.dur} s</b>${x.clip ? html`<span class="tag ai">Filmed ${when(x.clipAt)}</span>` : ''}</div>
+              <p class="small muted" style="margin:0">${x.action}</p>
+              ${x.clip && x.clipPrompt && x.clipPrompt !== shotPrompt(B, S, x) ? html`<p class="small" style="margin:0;color:var(--warn,#b7791f)">The shot changed after filming: film it again to match.</p>` : ''}
+              <div class="row" style="gap:6px">${filmOn ? html`<button class="btn sm" type="button" data-act="film">${raw(ICON.play)} ${x.clip ? 'Film again' : 'Film'}</button>` : ''}
+                <button class="btn sm ghost" type="button" data-act="upclip">${raw(ICON.upload)} Upload a clip</button>
+                ${x.clip ? html`<button class="btn sm ghost" type="button" data-act="unclip">Remove the clip</button>` : ''}</div>
+              <span class="small muted" data-fs="${i}"></span>
+            </div></li>`)}</ol>
+      </section>
+
+      <section class="card" aria-labelledby="h5s">
+        <div class="card-h"><div><h2 class="h2" id="h5s">5 · Sound</h2><p>Voice-over from the shot list, and an instrumental track composed to the spot's length. The music dips under the voice automatically.</p></div></div>
+        <div class="grid" style="--min:280px">
+          <div class="stack">
+            ${payg('voice') ? html`<label class="field"><span>Voice</span><select data-act-change="voice">${PAYG_VOICES.map(([k, l]) => html`<option value="${k}"${S.voice === k ? raw(' selected') : ''}>${l}</option>`)}</select></label>` : html`<p class="small muted">Voice: ${toolName('voice')}</p>`}
+            <button class="btn" type="button" data-act="hearvo">${raw(ICON.play)} Hear the voice-over</button>
+            <div id="voList" class="stack" style="gap:6px"></div>
+          </div>
+          <div class="stack">
+            <label class="field"><span>Music brief</span><textarea rows="4" data-music="prompt">${(S.music && S.music.prompt) || route.music || ''}</textarea></label>
+            <div class="row" style="gap:8px">
+              ${payg('voice') ? html`<button class="btn primary" type="button" data-act="compose">${raw(ICON.spark)} ${S.music && S.music.by === 'ai' ? 'Compose again' : 'Compose the music'} (about ${usd(0.0025 * (S.length + 2))})</button>` : ''}
+              <button class="btn" type="button" data-act="upmusic">${raw(ICON.upload)} Upload a licensed track</button>
+              ${S.music && S.music.asset ? html`<button class="btn ghost" type="button" data-act="nomusic">Use the soft bed instead</button>` : ''}</div>
+            <p class="small muted" style="margin:0">${S.music && S.music.asset ? (S.music.by === 'ai' ? `Composed by ElevenLabs Music ${when(S.music.at)}.` : `Your track: ${S.music.name || 'uploaded'}. Make sure it is licensed for this use.`) : 'Now: a soft bed made in this browser (a placeholder).'}</p>
+            <div id="musicPlayer"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h6c">
+        <div class="card-h"><div><h2 class="h2" id="h6c">6 · Finish</h2><p>The cuts, built frame by frame into MP4 in this browser${canEncode() ? '' : ' (this browser records in real time: keep the tab in front)'}. Shots not filmed yet show their key frame.</p></div>
+          <button class="btn" type="button" data-act="pdf">${raw(ICON.down)} Treatment PDF</button></div>
+        ${canEncode() || pickMime() ? '' : html`<div class="notice bad"><span><b>This browser cannot make video.</b> Open the studio in Chrome or Edge on a computer.</span></div>`}
+        <div class="grid" style="--min:280px">${CUTS.map(([k, label, note]) => { const o = S.cuts[k]; return html`
+          <div class="card flat" style="padding:16px" data-cut="${k}">
+            <h3 class="h3" style="margin:0 0 4px">${label}</h3><p class="small muted" style="margin:0 0 10px">${note}</p>
+            <div data-cutvid="${k}"></div>
+            <div class="row" style="gap:8px;margin-top:8px"><button class="btn ${o ? '' : 'primary'} sm" type="button" data-act="build">${raw(ICON.play)} ${o ? 'Build again' : 'Build'}</button>
+              ${o ? html`<button class="btn sm" type="button" data-act="dlcut">${raw(ICON.down)} Download ${extOf(o.mime).toUpperCase()}</button><span class="small muted">${o.W} × ${o.H} · ${Math.round(o.seconds)} s</span>` : ''}</div>
+            <div class="progress" data-prog hidden style="margin-top:8px;height:8px;border-radius:4px;background:var(--fill);overflow:hidden"><div style="height:100%;width:0;background:var(--accent);transition:width .2s"></div></div>
+            <span class="small muted" data-cs></span>
+          </div>`; })}</div>
+      </section>` : route ? html`<p class="muted"><span class="spin"></span> Writing the shots…</p>` : html`<div class="notice"><span>${raw(ICON.spark)}</span><span>Pick one of the three ideas to write the shot list.</span></div>`}
+    </div>`);
+  view.innerHTML = ''; view.append(root);
+
+  if (route && !S.shots) { await chooseRoute(ctx, B, S, S.route); return render(view, ctx); }
+  if (S.shots) { drawFrames(root, B, S); drawClips(root, S); drawCuts(root, S); drawMusic(root, S); }
+  wire(root, view, ctx, B, S);
+}
+
+const CUTS = [['master', 'Master · 16:9', 'The full spot for TV, YouTube and the website. No captions.'],
+  ['vertical', 'Cutdown · 9:16', 'Reels, TikTok and Shorts: the same film reframed, with captions.'],
+  ['bumper', 'Bumper · 6 s', 'A 6-second ad: the hero shot and the end card, music only.']];
+
+async function chooseRoute(ctx, B, S, i) {
+  S.route = i;
+  const w = await writeShots(B, S.length, S.routes[i]);
+  for (const x of S.shots || []) { if (x.clip) deleteAsset(x.clip); if (x.still && x.stillBy !== 'photo') deleteAsset(x.still); }
+  Object.assign(S, { by: w.by, bible: w.bible, shots: w.shots, end: w.end, cuts: {} });
+  if (!S.music || S.music.by !== 'upload') S.music = { prompt: S.routes[i].music || '' };
+  ctx.touch();
+}
+
+// ---------- drawing the parts that need pictures ----------
+const filmScene = (x) => ({ kind: 'film', dur: x.dur, vo: x.vo, spec: { clip: x.clip || null, still: x.still || null, super: x.super } });
+async function drawFrames(view, B, S) {
+  for (let i = 0; i < S.shots.length; i++) {
+    const x = S.shots[i], box = view.querySelector(`[data-fr="${i}"]`);
+    if (!box || !x.still) continue;
+    const c = await sceneStill(B, { ...filmScene(x), spec: { still: x.still, super: x.super } }, '16:9', i);
+    c.style.width = '100%'; c.style.height = 'auto'; c.style.display = 'block'; box.innerHTML = ''; box.append(c);
+  }
+}
+async function drawClips(view, S) {
+  for (let i = 0; i < S.shots.length; i++) {
+    const x = S.shots[i], box = view.querySelector(`[data-clip="${i}"]`);
+    if (!box) continue;
+    if (x.clip) { const u = await assetURL(x.clip); box.innerHTML = `<video src="${esc(u)}" muted loop playsinline controls preload="metadata" style="width:100%;height:100%;object-fit:cover" aria-label="Filmed shot ${i + 1}"></video>`; }
+    else if (x.still) { const u = await assetURL(x.still); box.innerHTML = `<img alt="Key frame of shot ${i + 1}" src="${esc(u)}" style="width:100%;height:100%;object-fit:cover;opacity:.55">`; }
+  }
+}
+async function drawCuts(view, S) {
+  for (const [k] of CUTS) {
+    const o = S.cuts[k], box = view.querySelector(`[data-cutvid="${k}"]`);
+    if (!box || !o) continue;
+    const u = await assetURL(o.asset);
+    box.innerHTML = `<video controls playsinline src="${esc(u)}" style="width:100%;max-height:420px;border-radius:var(--r-sm);background:#000"></video>`;
+  }
+}
+async function drawMusic(view, S) {
+  const box = view.querySelector('#musicPlayer');
+  if (!box || !S.music || !S.music.asset) return;
+  box.innerHTML = `<audio controls src="${esc(await assetURL(S.music.asset))}" style="width:100%"></audio>`;
+}
+
+// ---------- jobs ----------
+async function toFrame(blob) {   // any picture -> an exact 16:9 JPEG at 1920 x 1080, centred on its subject
+  const im = await createImageBitmap(blob);
+  const c = newCanvas(1920, 1080);
+  cover(c.getContext('2d'), im, 0, 0, 1920, 1080);
+  return canvasBlob(c, 'image/jpeg', 0.92);
+}
+async function setStill(ctx, x, blob, by, i) {
+  if (x.still && x.stillBy !== 'photo') deleteAsset(x.still);
+  x.still = await putAsset(ctx.p.id, await toFrame(blob), { kind: 'key-frame', name: `frame-${i + 1}.jpg` });
+  x.stillBy = by;
+}
+async function aiFrame(ctx, B, S, i) {
+  const x = S.shots[i];
+  const blob = await aiImage(framePrompt(B, S, x), 1536, 1024, `Key frame for shot ${i + 1}`);
+  await setStill(ctx, x, blob, 'ai', i);
+}
+async function photoFrame(ctx, x, photo, i) {
+  const blob = await assetBlob(photo._asset);
+  if (blob) await setStill(ctx, x, blob, 'photo', i);
+}
+async function makeFrames(ctx, B, S, say) {
+  const want = S.shots.map((x, i) => (x.still ? -1 : i)).filter((i) => i >= 0);
+  if (!want.length) return;
+  const brief = ctx.p.brief;
+  let hit = want.map(() => -1);
+  if (B.photos.length) {
+    say('Looking for brand photos that show the shots…');
+    if (canSee() && (brief.photos || []).some((ph) => ph.use !== false && !ph.checked)) {
+      try { await vetPhotos(brief); } catch (e) { noteFallback(e); }
+      for (const im of B.photos) { const ph = brief.photos.find((q) => q.asset === im._asset); if (ph) { im._about = ph.about || ''; if (ph.focus) im.focus = ph.focus; } }
+    }
+    try { hit = await matchPhotos(want.map((i) => ({ text: `${S.shots[i].action} ${S.shots[i].super}` })), B.photos, B.name); } catch (e) { noteFallback(e); }
+  }
+  let k = 0;
+  for (let j = 0; j < want.length; j++) {
+    const i = want[j];
+    if (hit[j] >= 0) { await photoFrame(ctx, S.shots[i], B.photos[hit[j]], i); continue; }
+    say(`Making key frame ${++k} (shot ${i + 1} of ${S.shots.length})…`);
+    try { await aiFrame(ctx, B, S, i); } catch (e) { if (e.cancelled) break; toast(`Shot ${i + 1}: ${e.message}`, 'bad'); }
+    ctx.save();
+  }
+}
+async function filmOne(ctx, B, S, i, onStatus) {
+  const x = S.shots[i], prompt = shotPrompt(B, S, x);
+  const frame = x.still ? () => assetBlob(x.still) : null;
+  const clip = getSettings().video === 'payg'
+    ? await paygVideo({ prompt, format: '16:9', dur: x.dur, frame, onStatus })
+    : await handoffVideo({ task: `Commercial · shot ${i + 1}`, prompt, format: '16:9', dur: x.dur, frame });
+  if (x.clip) deleteAsset(x.clip);
+  x.clip = await putAsset(ctx.p.id, clip, { kind: 'ai-clip', name: `shot-${i + 1}.${/webm/.test(clip.type) ? 'webm' : 'mp4'}` });
+  x.clipAt = new Date().toISOString(); x.clipPrompt = prompt;
+}
+// voice lines, made once per wording and voice (a rebuild does not pay again)
+async function voBlob(ctx, S, line, i) {
+  const t = String(line || '').trim();
+  if (!t) return null;
+  const voice = payg('voice') ? S.voice || 'bella' : getSettings().voice;
+  const key = `${voice}|${t}`;
+  if (S.voCache[key]) { const b = await assetBlob(S.voCache[key]); if (b) return b; }
+  const b = payg('voice') ? await paygSpeech(t, S.voice) : await speak(t, getSettings().edgeVoice, `Voice line ${i + 1}`);
+  S.voCache[key] = await putAsset(ctx.p.id, b, { kind: 'voice', name: `vo-${i + 1}.mp3` });
+  return b;
+}
+function pieceOf(B, S, k) {
+  const end = { kind: 'end', dur: S.end.dur || END_DUR, vo: S.end.vo, spec: { line: S.end.line, cta: S.end.cta } };
+  const music = S.music && S.music.asset ? S.music.asset : 'pad';
+  const base = { kind: 'spot', music, mood: personality(B.brief), xf: 0.12, voice: true };
+  if (k === 'bumper') {
+    const hero = S.shots.find((x) => x.super && x.clip) || S.shots.find((x) => x.clip) || S.shots[0];
+    return { ...base, format: '16:9', captions: false, voice: false, scenes: [{ ...filmScene(hero), dur: 3, vo: '' }, { ...end, dur: 3, vo: '' }] };
+  }
+  return { ...base, format: k === 'vertical' ? '9:16' : '16:9', captions: k === 'vertical', scenes: [...S.shots.map(filmScene), end] };
+}
+async function buildCut(ctx, B, S, k, box) {
+  const prog = box.querySelector('[data-prog]'), bar = prog.firstElementChild, cs = box.querySelector('[data-cs]');
+  prog.hidden = false;
+  const piece = pieceOf(B, S, k);
+  let voBlobs = [];
+  if (piece.voice) {
+    for (let i = 0; i < piece.scenes.length; i++) { cs.textContent = `Voice line ${i + 1} of ${piece.scenes.length}…`; voBlobs.push(await voBlob(ctx, S, piece.scenes[i].vo, i)); }
+    ctx.save();
+  }
+  cs.textContent = canEncode() ? 'Building the video frame by frame…' : 'Recording: keep this tab in front';
+  const r = await renderPiece(B, piece, { voBlobs, onProgress: (q) => { bar.style.width = `${Math.round(q * 100)}%`; } });
+  if (S.cuts[k]) deleteAsset(S.cuts[k].asset);
+  S.cuts[k] = { asset: await putAsset(ctx.p.id, r.blob, { kind: 'video', name: `${k}.${extOf(r.mime)}` }), mime: r.mime, seconds: r.seconds, W: r.W, H: r.H, at: new Date().toISOString() };
+}
+
+// ---------- events ----------
+function wire(root, host, ctx, B, S) {
+  const view = root;
+  const again = () => render(host, ctx);
+  let tmr;
+  const later = () => { clearTimeout(tmr); tmr = setTimeout(() => { ctx.save(); }, 700); };
+  view.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.bible) { S.bible[t.dataset.bible] = t.value; ctx.touch(); return later(); }
+    if (t.dataset.music) { S.music = { ...(S.music || {}), prompt: t.value }; return later(); }
+    if (t.dataset.e) { S.end[t.dataset.e] = t.dataset.e === 'dur' ? Math.max(2, Math.min(6, +t.value || END_DUR)) : t.value; ctx.touch(); return later(); }
+    const tr = t.closest('tr[data-i]'); if (!tr || !t.dataset.f) return;
+    const x = S.shots[+tr.dataset.i], f = t.dataset.f;
+    x[f] = f === 'dur' ? Math.max(2, Math.min(8, +t.value || 3)) : t.value;
+    ctx.touch(); later();
+    const tot = $('#tot'); if (tot) tot.textContent = `Total ${(S.shots.reduce((a, s) => a + s.dur, 0) + S.end.dur).toFixed(1)} s (aim for ${S.length} s)`;
+  });
+  view.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.actChange === 'voice') { S.voice = t.value; ctx.touch(); ctx.save(); return; }
+    if (t.dataset.f === 'size' || t.dataset.f === 'move') { const x = S.shots[+t.closest('tr').dataset.i]; x[t.dataset.f] = t.value; ctx.touch(); ctx.save(); }
+  });
+  view.addEventListener('click', async (e) => {
+    const lenB = e.target.closest('[data-len]');
+    if (lenB) {
+      if (+lenB.dataset.len === +S.length) return;
+      if (S.shots && !(await confirmDialog('Change the length?', 'The shot list is written again for the new length. Filmed shots of the old list are removed.', 'Change'))) return;
+      S.length = +lenB.dataset.len; S.routes = null; S.route = null; S.shots = null; ctx.touch(); return again();
+    }
+    const rb = e.target.closest('[data-route]');
+    if (rb) {
+      const i = +rb.dataset.route;
+      if (S.route === i) return;
+      if (S.shots && S.shots.some((x) => x.clip || x.still) && !(await confirmDialog('Make this idea instead?', 'A new shot list is written; the frames and filmed shots of the current one are removed.', 'Make this one'))) return;
+      rb.disabled = true; rb.innerHTML = '<span class="spin"></span> Writing the shots…';
+      try { await chooseRoute(ctx, B, S, i); } catch (err) { toast(err.message, 'bad'); }
+      return again();
+    }
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const a = b.dataset.act, row = b.closest('[data-i],[data-fi],[data-vi]');
+    const i = row ? +(row.dataset.i ?? row.dataset.fi ?? row.dataset.vi) : -1;
+    const busy = (label) => { b.disabled = true; b.innerHTML = `<span class="spin"></span> ${esc(label)}`; };
+    try {
+      if (a === 'routes') { busy('Writing…'); S.routes = await writeRoutes(B, S.length, S.routes.map((r) => r.title)); S.route = null; ctx.touch(); return again(); }
+      if (a === 'reshoot') {
+        if (S.shots.some((x) => x.clip) && !(await confirmDialog('Rewrite the shots?', 'The filmed shots of this list are removed.', 'Rewrite'))) return;
+        busy('Writing…'); await chooseRoute(ctx, B, S, S.route); return again();
+      }
+      if (a === 'add') { S.shots.push(cleanShot({ dur: 3, size: 'Close-up', move: 'Slow push in', action: '' })); ctx.touch(); return again(); }
+      if (a === 'del') {
+        if (S.shots.length <= 2) return toast('A commercial needs at least two shots', 'bad');
+        const [x] = S.shots.splice(i, 1); if (x.clip) deleteAsset(x.clip); ctx.touch(); return again();
+      }
+      if (a === 'frames') { busy('Starting…'); await makeFrames(ctx, B, S, (m) => { b.innerHTML = `<span class="spin"></span> ${esc(m)}`; }); ctx.touch(); return again(); }
+      if (a === 'frame') { busy('Making…'); await aiFrame(ctx, B, S, i); ctx.touch(); return again(); }
+      if (a === 'photo') { const ph = await pickPhoto(B); if (ph) { await photoFrame(ctx, S.shots[i], ph, i); ctx.touch(); return again(); } return; }
+      if (a === 'upframe') { const f = await pickFile('image/*'); if (f) { await setStill(ctx, S.shots[i], f, 'upload', i); ctx.touch(); return again(); } return; }
+      if (a === 'film') {
+        if (getSettings().video === 'payg' && !(await confirmDialog(`Film shot ${i + 1}?`, `About ${usd(billed(S.shots[i].dur) * FILM_RATE[tier()])} on ${tier() === 'best' ? 'Veo 3.1' : 'Veo 3.1 Fast'}, pay as you go.`, 'Film'))) return;
+        if (!S.shots[i].still) toast('No key frame: the shot is filmed from the words alone. Make a frame first for better continuity.');
+        busy('Filming…');
+        const out = view.querySelector(`[data-fs="${i}"]`);
+        await filmOne(ctx, B, S, i, (m) => { if (out) out.textContent = m; });
+        ctx.touch(); return again();
+      }
+      if (a === 'filmall') {
+        const todo = S.shots.map((x, k) => (x.clip ? -1 : k)).filter((k) => k >= 0);
+        const cost = todo.reduce((s, k) => s + billed(S.shots[k].dur), 0) * FILM_RATE[tier()];
+        if (getSettings().video === 'payg' && !(await confirmDialog(`Film ${todo.length} shots?`, `About ${usd(cost)} on ${tier() === 'best' ? 'Veo 3.1 (top quality)' : 'Veo 3.1 Fast'}, pay as you go. Three shots film at a time; each takes 1 to 4 minutes. Keep this tab open.${S.shots.some((x) => !x.still) ? ' Shots without a key frame are filmed from the words alone.' : ''}`, 'Film them'))) return;
+        busy('Filming…');
+        let done = 0, failed = 0;
+        const next = async () => {
+          for (let k = todo.shift(); k != null; k = todo.shift()) {
+            const out = view.querySelector(`[data-fs="${k}"]`);
+            try { await filmOne(ctx, B, S, k, (m) => { if (out) out.textContent = m; }); done++; ctx.save(); if (out) out.textContent = 'Filmed.'; drawClips(view, S); }
+            catch (err) { failed++; if (out) out.textContent = `Not filmed: ${err.message}`; if (err.cancelled) { todo.length = 0; } }
+            b.innerHTML = `<span class="spin"></span> Filming… ${done} done${failed ? `, ${failed} failed` : ''}`;
+          }
+        };
+        await Promise.all([next(), next(), next()].slice(0, getSettings().video === 'payg' ? 3 : 1));
+        ctx.touch();
+        toast(failed ? `${done} shots filmed, ${failed} failed: film those again` : `All ${done} shots filmed`, failed ? 'bad' : 'good');
+        return again();
+      }
+      if (a === 'upclip') { const f = await pickFile('video/*'); if (f) { const x = S.shots[i]; if (x.clip) deleteAsset(x.clip); x.clip = await putAsset(ctx.p.id, f, { kind: 'clip', name: f.name }); x.clipAt = new Date().toISOString(); x.clipPrompt = shotPrompt(B, S, x); ctx.touch(); return again(); } return; }
+      if (a === 'unclip') { const x = S.shots[i]; deleteAsset(x.clip); x.clip = null; x.clipPrompt = null; ctx.touch(); return again(); }
+      if (a === 'hearvo') {
+        busy('Making the voice-over…');
+        const lines = [...S.shots.map((x) => x.vo), S.end.vo];
+        const urls = [];
+        for (let k = 0; k < lines.length; k++) { const bl = await voBlob(ctx, S, lines[k], k); if (bl) urls.push([k, URL.createObjectURL(bl)]); }
+        ctx.save();
+        $('#voList').innerHTML = urls.map(([k, u]) => `<div class="row" style="gap:8px"><span class="small" style="width:56px">${k < S.shots.length ? `Shot ${k + 1}` : 'End'}</span><audio controls src="${u}" style="flex:1;height:36px"></audio></div>`).join('');
+        b.disabled = false; b.innerHTML = `${ICON.play} Hear the voice-over`;
+        return;
+      }
+      if (a === 'compose') {
+        const prompt = String((S.music && S.music.prompt) || '').trim();
+        if (!prompt) return toast('Write the music brief first', 'bad');
+        busy('Composing (about a minute)…');
+        const blob = await paygMusic(`${prompt}. Instrumental, made for a ${S.length}-second commercial: room for a voice-over, a clear ending on the last second.`, S.length + 2);
+        if (S.music && S.music.asset) deleteAsset(S.music.asset);
+        S.music = { prompt, by: 'ai', asset: await putAsset(ctx.p.id, blob, { kind: 'music', name: 'music.mp3' }), at: new Date().toISOString() };
+        ctx.touch(); return again();
+      }
+      if (a === 'upmusic') { const f = await pickFile('audio/*'); if (f) { if (S.music && S.music.asset && S.music.by === 'ai') deleteAsset(S.music.asset); S.music = { ...(S.music || {}), by: 'upload', name: f.name, asset: await putAsset(ctx.p.id, f, { kind: 'music', name: f.name }) }; toast('Music added: make sure the track is licensed for this use'); ctx.touch(); return again(); } return; }
+      if (a === 'nomusic') { S.music = { prompt: S.music.prompt }; ctx.touch(); return again(); }
+      if (a === 'build') {
+        const k = b.closest('[data-cut]').dataset.cut;
+        busy('Building…');
+        await buildCut(ctx, B, S, k, b.closest('[data-cut]'));
+        ctx.save(); toast('Built', 'good'); return again();
+      }
+      if (a === 'dlcut') { const k = b.closest('[data-cut]').dataset.cut, o = S.cuts[k]; download(await assetBlob(o.asset), `${slug(B.name)}-${S.length}s-${k}.${extOf(o.mime)}`); return; }
+      if (a === 'pdf') { busy('Making the PDF…'); download(await treatmentPDF(B, S), `${slug(B.name)}-${S.length}s-treatment.pdf`); b.disabled = false; b.innerHTML = `${ICON.down} Treatment PDF`; return; }
+    } catch (err) {
+      if (!err.cancelled) console.error(err);
+      toast(err.message, err.cancelled ? '' : 'bad');
+      ctx.save(); again();
+    }
+  });
+}
+
+async function pickPhoto(B) {
+  const { openDialog } = await import('./util.js');
+  const urls = await Promise.all(B.photos.map((ph) => assetURL(ph._asset)));
+  let pick = -1;
+  const r = await openDialog({ title: 'Brand photo as the key frame', wide: true,
+    body: html`<p class="muted small">Real product and place photos keep the film true to the brand.</p><div class="photo-grid" id="pp">${B.photos.map((ph, i) => html`<button type="button" class="photo" data-i="${i}" aria-pressed="false"><img alt="Brand photo ${i + 1}" src="${urls[i]}"><span class="badge">${raw(ICON.check)}</span></button>`)}</div>`,
+    actions: [{ label: 'Cancel', value: null }, { label: 'Use', value: 'ok', primary: true }],
+    onOpen(d) { d.querySelector('#pp').onclick = (e) => { const x = e.target.closest('[data-i]'); if (!x) return; pick = +x.dataset.i; d.querySelectorAll('.photo').forEach((y) => y.setAttribute('aria-pressed', String(y === x))); }; } });
+  return r === 'ok' && pick >= 0 ? B.photos[pick] : null;
+}
+
+// ---------- the treatment PDF: the idea, the bible and the storyboard with the shot list ----------
+async function treatmentPDF(B, S) {
+  const r = S.routes[S.route], P = B.P, F = B.F, PT = 0.3528;
   const stills = [];
-  for (let i = 0; i < master.scenes.length; i++) stills.push(await sceneStill(B, master.scenes[i], '16:9', i));
-  const per = 4, pages = [];
-  for (let p0 = 0; p0 < sc.scenes.length; p0 += per) {
+  for (let i = 0; i < S.shots.length; i++) stills.push(await sceneStill(B, filmScene(S.shots[i]), '16:9', i));
+  const endStill = await sceneStill(B, { kind: 'end', dur: 3.5, spec: { line: S.end.line, cta: S.end.cta } }, '16:9');
+  const pages = [(c, { w, h }) => {
+    c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, w, h);
+    c.fillStyle = P.primary; c.fillRect(0, 0, 8, h);
+    text(c, `${B.name} · ${S.length}-second commercial`, 22, 18, { fam: F.b, size: 10 * PT, weight: 700, color: P.muted, tracking: 0.08 });
+    let y = 26 + text(c, r.title, 22, 26, { fam: F.h, size: 30 * PT, weight: 700, color: P.ink, maxW: w - 130, maxLines: 2 }).h + 4;
+    y += text(c, r.logline, 22, y, { fam: F.b, size: 13 * PT, color: P.ink, maxW: w - 130, lh: 1.35, maxLines: 3 }).h + 6;
+    const rows = [['Opens on', r.hook], ['Story', r.beats.map((x, i) => `${i + 1}. ${x}`).join('   ')], ['Tone', r.tone], ['Look', (S.bible && S.bible.look) || r.look], ['Cast', (S.bible && S.bible.cast) || r.cast], ['Location', S.bible && S.bible.location], ['Product', S.bible && S.bible.product], ['Music', (S.music && S.music.prompt) || r.music], ['Why it works', r.why]];
+    for (const [k, v] of rows) {
+      if (!v) continue;
+      text(c, k.toUpperCase(), 22, y, { fam: F.b, size: 7 * PT, weight: 700, color: P.primary, tracking: 0.1 });
+      y += text(c, v, 62, y - 0.5, { fam: F.b, size: 9 * PT, color: P.ink, maxW: y < 66 ? w - 172 : w - 84, lh: 1.35, maxLines: 4 }).h + 3.5;   // beside the frame picture, then full width
+    }
+    c.drawImage(stills[0], w - 98, 18, 76, 76 * 9 / 16);
+  }];
+  const all = [...S.shots.map((x, i) => ({ x, i, img: stills[i] })), { x: { dur: S.end.dur, size: 'End card', move: '', action: `Logo${S.end.line ? `, "${S.end.line}"` : ''}${S.end.cta ? `, ${S.end.cta}` : ''}`, vo: S.end.vo, super: '' }, i: S.shots.length, img: endStill, end: true }];
+  for (let p0 = 0; p0 < all.length; p0 += 6) {
     pages.push((c, { w, h }) => {
       c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, w, h);
-      text(c, `${B.name}: ${sc.title}`, 16, 12, { fam: F.h, size: 16 * PT, weight: 700, color: P.ink, maxW: w - 32, maxLines: 1 });
-      text(c, `${S.length}-second spot · ${sc.idea}`, 16, 20, { fam: F.b, size: 8.5 * PT, color: P.muted, maxW: w - 32, maxLines: 2 });
-      sc.scenes.slice(p0, p0 + per).forEach((s, j) => {
-        const i = p0 + j, y = 32 + j * 43, fw = 68, fh = fw * 9 / 16;
-        c.drawImage(stills[i], 16, y, fw, fh);
-        c.strokeStyle = P.line; c.lineWidth = 0.3; c.strokeRect(16, y, fw, fh);
-        text(c, `${i + 1}`, 90, y, { fam: F.h, size: 14 * PT, weight: 700, color: P.primary });
-        text(c, `${s.dur} s`, 90, y + 7, { fam: F.b, size: 8 * PT, color: P.muted });
-        text(c, 'SEE', 104, y, { fam: F.b, size: 6.5 * PT, weight: 700, color: P.muted, tracking: 0.1 });
-        text(c, s.visual || '—', 104, y + 3.5, { fam: F.b, size: 9 * PT, color: P.ink, maxW: 88, lh: 1.35, maxLines: 5 });
-        text(c, 'HEAR', 198, y, { fam: F.b, size: 6.5 * PT, weight: 700, color: P.muted, tracking: 0.1 });
-        text(c, s.vo ? `VO: ${s.vo}` : '—', 198, y + 3.5, { fam: F.b, size: 9 * PT, color: P.ink, maxW: 82, lh: 1.35, maxLines: 5 });
-        if (s.super) text(c, `On screen: ${s.super}`, 198, y + 26, { fam: F.b, size: 8 * PT, weight: 700, color: P.primary, maxW: 82, maxLines: 2 });
-        c.fillStyle = P.line; c.fillRect(16, y + 40, w - 32, 0.2);
+      text(c, `${B.name}: ${r.title} · storyboard`, 16, 10, { fam: F.h, size: 13 * PT, weight: 700, color: P.ink, maxW: w - 32, maxLines: 1 });
+      all.slice(p0, p0 + 6).forEach((q, j) => {
+        const col = j % 3, row = Math.floor(j / 3), cw = (w - 32 - 16) / 3, x0 = 16 + col * (cw + 8), y0 = 20 + row * 93, fh = cw * 9 / 16;
+        c.drawImage(q.img, x0, y0, cw, fh);
+        c.strokeStyle = '#DDDDDD'; c.lineWidth = 0.3; c.strokeRect(x0, y0, cw, fh);
+        let y = y0 + fh + 3;
+        y += text(c, `${q.end ? 'End' : q.i + 1} · ${q.x.dur} s${q.end ? '' : ` · ${q.x.size}, ${q.x.move.toLowerCase()}`}`, x0, y, { fam: F.b, size: 8 * PT, weight: 700, color: P.primary, maxW: cw, maxLines: 1 }).h + 1.5;
+        y += text(c, q.x.action || '—', x0, y, { fam: F.b, size: 7.5 * PT, color: P.ink, maxW: cw, lh: 1.3, maxLines: 3 }).h + 1.5;
+        if (q.x.vo) y += text(c, `VO: ${q.x.vo}`, x0, y, { fam: F.b, size: 7.5 * PT, color: P.muted, maxW: cw, lh: 1.3, maxLines: 3 }).h + 1;
+        if (q.x.super) text(c, `On screen: ${q.x.super}`, x0, y, { fam: F.b, size: 7.5 * PT, weight: 700, color: P.ink, maxW: cw, maxLines: 1 });
       });
-      text(c, 'Animatic frames from the brand kit. Final shots are filmed or generated after approval.', 16, h - 8, { fam: F.b, size: 7 * PT, color: P.muted, maxW: w - 32 });
+      text(c, 'Frames are the key frames each shot is filmed from. Logo and on-screen words are added by Epical, never generated in the footage.', 16, h - 7, { fam: F.b, size: 6.5 * PT, color: P.muted, maxW: w - 32 });
     });
   }
-  return pagesPDF(pages, { w: 297, h: 210, dpi: 150, title: `${B.name} ${S.length}s script` });
+  return pagesPDF(pages, { w: 297, h: 210, dpi: 150, title: `${B.name} ${S.length}s treatment` });
 }
 
 export async function files(ctx) {
-  const S = ctx.p.spot, out = [];
-  if (!S.script) return [{ name: 'README.txt', data: 'No script yet. Open step 5 to write the spot.' }];
+  const S = ensure(ctx.p), out = [];
+  if (!S.shots) return [{ name: 'README.txt', data: 'No commercial yet. Open the Commercial step, pick an idea and make it.' }];
   const B = await brandContext(ctx.p), n = slug(B.name);
-  if (!S.pieces) S.pieces = buildPieces(S.script, null);
-  out.push({ name: `${n}-${S.length}s-script-storyboard.pdf`, data: await scriptPDF(B, S) });
-  out.push({ name: `${n}-${S.length}s-script.txt`, data: `${S.script.title}\n${S.script.idea}\n\n${S.script.scenes.map((s, i) => `${i + 1}. [${s.dur}s] SEE: ${s.visual}\n   HEAR: ${s.vo || '—'}${s.super ? `\n   ON SCREEN: ${s.super}` : ''}`).join('\n\n')}` });
-  for (const it of S.pieces) {
-    if (!it.out) continue;
-    const blob = await assetBlob(it.out.asset);
-    if (blob) out.push({ name: `${n}-${slug(it.title)}.${extOf(it.out.mime)}`, data: blob });
-  }
+  out.push({ name: `${n}-${S.length}s-treatment.pdf`, data: await treatmentPDF(B, S) });
+  out.push({ name: `${n}-${S.length}s-shot-list.txt`, data: textBlob(`${S.routes[S.route].title}\n${S.routes[S.route].logline}\n\n${S.shots.map((x, i) => `${i + 1}. [${x.dur}s] ${x.size}, ${x.move}\n   SEE: ${x.action}\n   HEAR: ${x.vo || '—'}${x.super ? `\n   ON SCREEN: ${x.super}` : ''}`).join('\n\n')}\n\nEND [${S.end.dur}s] ${S.end.line || ''}\n   HEAR: ${S.end.vo || '—'}`) });
+  for (const [k] of CUTS) { const o = S.cuts[k]; if (!o) continue; const bl = await assetBlob(o.asset); if (bl) out.push({ name: `${n}-${S.length}s-${k}.${extOf(o.mime)}`, data: bl }); }
+  if (S.music && S.music.asset) { const bl = await assetBlob(S.music.asset); if (bl) out.push({ name: `${n}-music.${/wav/.test(bl.type) ? 'wav' : 'mp3'}`, data: bl }); }
+  for (let i = 0; i < S.shots.length; i++) { const x = S.shots[i]; if (!x.clip) continue; const bl = await assetBlob(x.clip); if (bl) out.push({ name: `rushes/shot-${String(i + 1).padStart(2, '0')}.${/webm/.test(bl.type) ? 'webm' : 'mp4'}`, data: bl }); }
   return out;
 }

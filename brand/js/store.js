@@ -83,7 +83,7 @@ export function assetImage(id) {
 const SKEY = 'epical.brandstudio.settings';
 export const DEFAULT_SETTINGS = {
   reviewer: '',
-  text: 'payg', image: 'payg', voice: 'payg', video: 'payg', payTier: 'balanced', payVoice: 'bella',
+  text: 'payg', image: 'payg', voice: 'payg', video: 'payg', payTier: 'best', payVoice: 'bella',
   hoText: 'chatgpt', hoImage: 'chatgpt', hoVideo: 'kling', hoVoice: 'elevenlabs',
   claudeModel: 'claude-opus-5-5', anthropicKey: '',
   oaBase: 'https://api.openai.com/v1', oaKey: '', oaModel: '',
@@ -106,6 +106,12 @@ export function getSettings() {
   if (saved.v !== 3) {
     ['text', 'image', 'voice', 'video'].forEach((k) => { saved[k] = 'payg'; });
     saved.v = 3;
+    try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
+  }
+  // 21 Dec 2026: the studio is commercial-only, top quality (user chose Veo 3.1 full): every device moves to Best once
+  if (saved.v !== 4) {
+    saved.payTier = 'best'; ['text', 'image', 'voice', 'video'].forEach((k) => { saved[k] = 'payg'; });
+    saved.v = 4;
     try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
   }
   return { ...DEFAULT_SETTINGS, ...saved };

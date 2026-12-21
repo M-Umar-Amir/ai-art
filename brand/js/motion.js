@@ -1,7 +1,7 @@
 // The motion renderer: scenes drawn on a canvas, built frame by frame into an MP4 (or recorded live) with voice-over, music and captions.
 import { newCanvas } from './util.js';
-import { assetBlob } from './store.js';
-import { text, fit, contain, device, mix, rgba, logoOn, rr, onColor, contrast } from './kit.js';
+import { assetBlob, assetImage } from './store.js';
+import { text, fit, contain, cover, device, mix, rgba, logoOn, rr, onColor, contrast, lum } from './kit.js';
 import { drawPost, postPhoto } from './posts.js';
 import { speak } from './providers.js';
 
@@ -111,6 +111,31 @@ export function drawEnd(ctx, B, W, H, t, spec = {}) {
     text(ctx, cta, W / 2, y + s * 0.72, { fam: B.F.b, size: s, weight: 700, color: onColor(bg, P.ink), align: 'center', maxW: tw - s, maxLines: 1 });
     ctx.restore();
   }
+}
+// 21 Dec (commercial-only studio): a filmed shot, full frame. The clip (or, before filming, its key frame with a slow push
+// in), a light vignette, and the on-screen words as a lower third in the brand's heading font with a short brand-colour bar.
+function drawFilm(ctx, B, W, H, local, s) {
+  const P = B.P, min = Math.min(W, H);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (s.img) cover(ctx, s.img, 0, 0, W, H, s.vid ? 1 : 1 + 0.05 * easeIO(local / Math.max(1, s.dur)));
+  const g = ctx.createRadialGradient(W / 2, H / 2, min * 0.38, W / 2, H / 2, Math.hypot(W, H) / 2);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.26)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const words = String((s.spec && s.spec.super) || '').trim();
+  if (!words) return;
+  const a = Math.max(0, Math.min(ease((local - 0.35) / 0.5), (s.dur - local) / 0.3, 1));
+  if (a <= 0) return;
+  const wide = W > H, size = min * (wide ? 0.058 : 0.064), x = W * (wide ? 0.065 : 0.08), maxW = W * (wide ? 0.62 : 0.84);
+  const top = H * (wide ? 0.7 : 0.66), dy = (1 - a) * min * 0.025;
+  ctx.save(); ctx.globalAlpha = a;
+  const sh = ctx.createLinearGradient(0, H * 0.5, 0, H);
+  sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.5)');
+  ctx.fillStyle = sh; ctx.fillRect(0, H * 0.5, W, H * 0.5);
+  const bar = lum(P.primary) > 0.06 && lum(P.primary) < 0.85 ? P.primary : (P.accent || P.primary);
+  ctx.fillStyle = bar; ctx.fillRect(x, top - size * 0.55 + dy, size * 1.5, Math.max(4, size * 0.11));
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = size * 0.4;
+  text(ctx, words, x, top + dy, { fam: B.F.h, size, weight: 700, color: '#FFFFFF', maxW, maxLines: 2, lh: 1.12 });
+  ctx.restore();
 }
 function drawCaption(ctx, B, W, H, str, a, top = H) {
   // the band under the picture, in the brand's darkest colour; the words centred in it
@@ -228,12 +253,18 @@ async function prepare(B, piece, ac, voBlobs) {
   }
   const scenes = piece.scenes.map((s, i) => ({ ...s, dur: Math.max(s.dur || 3, vo[i] ? vo[i].duration + 0.9 : 0) }));
   varyScenes(B, scenes);
+  const xf = piece.xf ?? XF;   // a commercial cuts (0.12 s); the older pieces crossfade 0.4 s
   let t = 0;
-  for (const s of scenes) { s.start = t; t += s.dur - XF; }
-  const total = t + XF;
+  for (const s of scenes) { s.start = t; t += s.dur - xf; }
+  const total = t + xf;
   const vids = [];
   for (let i = 0; i < scenes.length; i++) {
     const s = scenes[i];
+    if (s.kind === 'film') {
+      if (s.spec.clip) { s.vid = await clipVideo(s.spec.clip).catch(() => null); if (s.vid) { vids.push(s.vid); s.img = s.vid; s.vidRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur)); continue; } }
+      s.img = s.spec.still ? await assetImage(s.spec.still) : null;
+      continue;
+    }
     if (s.kind !== 'post') continue;
     if (s.spec.clip) { s.vid = await clipVideo(s.spec.clip); if (s.vid) { vids.push(s.vid); s.img = s.vid; s.vidRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur)); continue; } }
     s.img = s.spec.noPhoto ? null : await postPhoto(B, s.spec, i);
@@ -274,6 +305,7 @@ function framePainter(B, piece, scenes, W, H) {
   const band = bandOf(piece, W, H), SH = H - band;
   // each scene drawn once, fully shown, before the film: what is behind the logo is measured on the scene itself, not
   // on a crossfade with the scene before (19 Dec: a dark photo got the navy logo)
+  const xf = piece.xf ?? XF;
   try { const warm = newCanvas(W, SH).getContext('2d'); for (const s of scenes) if (s.kind === 'post') drawPost(warm, B, s.spec, W, SH, { photo: s.img, anim: { time: s.dur * 0.6, dur: s.dur, move: s.move || 0, style: s.style || 0 } }); } catch (e) { /* only a head start */ }
   return (ctx, time) => {
     ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
@@ -282,13 +314,14 @@ function framePainter(B, piece, scenes, W, H) {
     for (const s of scenes) {
       const local = time - s.start;
       if (local < 0 || local > s.dur) continue;
-      const a = s.start === 0 ? 1 : Math.min(1, local / XF);
+      const a = s.start === 0 ? 1 : Math.min(1, local / xf);
       ctx.save(); ctx.globalAlpha = a;
       if (s.kind === 'sting') drawSting(ctx, B, W, SH, local, s.dur);
       else if (s.kind === 'end') drawEnd(ctx, B, W, SH, local, s.spec);
+      else if (s.kind === 'film') drawFilm(ctx, B, W, SH, local, s);
       else drawPost(ctx, B, s.spec, W, SH, { photo: s.img, anim: { time: local, dur: s.dur, move: s.move || 0, style: s.style || 0 } });
       ctx.restore();
-      if (piece.captions && s.vo && local > 0.3 && local < s.dur - XF) { cap = captionAt(s.vo, local - 0.3, s.dur - XF - 0.3); capA = Math.min(1, (local - 0.3) / 0.2, (s.dur - XF - local) / 0.2); }
+      if (piece.captions && s.vo && local > 0.3 && local < s.dur - xf) { cap = captionAt(s.vo, local - 0.3, s.dur - xf - 0.3); capA = Math.min(1, (local - 0.3) / 0.2, (s.dur - xf - local) / 0.2); }
     }
     ctx.restore();
     if (band) drawCaption(ctx, B, W, H, cap, capA, SH);
@@ -438,7 +471,10 @@ export async function sceneStill(B, scene, format, i = 0, at = 99) {
   const c = newCanvas(W, H), ctx = c.getContext('2d');
   if (scene.kind === 'sting') drawSting(ctx, B, W, H, 3, 4);
   else if (scene.kind === 'end') drawEnd(ctx, B, W, H, 3, scene.spec);
-  else {
+  else if (scene.kind === 'film') {
+    const img = (scene.spec.clip && await clipPoster(scene.spec.clip)) || (scene.spec.still ? await assetImage(scene.spec.still) : null);
+    drawFilm(ctx, B, W, H, at < 99 ? at : 2, { ...scene, img, dur: scene.dur || 4 });
+  } else {
     const photo = (scene.spec.clip && await clipPoster(scene.spec.clip)) || (scene.spec.noPhoto ? null : await postPhoto(B, scene.spec, i));
     drawPost(ctx, B, scene.spec, W, H, { photo, anim: at < 99 ? { time: at, dur: scene.dur || 4 } : undefined });
   }

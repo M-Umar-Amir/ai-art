@@ -407,7 +407,7 @@ async function drawLogo(ctx) {
   const site = p.extract && p.extract.site;
   const url = L.kind === 'image' ? await assetURL(L.asset) : '';
   box.innerHTML = String(html`
-    <div class="card-h"><div><h2 class="h2" id="lgH">Logo</h2><p>Existing logos are cleaned up, never redrawn by AI. No logo yet? Step 1 shows six concepts.</p></div></div>
+    <div class="card-h"><div><h2 class="h2" id="lgH">Logo</h2><p>Existing logos are cleaned up, never redrawn by AI. No logo yet? The commercial's end card uses the brand name as a wordmark.</p></div></div>
     <div class="two">
       <div class="stack">
         ${url ? html`<div class="thumb" style="min-height:180px"><img src="${url}" alt="Current logo" style="max-height:200px"></div>

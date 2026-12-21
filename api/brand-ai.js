@@ -3,6 +3,7 @@
 //   POST ?op=text         { system, prompt, json, purpose, maxTokens, tier }  -> { text, model, cost }
 //   POST ?op=image        { prompt, w, h, tier }                              -> the picture (X-Cost, X-Model headers)
 //   POST ?op=speech       { text, voice, tier }                               -> mp3 audio (X-Cost, X-Model headers)
+//   POST ?op=music        { prompt, seconds }                                 -> instrumental music, mp3 (21 Dec, ElevenLabs Music)
 //   POST ?op=video-start  { prompt, format, dur, frame (data URL), tier }    -> { model, operation, seconds, cost }
 //   POST ?op=video-status { model, operation }  -> { status: 'pending' | 'error' } as JSON, or the finished clip streamed
 //        (streamed so a clip over 4.5 MB still comes back)
@@ -48,8 +49,8 @@ module.exports = async (req, res) => {
   try {
     const ai = await import('ai');   // AI SDK 7 is an ES module
     if (op === 'text') return res.status(200).json(await brandai.text(ai, b));
-    if (op === 'image' || op === 'speech') {
-      const r = op === 'image' ? await brandai.image(ai, b) : await brandai.speech(ai, b);
+    if (op === 'image' || op === 'speech' || op === 'music') {
+      const r = op === 'image' ? await brandai.image(ai, b) : op === 'music' ? await brandai.music(ai, b) : await brandai.speech(ai, b);
       res.setHeader('Content-Type', r.type); res.setHeader('X-Cost', String(r.cost)); res.setHeader('X-Model', r.model);
       res.setHeader('Access-Control-Expose-Headers', 'X-Cost, X-Model');
       return res.status(200).send(r.bytes);

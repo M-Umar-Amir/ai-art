@@ -1,17 +1,12 @@
 // The ladder and the shape of a brand job.
 import { uid } from './util.js';
 
+// 21 Dec 2026 (user): the studio makes commercials / DVCs only, at top quality. The ladder is the brief, then the
+// commercial. The older steps (logo & stationery, brand design, images, video, campaign) are no longer shown or loaded;
+// their code stays in git history.
 export const STEPS = [
-  { key: 'brief', n: 0, title: 'Intake', sub: 'Brand brief', lead: 'Read the client\'s website or PDF into one brand brief. Every later step reads it.', load: () => import('./intake.js') },
-  { key: 'identity', n: 1, title: 'Logo & stationery', sub: 'Logo pack, cards, letterhead, social', lead: 'A clean logo pack, print-ready stationery and the social kit.', load: () => import('./identity.js'),
-    tabs: [['logo', 'Logo pack'], ['stationery', 'Stationery'], ['social', 'Social kit']] },
-  { key: 'design', n: 2, title: 'Brand design', sub: 'Brand book, templates, website', lead: 'The brand book, social templates and a website concept, built from the approved brief and logo.', load: () => import('./design.js'),
-    tabs: [['book', 'Brand book'], ['templates', 'Templates'], ['web', 'Website concept']] },
-  { key: 'images', n: 3, title: 'Images', sub: 'Posts, banners, product shots', lead: 'On-brand posts and ad banners in every standard size. The logo and the words are placed by us on top of the picture.', load: () => import('./images.js'),
-    tabs: [['posts', 'Social posts'], ['banners', 'Ad banners']] },
-  { key: 'video', n: 4, title: 'Video', sub: 'Logo sting, motion posts, reels', lead: 'Short motion pieces with voice-over and captions in 16:9, 9:16 and 1:1, recorded in this browser.', load: () => import('./video.js') },
-  { key: 'spot', n: 5, title: 'Commercial / DVC', sub: '15 s and 30 s spots, cutdowns', lead: 'Script, storyboard and an animatic spot with voice-over, plus social cutdowns.', load: () => import('./spot.js') },
-  { key: 'campaign', n: 6, title: 'Whole campaign', sub: 'Idea, messages, channel plan', lead: 'The big idea, key messages, a channel plan and every asset, in one campaign pack.', load: () => import('./campaign.js') },
+  { key: 'brief', n: 0, title: 'Brand brief', sub: 'Website or PDF in, one brief out', lead: 'Read the client\'s website or PDF into one brand brief: name, logo, colours, fonts, tone, audience, products. The commercial is built from it.', load: () => import('./intake.js') },
+  { key: 'spot', n: 1, title: 'Commercial', sub: 'Idea, shots, film, sound, finish', lead: 'A filmed commercial: three ideas, a director\'s shot list, key frames, every shot filmed with AI, voice-over and composed music, then the 16:9 master, a 9:16 cutdown and a 6-second bumper.', load: () => import('./spot.js') },
 ];
 export const stepOf = (key) => STEPS.find((s) => s.key === key);
 export const STATUS = { todo: 'Not started', review: 'In review', approved: 'Approved' };
@@ -38,7 +33,7 @@ export function newProject(name = '') {
     design: { tone: null, photoStyle: null, templates: null, web: null },
     images: { posts: [], banner: { headline: '', sub: '', cta: '', photo: null } },
     video: { items: [], vo: '' },
-    spot: { script: null, renders: [] },
+    spot: { v: 2, length: 30, routes: null, route: null, bible: null, shots: null, end: null, music: null, cuts: {} },
     campaign: { plan: null },
   };
 }

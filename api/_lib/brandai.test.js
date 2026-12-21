@@ -66,3 +66,13 @@ test('errors in plain words', () => {
   assert.match(plain({ message: 'Budget exceeded for project' }).error, /cap/);
   assert.equal(plain({ statusCode: 429 }).status, 429);
 });
+
+test('music: an instrumental bed of the asked length, priced per second', async () => {
+  brandai._setPrices({ 'elevenlabs/music-v2.5': { speech_output_cost_per_second: '0.0025' } });
+  const r = await brandai.music(fake, { prompt: 'warm piano, hopeful', seconds: 30 });
+  const o = calls.at(-1)[1];
+  assert.equal(o.model, 'elevenlabs/music-v2.5');
+  assert.deepEqual(o.providerOptions.elevenlabs, { musicLengthMs: 30000, forceInstrumental: true });
+  assert.equal(r.cost, 0.075);
+  await assert.rejects(brandai.music(fake, { prompt: ' ' }), /Describe the music/);
+});

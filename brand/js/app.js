@@ -45,7 +45,7 @@ function sidebar() {
   body.innerHTML = String(html`
     <button class="proj" type="button" data-act="switch" aria-label="Switch brand job (current: ${p.brief.name || p.name})">
       <span class="proj-logo" id="sideLogo"></span>
-      <span style="min-width:0;flex:1"><span class="proj-name">${p.brief.name || p.name}</span><small>${approvedCount(p)} of 7 approved</small>${dots(p)}</span>
+      <span style="min-width:0;flex:1"><span class="proj-name">${p.brief.name || p.name}</span><small>${approvedCount(p)} of ${STEPS.length} approved</small>${dots(p)}</span>
     </button>
     <p class="side-section" id="ladderLabel">Steps</p>
     <ol class="ladder" aria-labelledby="ladderLabel">
@@ -156,7 +156,7 @@ async function stepPage(p, S, tab, token) {
   main.innerHTML = String(html`
     <div class="page-h">
       <div class="ph-id">${raw(appIcon(S.key, 64))}
-        <div><p class="eyebrow">${S.n ? `Step ${S.n} of 6` : 'Start here'}</p><h1>${S.title}</h1></div></div>
+        <div><p class="eyebrow">${S.n ? `Step ${S.n} of ${STEPS.length - 1}` : 'Start here'}</p><h1>${S.title}</h1></div></div>
       <span class="pill ${st.status}" id="statusPill">${STATUS[st.status]}</span>
       <p class="lead">${S.lead}</p>
     </div>
@@ -262,9 +262,9 @@ async function homePage() {
   main.innerHTML = String(html`
     <section class="hero">
       <p class="eyebrow">Epical Studio · internal</p>
-      <h1>From a website or a PDF <span class="grad-text">to a whole campaign.</span></h1>
-      <p>Bring in what the client sent us. The studio writes one brand brief, then seven apps take it from logo and stationery to brand design, images, video, a commercial and the campaign. A person approves every step.</p>
-      <ol class="suite" aria-label="The seven steps">${STEPS.map((s) => html`<li data-hue="${s.key}">${raw(appIcon(s.key, 44))}<span class="n" aria-hidden="true">${s.n}</span><span><b>${s.title}</b><small>${s.sub}</small></span></li>`)}</ol>
+      <h1>From a website or a PDF <span class="grad-text">to a filmed commercial.</span></h1>
+      <p>Bring in what the client sent us. The studio writes one brand brief, then makes the commercial: three ideas, a director's shot list, key frames, every shot filmed with AI, voice-over and composed music, finished as a 16:9 master, a 9:16 cutdown and a 6-second bumper. A person approves every step.</p>
+      <ol class="suite" aria-label="The steps">${STEPS.map((s) => html`<li data-hue="${s.key}">${raw(appIcon(s.key, 44))}<span class="n" aria-hidden="true">${s.n}</span><span><b>${s.title}</b><small>${s.sub}</small></span></li>`)}</ol>
     </section>
     <div class="two">
       <section class="card feature">
@@ -286,7 +286,7 @@ async function homePage() {
             <span class="proj-logo" data-logo="${p.id}"></span>
             <span style="min-width:0;flex:1"><b class="proj-name" style="display:block">${p.brief.name || p.name}</b>
               <span class="muted small">${p.brief.industry || 'Brand job'} · updated ${when(p.updated)}</span>
-              <span class="sr">${approvedCount(p)} of 7 steps approved</span>${dots(p)}</span>
+              <span class="sr">${approvedCount(p)} of ${STEPS.length} steps approved</span>${dots(p)}</span>
           </a>`) : html`<p class="empty">No brand jobs yet. Start one with a website link or a PDF.</p>`}</div>
       </section>
     </div>

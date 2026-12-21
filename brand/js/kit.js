@@ -621,7 +621,8 @@ export function cover(ctx, img, x, y, w, h, zoom = 1, fx, fy) {
   if (!img) return;
   const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   const s = Math.max(w / iw, h / ih) * zoom, dw = iw * s, dh = ih * s;
-  const f = fx == null && fy == null ? (img.focus || (img instanceof HTMLImageElement || img instanceof HTMLCanvasElement ? focusOf(img) : null)) : null;
+  // img.focus must be our {x, y}: on a plain <img> it is the element's built-in focus() method (21 Dec fix: key frames drew black)
+  const f = fx == null && fy == null ? ((img.focus && typeof img.focus === 'object' ? img.focus : null) || (img instanceof HTMLImageElement || img instanceof HTMLCanvasElement ? focusOf(img) : null)) : null;
   const ox = fx != null ? (w - dw) * fx : f ? clamp(w / 2 - f.x * dw, w - dw, 0) : (w - dw) / 2;
   const oy = fy != null ? (h - dh) * fy : f ? clamp(h / 2 - f.y * dh, h - dh, 0) : (h - dh) / 2;
   ctx.save();

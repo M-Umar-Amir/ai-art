@@ -5,7 +5,7 @@ import { getSettings } from './store.js';
 import { api, toast, sleep } from './util.js';
 
 const LKEY = 'epical.brandstudio.spend';
-export const PAYG_TIERS = [['balanced', 'Balanced: Claude Sonnet, Nano Banana, Veo 3.1 Fast'], ['best', 'Best: Claude Opus, GPT Image, Veo 3.1 (about 3x the cost)']];
+export const PAYG_TIERS = [['balanced', 'Balanced: Claude Sonnet, Nano Banana, Veo 3.1 Fast'], ['best', 'Best: Claude Opus, GPT Image, Veo 3.1 full (top quality, about 2x the filming cost)']];
 export const PAYG_VOICES = [['bella', 'Bella, warm female (ElevenLabs)'], ['rachel', 'Rachel, calm female (ElevenLabs)'], ['roger', 'Roger, confident male (ElevenLabs)'], ['george', 'George, British male (ElevenLabs)']];
 
 // ---- spending record (this device) ----
@@ -49,7 +49,9 @@ async function media(op, kind, payload) {
   return blob;
 }
 export const paygImage = (prompt, w, h) => media('image', 'pictures', { prompt, w, h });
-export const paygSpeech = (text) => media('speech', 'voice', { text, voice: getSettings().payVoice });
+export const paygSpeech = (text, voice) => media('speech', 'voice', { text, voice: voice || getSettings().payVoice });
+// 21 Dec: an instrumental music bed composed to the spot's length (ElevenLabs Music, about 8 cents for 30 seconds)
+export const paygMusic = (prompt, seconds) => media('music', 'music', { prompt, seconds });
 
 // A filmed shot: start the job, then check every 6 seconds (a clip takes 1 to 4 minutes). onStatus gets plain words.
 const toDataURL = (blob) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); });

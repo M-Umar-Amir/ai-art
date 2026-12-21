@@ -91,6 +91,18 @@ async function speech(ai, { text: t, voice, tier }) {
   return { bytes: Buffer.from(r.audio.uint8Array), type: r.audio.mediaType || 'audio/mpeg', model, cost: r4(speechCost((await priceList())[model], txt.length)) };
 }
 
+// Music for a commercial (21 Dec: Brand Studio is commercial-only): an instrumental bed composed to the spot's length by
+// ElevenLabs Music on the gateway (generateSpeech with musicLengthMs), about a quarter of a cent a second.
+const MUSIC_MODEL = 'elevenlabs/music-v2.5';
+async function music(ai, { prompt, seconds }) {
+  const sec = Math.max(5, Math.min(120, Math.round(Number(seconds) || 30)));
+  const txt = String(prompt || '').trim().slice(0, 1500);
+  if (!txt) throw Object.assign(new Error('Describe the music first'), { status: 400 });
+  const r = await ai.generateSpeech({ model: MUSIC_MODEL, text: txt, providerOptions: { elevenlabs: { musicLengthMs: sec * 1000, forceInstrumental: true } } });
+  const p = (await priceList())[MUSIC_MODEL];
+  return { bytes: Buffer.from(r.audio.uint8Array), type: r.audio.mediaType || 'audio/mpeg', model: MUSIC_MODEL, cost: r4(num(p && p.speech_output_cost_per_second) * sec) };
+}
+
 // Filmed shots run as gateway jobs: start returns at once; the page checks the status every few seconds.
 const veoSeconds = (d) => VEO_SECONDS.find((s) => s >= (Number(d) || 5)) || 8;
 async function videoStart(ai, { prompt, format, dur, frame, tier }) {
@@ -117,4 +129,4 @@ async function videoStatus(ai, { model, operation }) {
   return { status: 'completed', video: v };
 }
 
-module.exports = { TIERS, VOICES, tierOf, text, image, speech, videoStart, videoStatus, veoSeconds, priceList, textCost, imageCost, videoCost, speechCost, _setPrices: (p) => { prices = p; pricesAt = Date.now(); } };
+module.exports = { TIERS, VOICES, MUSIC_MODEL, tierOf, text, image, speech, music, videoStart, videoStatus, veoSeconds, priceList, textCost, imageCost, videoCost, speechCost, _setPrices: (p) => { prices = p; pricesAt = Date.now(); } };

@@ -60,7 +60,7 @@ export function photoIn(ctx, B, photo, x, y, w, h, o = {}) {
   const an = o.anim;
   if (an) {
     // the camera on the photo (19 Dec): 0 towards the subject, 1 back out from it, 2 a pan across, 3 a slow rise
-    const t = Math.min(1, Math.max(0, an.time / Math.max(1, an.dur))), f = photo.focus || { x: 0.5, y: 0.5 }, mv = (an.move || 0) % 4;
+    const t = Math.min(1, Math.max(0, an.time / Math.max(1, an.dur))), f = (photo.focus && typeof photo.focus === 'object' ? photo.focus : null) || { x: 0.5, y: 0.5 }, mv = (an.move || 0) % 4;
     const c01 = (v) => Math.min(1, Math.max(0, v));
     const z = mv === 0 ? 1.03 + 0.11 * t : mv === 1 ? 1.15 - 0.11 * t : 1.14;
     const fx = mv === 2 ? c01(f.x - 0.3 + 0.6 * t) : c01(f.x), fy = mv === 3 ? c01(f.y + 0.25 - 0.5 * t) : c01(f.y);
