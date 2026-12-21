@@ -47,6 +47,15 @@ function lines(balance, posHash, pend, nowMs) {
 
 // 21 Dec: the hidden near-miss account (versions.js 'sbn') rides along as part 'N'. Its risk % is worked out on the EA's own
 // balance (the last report) with 2% headroom, so the EA's sizing lands on the smallest lot as the paper account did.
+// XM's real lot rules per market (read from the XM account's MT5 on 21 Dec: xmspec.json). The EA sizes risk % of its balance
+// over the stop, rounded down to the lot step; 1.3x the smallest lot's risk lands on that lot (or a hair above where the step
+// is finer than the minimum, e.g. gold 0.013) even if the price moved a little before the EA copied it.
+const XM = require('./xmspec.json');
+function riskN(p, eaBal) {
+  const sp = XM[p.x.mk], dist = Math.abs(n(p.entry) - n(p.sl));
+  if (sp && sp.ts > 0 && sp.tv > 0 && dist > 0) return (1.3 * sp.min * (dist / sp.ts) * sp.tv / eaBal) * 100;
+  return (n(p.risk0 || p.risk_amount) / eaBal) * 100 * 1.02;
+}
 function nearLines(posHash, mt5) {
   const eaBal = n(mt5 && mt5.acct && mt5.acct.balance);
   if (!(eaBal > 0)) return [];
@@ -56,7 +65,7 @@ function nearLines(posHash, mt5) {
     if (!p || !p.id || !p.x || !p.x.mk) continue;
     const left = p.vol0 > 0 ? Math.min(1, Math.max(0, n(p.volume) / n(p.vol0))) : 1;
     out.push(['POS', clean(p.id), clean(p.x.mk), String(p.direction).toUpperCase(), n(p.entry), n(p.sl), +left.toFixed(4),
-      +((n(p.risk0 || p.risk_amount) / eaBal) * 100 * 1.02).toFixed(3), unix(p.opened_at), 'N'].join('|'));
+      +riskN(p, eaBal).toFixed(3), unix(p.opened_at), 'N'].join('|'));
   }
   return out;
 }

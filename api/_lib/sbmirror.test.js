@@ -45,6 +45,7 @@ test('21 Dec: near-miss trades (sbn) go to the EA as part N, risk % on the EA ba
   assert.equal(out.length, 1);
   const f = out[0].split('|');
   assert.deepEqual([f[0], f[1], f[2], f[3], f[9]], ['POS', 'sbn-BTC-H1-1797840000000-x', 'BTC', 'SELL', 'N']);
-  assert.equal(Number(f[7]), 0.408);
+  // XM BTC: min 0.01 lot, $0.01 per 0.01 tick -> 400 x 0.01 = $4 per 0.01 lot; x1.3 on $1000 = 0.52%
+  assert.equal(Number(f[7]), 0.52);
   assert.deepEqual(nearLines(pos, null), []);   // no EA report yet: nothing sent
 });
