@@ -121,14 +121,14 @@ const V = {
   //   A  Chart reader A+ V1's rule on the other A+ markets, 0.5% risk, trailing stop + break-even + step lock ('trailbes'); the
   //      losing-streak brake (half risk after 3 A-part losses in a row); skips a market + direction the wallet already holds
   //   P  the large-candle pullback, Fibonacci version (pullback.js): 3x+ candles (21 Dec audit; was 1.618x+ with 1% / 0.25% / 0.1%
-  //      tiers), limit at the 61.8% retracement filled as XM fills it, 0.5% risk, Chart reader 5's exit, no 10 pm close; skips a market + direction already held
+  //      tiers), limit at the 50% retracement (61.8% until 21 Dec) filled as XM fills it, 0.5% risk, Chart reader 5's exit, no 10 pm close; skips a market + direction already held
   // News: C closes trades in profit before big news (as Chart reader 5), A opens nothing within an hour of it (as A+), P checks
   // the candle (pullback.js). 10 pm: C and A close at +1R or more, else break-even (evening.SOFT); P keeps its trades.
   // Lab: ml-lab superbot_pb.js / fib_tier_stats.js: profit per dip 1.51 vs 1.10 without P; PDF Pullback-Bot-Fibonacci-2026-12-17.
   // Replayed once from 14 Dec 09:00 UTC (scratchpad replay.js + sb writer), live from then on (meta.sb_seeded).
   sb: { kind: 'chart', sb: true, brief: 'Chart reader 5 V1 + A+ V1 + the Fibonacci large-candle pullback in one $2,000 wallet', name: 'Superbot', short: 'Superbot', start: 2000, risk: 1.5, markets: 'sb', tfs: ['H1', 'H4'], exit: 'vols', noExtras: true,
     parts: { C: { risk: 1.5, exit: 'vols', name: 'Chart reader 5' }, A: { risk: 0.5, exit: 'trailbes', name: 'Chart reader A+' }, P: { exit: 'vols', name: 'Fibonacci pullback' } },
-    about: "One $2,000 wallet with three parts. Chart reader 5 V1's Elliott rule on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour) at 1.5% risk with Wilder's exit and the step lock; Chart reader A+ V1's rule on the other A+ markets at 0.5% risk with the trailing stop, break-even and step lock (half risk after 3 losses in a row), skipping a market and direction the wallet already holds; and the large-candle pullback: an hourly candle at least 3x the normal move, strong and with the daily trend, bought or sold with a limit order at its 61.8% retracement (12 hours) that fills as XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts), the stop at the candle's start, Chart reader 5's exit, at 0.5% risk (since 21 Dec: the smaller 1.618x and 2.5x candles lost money once fills were made realistic). Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped." },
+    about: "One $2,000 wallet with three parts. Chart reader 5 V1's Elliott rule on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour) at 1.5% risk with Wilder's exit and the step lock; Chart reader A+ V1's rule on the other A+ markets at 0.5% risk with the trailing stop, break-even and step lock (half risk after 3 losses in a row), skipping a market and direction the wallet already holds; and the large-candle pullback: an hourly candle at least 3x the normal move, strong and with the daily trend, bought or sold with a limit order at its 50% retracement (12 hours; 61.8% until 21 Dec) that fills as XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts), the stop at the candle's start, Chart reader 5's exit, at 0.5% risk (since 21 Dec: the smaller 1.618x and 2.5x candles lost money once fills were made realistic). Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped." },
   // ewp: Sir Mudassir only since 17 Dec (ewpcore.js). Was (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
   // timeframes from M15 to D1, include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm")
   // 21 Dec (user: "let superbot take near-miss trades, how do I test it on MT5 if it doesn't take trades"): a hidden paper
@@ -708,7 +708,7 @@ async function run(opts = {}) {
     }
 
     // 2c. the Superbot's large-candle pullback (17 Dec, pullback.js): each of the 41 markets' newest closed hourly candle, judged
-    // once 15-45 minutes after it closed; a large one becomes a waiting limit order at its 61.8% retracement (xv:sb:pend) that
+    // once 15-45 minutes after it closed; a large one becomes a waiting limit order at its 50% retracement (61.8% until 21 Dec) (xv:sb:pend) that
     // fills on one of the next 12 hourly candles, or is cancelled. Real XM lots: a trade the 0.01 lot cannot fit is skipped.
     if (SB_ON) {
       try {
@@ -728,7 +728,7 @@ async function run(opts = {}) {
             const f = pullback.fillOf(o, k, nowMs, spF);
             if (!f) continue;
             delete pend[id];
-            if (f.expired) { pass(b, e, 'the price did not come back to the 61.8% level within 12 hours: order cancelled'); continue; }
+            if (f.expired) { pass(b, e, 'the price did not come back to the limit level within 12 hours: order cancelled'); continue; }
             const ft = f.fill.t, price = f.fill.price, sd = o.s * (price - o.stop);
             if (acct.positions.some((q) => q.x && q.x.mk === mk && q.direction === o.side)) { pass(b, e, `the order filled, but the Superbot already holds a ${side1(o.side)} on ${m.name}`); continue; }
             if (!(sd > 0.2 * o.atr)) { pass(b, e, 'the order filled too close to the stop (under 0.2 of a normal candle)'); continue; }

@@ -6,7 +6,7 @@
 //   filters the daily trend agrees (yesterday's close vs the average of the 20 daily closes before today, UTC days), no
 //           high-impact ForexFactory release for the market's currency from 1 hour before the candle to 1 hour after it closed,
 //           XM's spread at most 25% of that average range (hispread.js)
-//   entry   a limit order at the 61.8% retracement of the candle (from its high for a buy, its low for a sell), valid for the
+//   entry   a limit order at the 50% retracement (61.8% until 21 Dec) of the candle (from its high for a buy, its low for a sell), valid for the
 //           12 hourly candles after it; fills as XM fills a limit (fillOf below)
 //   stop    the candle's open -/+ 0.1 x the average range; the stop must be more than 0.2 x the average range away
 //   exit    Chart reader 5's: Wilder's volatility exit on the 1-hour chart + the step lock from +2R (exit 'vols'), 48 hours;
@@ -19,7 +19,8 @@
 // touch of the stop is a stop-out, a sell's stop on the ask) the 1.618x-2.5x and 2.5x-3x candles lost (PF 0.78 / 0.84); 3x+
 // held (PF 1.31 earlier / 1.11 unseen). So: 3x+ candles only, 0.5% risk; superbot profit per dip 1.10 vs 1.04 without P.
 const HOUR = 3600000, DAY = 86400000;
-const MULT = 3, FIB = 0.618, BODY = 0.7, CLOSE_IN = 0.2, ATR_N = 14, WAIT = 12, HOLD_H = 48;
+const MULT = 3, FIB = 0.5,  // 21 Dec (user: "pullback level 31.4-50%"; lab out/audit/pbfib: 50% unseen PF 1.30 vs 61.8% 1.11, wallet fall -18% vs -22%; was 0.618)
+      BODY = 0.7, CLOSE_IN = 0.2, ATR_N = 14, WAIT = 12, HOLD_H = 48;
 const TIERS = [[3, 0.5]];   // 21 Dec audit: only 3x+ candles, 0.5% (the 1.618x / 2.5x tiers lost with real XM fills)
 const tierOf = (big) => (TIERS.find(([mn]) => big >= mn) || [0, 0])[1];
 
@@ -59,7 +60,7 @@ function judge(k, i, { events = [], curs = ['USD'], spread = 0 } = {}) {
   if (spread > 0.25 * atr) return { why: `${word}, but XM's spread is ${Math.round(spread / atr * 100)}% of a normal candle (25% at most)` };
   const limit = side > 0 ? h - FIB * rng : l + FIB * rng, stop = o - side * 0.1 * atr;
   return { setup: { side: up ? 'BUY' : 'SELL', s: side, t, o, h, l, c, atr, big: Number(big.toFixed(3)), risk: tierOf(big), limit, stop, until: t + (WAIT + 1) * HOUR,
-    why: `${word} ${up ? 'up' : 'down'} (body ${Math.round(body * 100)}%) with the daily trend: a limit order at its 61.8% retracement` } };
+    why: `${word} ${up ? 'up' : 'down'} (body ${Math.round(body * 100)}%) with the daily trend: a limit order at its 50% retracement` } };
 }
 // A waiting order against the bars after its candle: { fill: { t, price, stopped } } (the bar it filled in; price = the bid-chart
 // price the desk sizes from, so a buy's recorded entry = price + spread = XM's ask; stopped = that bar reached the stop after

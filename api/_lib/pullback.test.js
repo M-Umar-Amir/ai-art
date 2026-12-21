@@ -12,14 +12,14 @@ test('pullback: risk by candle size', () => {
   // 21 Dec audit: only 3x+ candles, 0.5%
   assert.equal(pb.tierOf(3.2), 0.5); assert.equal(pb.tierOf(2.7), 0); assert.equal(pb.tierOf(1.7), 0); assert.equal(pb.MULT, 3);
 });
-test('pullback: a strong 3x candle with the trend becomes a limit order at its 61.8% retracement', () => {
+test('pullback: a strong 3x candle with the trend becomes a limit order at its 50% retracement (61.8% until 21 Dec)', () => {
   const k = bars(null), c = k[k.length - 1][4];
   k.push([T0 + 30 * 24 * H, c, c + 3.1, c - 0.1, c + 3.0]);   // range 3.2 vs ATR 1 (plus the drift)
   const J = pb.judge(k, k.length - 1, {});
   assert.ok(J.setup, J.why);
   assert.equal(J.setup.side, 'BUY'); assert.equal(J.setup.risk, 0.5);
   const h = c + 3.1, l = c - 0.1;
-  assert.ok(Math.abs(J.setup.limit - (h - 0.618 * (h - l))) < 1e-9);
+  assert.ok(Math.abs(J.setup.limit - (h - 0.5 * (h - l))) < 1e-9);
   assert.ok(J.setup.stop < c);
 });
 test('pullback: weak body, trend against it, news and wide spread are rejected with a reason', () => {
