@@ -83,11 +83,21 @@ async function image(ai, { prompt, w = 1024, h = 1024, tier }) {
   return { bytes: Buffer.from(img.uint8Array), type: img.mediaType || 'image/png', model, cost: r4(gwCost(r.providerMetadata) ?? imageCost(p, r.usage)) };
 }
 
-async function speech(ai, { text: t, voice, tier }) {
+async function speech(ai, { text: t, voice, tier, prev, next, seed, lang }) {
   const model = tierOf(tier).voice, txt = String(t || '').trim().slice(0, 2500);
   if (!txt) throw Object.assign(new Error('There is no voice-over text'), { status: 400 });
   const v = VOICES[voice] || (/^[A-Za-z0-9]{16,32}$/.test(String(voice || '')) ? voice : VOICES.bella);
-  const r = await ai.generateSpeech({ model, text: txt, voice: v, outputFormat: 'mp3' });
+  // 22 Dec (Faysal spot: "first 2 lines good, then it got worse"): each line used to be spoken cold. Now the lines either
+  // side go with it (ElevenLabs previousText / nextText), one seed per spot and steadier settings keep the read consistent,
+  // and `language` names the language (Urdu lines arrive in Urdu script). If the gateway refuses the extras, plain read.
+  const ctxT = (x) => (x ? String(x).trim().slice(0, 1000) : undefined);
+  const el = { voiceSettings: { stability: 0.6, similarityBoost: 0.8, style: 0.15, useSpeakerBoost: true },
+    ...(ctxT(prev) ? { previousText: ctxT(prev) } : {}), ...(ctxT(next) ? { nextText: ctxT(next) } : {}),
+    ...(Number.isInteger(seed) && seed >= 0 ? { seed } : {}) };
+  const base = { model, text: txt, voice: v, outputFormat: 'mp3', ...(/^[a-z]{2}$/.test(String(lang || '')) ? { language: lang } : {}) };
+  let r;
+  try { r = await ai.generateSpeech({ ...base, providerOptions: { elevenlabs: el } }); }
+  catch (e) { if (Number(e && (e.statusCode || e.status)) >= 500 || /rate|credit|budget/i.test(String(e && e.message))) throw e; r = await ai.generateSpeech({ model, text: txt, voice: v, outputFormat: 'mp3' }); }
   return { bytes: Buffer.from(r.audio.uint8Array), type: r.audio.mediaType || 'audio/mpeg', model, cost: r4(speechCost((await priceList())[model], txt.length)) };
 }
 

@@ -49,7 +49,8 @@ async function media(op, kind, payload) {
   return blob;
 }
 export const paygImage = (prompt, w, h) => media('image', 'pictures', { prompt, w, h });
-export const paygSpeech = (text, voice) => media('speech', 'voice', { text, voice: voice || getSettings().payVoice });
+// extra (22 Dec): { prev, next, seed, lang } so each line is read in context, with one seed per spot
+export const paygSpeech = (text, voice, extra = {}) => media('speech', 'voice', { text, voice: voice || getSettings().payVoice, ...extra });
 // 21 Dec: an instrumental music bed composed to the spot's length (ElevenLabs Music, about 8 cents for 30 seconds)
 export const paygMusic = (prompt, seconds) => media('music', 'music', { prompt, seconds });
 

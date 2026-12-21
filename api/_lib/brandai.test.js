@@ -76,3 +76,16 @@ test('music: an instrumental bed of the asked length, priced per second', async 
   assert.equal(r.cost, 0.075);
   await assert.rejects(brandai.music(fake, { prompt: ' ' }), /Describe the music/);
 });
+
+test('speech: context lines, seed and language go to ElevenLabs; a refusal falls back to a plain read', async () => {
+  await brandai.speech(fake, { text: 'Amanat lautana', voice: 'bella', prev: 'Phir bhi', next: 'Faysal Islami', seed: 42, lang: 'ur' });
+  const o = calls.at(-1)[1];
+  assert.equal(o.language, 'ur');
+  assert.equal(o.providerOptions.elevenlabs.previousText, 'Phir bhi');
+  assert.equal(o.providerOptions.elevenlabs.nextText, 'Faysal Islami');
+  assert.equal(o.providerOptions.elevenlabs.seed, 42);
+  let n = 0;
+  const picky = { generateSpeech: async (x) => { n++; if (x.providerOptions) throw Object.assign(new Error('bad option'), { statusCode: 400 }); return { audio: { uint8Array: new Uint8Array([1]), mediaType: 'audio/mpeg' } }; } };
+  const r = await brandai.speech(picky, { text: 'x', prev: 'y' });
+  assert.equal(n, 2); assert.equal(r.bytes.length, 1);
+});

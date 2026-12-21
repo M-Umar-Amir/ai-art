@@ -66,7 +66,7 @@ export async function writeShots(B, seconds, route) {
     const j = await aiText({
       json: true, purpose: 'main', task: `Shot list for "${route.title}"`, maxTokens: 6000,
       system: `${SYSTEM_ECD} You are also the director: you think in shots, lenses and cuts.`,
-      prompt: `BRIEF: ${JSON.stringify(briefFacts(B))}\nBRAND RULES: ${JSON.stringify(styleRules(B))}\nTHE CHOSEN IDEA: ${JSON.stringify(route)}\nWrite the director's shot list for the ${seconds}-second commercial. Return JSON {"bible": {"cast": an exact description of every recurring person (age, look, hair, skin, wardrobe) so every shot shows the same people, or "no people", "location": the places, exactly, "product": what the product or service looks like, only from the brief, "look": grade, lighting, lenses, film stock}, "shots": [${n} shots, each {"dur": seconds from 2 to 8, "size": one of ${JSON.stringify(SIZES)}, "move": one of ${JSON.stringify(MOVES)}, "action": what happens in one continuous take, concrete and visual, 1 or 2 sentences, "vo": the voice-over during this shot, natural and spoken (about 2.4 words a second; "" for a silent beat), "super": on-screen words of at most 5, on only 2 or 3 of the shots, else ""}], "end": {"line": the end-card line (the tagline if there is one), "vo": the closing voice line, which says the brand name}}.\nShot durations add up to ${body} seconds; an end card with the logo takes the last ${END_DUR} seconds. Open on the hook. Vary the sizes like a real edit (wide, close, macro). One action per shot, no cuts inside a shot, no on-screen text or logos inside the footage.`,
+      prompt: `BRIEF: ${JSON.stringify(briefFacts(B))}\nBRAND RULES: ${JSON.stringify(styleRules(B))}\nTHE CHOSEN IDEA: ${JSON.stringify(route)}\nWrite the director's shot list for the ${seconds}-second commercial. Return JSON {"bible": {"cast": an exact description of every recurring person (age, look, hair, skin, wardrobe) so every shot shows the same people, or "no people", "location": the places, exactly, "product": what the product or service looks like, only from the brief, "look": grade, lighting, lenses, film stock}, "shots": [${n} shots, each {"dur": seconds from 2 to 8, "size": one of ${JSON.stringify(SIZES)}, "move": one of ${JSON.stringify(MOVES)}, "action": what happens in one continuous take, concrete and visual, 1 or 2 sentences, "vo": the voice-over during this shot, natural and spoken (about 2.4 words a second; "" for a silent beat), "super": on-screen words of at most 5, on only 2 or 3 of the shots, else ""}], "end": {"line": the end-card line (the tagline if there is one), "vo": the closing voice line, which says the brand name}}.\nShot durations add up to ${body} seconds; an end card with the logo takes the last ${END_DUR} seconds. Tell the story in time order: shot 1 is the first moment of the story and is the hook; no flash-forwards, no \"earlier\" or flashback shots, no shot that shows the ending or the product before its reveal, no shot that repeats another. Write the voice-over in the language the audience speaks (Roman Urdu is fine for Pakistan); English brand names and slogans stay as they are. Vary the sizes like a real edit (wide, close, macro). One action per shot, no cuts inside a shot, no on-screen text or logos inside the footage.`,
     });
     if (j && Array.isArray(j.shots) && j.shots.length >= 3) {
       const shots = j.shots.slice(0, 12).map(cleanShot);
@@ -204,7 +204,8 @@ export async function render(view, ctx) {
         <div class="card-h"><div><h2 class="h2" id="h5s">5 · Sound</h2><p>Voice-over from the shot list, and an instrumental track composed to the spot's length. The music dips under the voice automatically.</p></div></div>
         <div class="grid" style="--min:280px">
           <div class="stack">
-            ${payg('voice') ? html`<label class="field"><span>Voice</span><select data-act-change="voice">${PAYG_VOICES.map(([k, l]) => html`<option value="${k}"${S.voice === k ? raw(' selected') : ''}>${l}</option>`)}</select></label>` : html`<p class="small muted">Voice: ${toolName('voice')}</p>`}
+            ${payg('voice') ? html`<label class="field"><span>Voice</span><select data-act-change="voice">${PAYG_VOICES.map(([k, l]) => html`<option value="${k}"${S.voice === k ? raw(' selected') : ''}>${l}</option>`)}${PAYG_VOICES.some(([k]) => k === S.voice) ? '' : html`<option value="${S.voice}" selected>Voice ID ${S.voice}</option>`}</select></label>
+            <label class="field"><span>Or an ElevenLabs voice ID <span class="muted" style="font-weight:400">(e.g. a native Urdu voice from the ElevenLabs Voice Library)</span></span><input type="text" data-act-change="voiceid" placeholder="Paste the voice ID" value="${PAYG_VOICES.some(([k]) => k === S.voice) ? '' : S.voice}" spellcheck="false"></label>` : html`<p class="small muted">Voice: ${toolName('voice')}</p>`}
             <button class="btn" type="button" data-act="hearvo">${raw(ICON.play)} Hear the voice-over</button>
             <div id="voList" class="stack" style="gap:6px"></div>
           </div>
@@ -340,14 +341,36 @@ async function filmOne(ctx, B, S, i, onStatus) {
   x.clip = await putAsset(ctx.p.id, clip, { kind: 'ai-clip', name: `shot-${i + 1}.${/webm/.test(clip.type) ? 'webm' : 'mp4'}` });
   x.clipAt = new Date().toISOString(); x.clipPrompt = prompt;
 }
-// voice lines, made once per wording and voice (a rebuild does not pay again)
-async function voBlob(ctx, S, line, i) {
+// 22 Dec (Faysal spot: "voice-over first 2 lines were good then it got worse"): Roman Urdu read by the voice as if it
+// were English drifts. Before speaking, one small AI call writes each line in its own script (Urdu in Urdu script; English
+// words, brand names and slogans kept as written) and names the language; cached per wording. Each line is then read with
+// the lines either side (ElevenLabs previousText / nextText) and one seed per spot, so the voice stays the same person.
+export async function spokenLines(S, lines) {
+  const list = lines.map((x) => String(x || '').trim()).filter(Boolean), key = JSON.stringify(list);
+  if (S.spoken && S.spoken.key === key) return S.spoken;
+  let out = { key, lang: '', lines: list };
+  if (list.length && list.some((x) => /[a-z]/i.test(x))) {
+    try {
+      const j = await aiText({ json: true, purpose: 'volume', task: 'Voice-over in its own script', maxTokens: 2000,
+        system: 'You prepare commercial voice-over scripts for a text-to-speech voice.',
+        prompt: `LINES: ${JSON.stringify(list)}\nName the main spoken language (ISO 639-1 code). If a line is in a non-English language written in Latin letters (for example Roman Urdu or Roman Hindi), rewrite it in that language's own script (Urdu in Urdu script) with exactly the same words. Keep English words, brand names, product names and English slogans exactly as written, in Latin letters. Do not translate, add or drop words. Return JSON {"lang": code, "lines": [one string per line, same order]}.` });
+      if (j && Array.isArray(j.lines) && j.lines.length === list.length) out = { key, lang: /^[a-z]{2}$/.test(String(j.lang || '')) ? j.lang : '', lines: j.lines.map((x, k) => String(x || '').trim() || list[k]) };
+    } catch (e) { if (!e.noAI) noteFallback(e); }
+  }
+  S.spoken = out;
+  return out;
+}
+// one voice line (made once per wording, voice and neighbours: a rebuild does not pay again)
+async function voBlob(ctx, S, line, i, sp) {
   const t = String(line || '').trim();
   if (!t) return null;
+  const k = sp ? sp.key ? JSON.parse(sp.key).indexOf(t) : -1 : -1;
+  const say = k >= 0 ? sp.lines[k] : t, prev = k > 0 ? sp.lines[k - 1] : '', next = k >= 0 && k < sp.lines.length - 1 ? sp.lines[k + 1] : '';
   const voice = payg('voice') ? S.voice || 'bella' : getSettings().voice;
-  const key = `${voice}|${t}`;
+  if (S.seed == null) S.seed = Math.floor(Math.random() * 1e9);
+  const key = `${voice}|${say}|${prev}|${next}|${S.seed}`;
   if (S.voCache[key]) { const b = await assetBlob(S.voCache[key]); if (b) return b; }
-  const b = payg('voice') ? await paygSpeech(t, S.voice) : await speak(t, getSettings().edgeVoice, `Voice line ${i + 1}`);
+  const b = payg('voice') ? await paygSpeech(say, S.voice, { prev, next, seed: S.seed, lang: sp && sp.lang }) : await speak(say, getSettings().edgeVoice, `Voice line ${i + 1}`);
   S.voCache[key] = await putAsset(ctx.p.id, b, { kind: 'voice', name: `vo-${i + 1}.mp3` });
   return b;
 }
@@ -367,7 +390,9 @@ async function buildCut(ctx, B, S, k, box) {
   const piece = pieceOf(B, S, k);
   let voBlobs = [];
   if (piece.voice) {
-    for (let i = 0; i < piece.scenes.length; i++) { cs.textContent = `Voice line ${i + 1} of ${piece.scenes.length}…`; voBlobs.push(await voBlob(ctx, S, piece.scenes[i].vo, i)); }
+    cs.textContent = 'Preparing the voice-over…';
+    const sp = await spokenLines(S, piece.scenes.map((x) => x.vo));
+    for (let i = 0; i < piece.scenes.length; i++) { cs.textContent = `Voice line ${i + 1} of ${piece.scenes.length}…`; voBlobs.push(await voBlob(ctx, S, piece.scenes[i].vo, i, sp)); }
     ctx.save();
   }
   cs.textContent = canEncode() ? 'Building the video frame by frame…' : 'Recording: keep this tab in front';
@@ -396,6 +421,7 @@ function wire(root, host, ctx, B, S) {
   view.addEventListener('change', (e) => {
     const t = e.target;
     if (t.dataset.actChange === 'voice') { S.voice = t.value; ctx.touch(); ctx.save(); return; }
+    if (t.dataset.actChange === 'voiceid') { const v = t.value.trim(); if (!v) { S.voice = getSettings().payVoice || 'bella'; } else if (/^[A-Za-z0-9]{16,32}$/.test(v)) S.voice = v; else { toast('That does not look like an ElevenLabs voice ID (16 to 32 letters and numbers)', 'bad'); return; } ctx.touch(); ctx.save(); return again(); }
     if (t.dataset.f === 'size' || t.dataset.f === 'move') { const x = S.shots[+t.closest('tr').dataset.i]; x[t.dataset.f] = t.value; ctx.touch(); ctx.save(); }
   });
   view.addEventListener('click', async (e) => {
@@ -466,8 +492,9 @@ function wire(root, host, ctx, B, S) {
       if (a === 'hearvo') {
         busy('Making the voice-over…');
         const lines = [...S.shots.map((x) => x.vo), S.end.vo];
+        const sp = await spokenLines(S, lines);
         const urls = [];
-        for (let k = 0; k < lines.length; k++) { const bl = await voBlob(ctx, S, lines[k], k); if (bl) urls.push([k, URL.createObjectURL(bl)]); }
+        for (let k = 0; k < lines.length; k++) { const bl = await voBlob(ctx, S, lines[k], k, sp); if (bl) urls.push([k, URL.createObjectURL(bl)]); }
         ctx.save();
         $('#voList').innerHTML = urls.map(([k, u]) => `<div class="row" style="gap:8px"><span class="small" style="width:56px">${k < S.shots.length ? `Shot ${k + 1}` : 'End'}</span><audio controls src="${u}" style="flex:1;height:36px"></audio></div>`).join('');
         b.disabled = false; b.innerHTML = `${ICON.play} Hear the voice-over`;
