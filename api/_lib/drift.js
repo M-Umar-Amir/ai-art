@@ -9,7 +9,8 @@ const LAB = {
   C: { mu: 0.262, sd: 1.533, win: 0.462, pf: 1.64, n: 500, unit: 'R', name: 'Chart reader 5' },
   A: { mu: 0.104, sd: 1.386, win: 0.37, pf: 1.24, n: 594, unit: 'R', name: 'Chart reader A+' },
   // 21 Dec audit: 3x+ candles at 0.5% with XM fills (ml-lab out/audit/sb_taken_final.json); live P trades count from then
-  P: { mu: 0.109, sd: 0.974, win: 0.38, pf: 1.35, n: 505, unit: '%', name: 'Fibonacci pullback', from: Date.parse('2026-12-21T00:00:00Z') },   // 21 Dec eve: 50% level (ml-lab out/audit/pbfib/pb_f0.5.json); 61.8% was mu 0.105 sd 1.104 win 0.359 pf 1.31 n 396
+  // 22 Dec: risk 0.5% -> 0.375%, so the lab's % of balance is scaled by 0.75
+  P: { mu: 0.082, sd: 0.731, win: 0.38, pf: 1.35, n: 505, unit: '%', name: 'Fibonacci pullback', from: Date.parse('2026-12-22T14:30:00Z') },   // 21 Dec eve: 50% level (ml-lab out/audit/pbfib/pb_f0.5.json); 61.8% was mu 0.105 sd 1.104 win 0.359 pf 1.31 n 396
 };
 const num = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 // one closed trade's result in the part's unit (null when it cannot be told)

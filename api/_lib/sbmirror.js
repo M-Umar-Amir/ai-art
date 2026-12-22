@@ -1,5 +1,5 @@
 // Superbot mirror for the MT5 Expert Advisor SuperbotMirror.mq5 (19 Dec 2026, user: "make an EA of the Superbot" for the
-// IC Markets demo on the user's VPS). Read-only: the Superbot keeps deciding on the server (versions.js, bot key 'sb');
+// IC Markets demo on the user's VPS). Since 2.00 (22 Dec) the EA also runs the 4th bot by itself. Read-only: the Superbot keeps deciding on the server (versions.js, bot key 'sb');
 // the EA copies what it holds. POST /api/trade?op=sb-mirror with the agent token. Three Redis reads, no writes.
 //
 // Reply, plain lines (the EA needs no JSON parser), prices are XM's:
@@ -26,7 +26,7 @@ const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const clean = (s) => String(s == null ? '' : s).replace(/[|\r\n]/g, ' ');
 
 // 22 Dec 2026 (user: "index walein na lein mt5 ke liye"): stock-index trades are not sent to MT5 (the smallest lot risks ~$15 on
-// the $1,000 demo). Superbot and near misses alike; the site's own records still take them. The US dollar index is still sent.
+// the $1,000 demo). Superbot and near misses alike; the site's own records still take them. Indices on MT5 come only from the EA's own 4th bot (22 Dec). The US dollar index is still sent.
 const { ALL } = require('./ownsignals');
 const noMt5 = (mk) => !!ALL[mk] && ALL[mk].group === 'index' && mk !== 'DXY';
 
@@ -75,10 +75,19 @@ function nearLines(posHash, mt5) {
   return out;
 }
 
+// 22 Dec: high-impact news times for the EA's 4th bot (no new flip / dip / big-candle trade within an hour of one):
+//   NEWS|<currency>|<unix>   (EA 1.04 ignores these lines)
+const NEWS_CUR = new Set(['USD', 'EUR', 'GBP', 'JPY']);
+function newsLines(events, nowMs) {
+  const k = new Set((events || []).filter((e) => e && NEWS_CUR.has(e.cur) && e.t > nowMs - 2 * 3600e3 && e.t < nowMs + 72 * 3600e3).map((e) => `NEWS|${e.cur}|${Math.floor(e.t / 1000)}`));
+  return [...k].slice(0, 80);
+}
+
 async function reply(nowMs = Date.now()) {
   const r = db();
+  const events = await require('./assistant').calendar(nowMs).catch(() => []);
   const [balance, posHash, pend, nearHash, mt5] = await Promise.all([r.get(BAL), r.hgetall(POS), r.get(PEND), r.hgetall(NEAR), r.get(MT5)]);
-  return [...lines(balance, posHash, parse(pend), nowMs), ...nearLines(nearHash, parse(mt5))].join('\n') + '\n';
+  return [...lines(balance, posHash, parse(pend), nowMs), ...nearLines(nearHash, parse(mt5)), ...newsLines(events, nowMs)].join('\n') + '\n';
 }
 
 // the Superbot market key from an id (near misses: sbn-GOLD-H1-<t>-x): sb-GOLD-H1-<t>, sb-ta-GOLD-H1-<t>, sb-P-NFLX-<t>, sb-pb-BTC-<t>
@@ -106,4 +115,4 @@ async function store(rep, nowMs = Date.now()) {
   return !!r;
 }
 
-module.exports = { noMt5, lines, nearLines, reply, parseReport, store, mkOf, MT5 };
+module.exports = { newsLines, noMt5, lines, nearLines, reply, parseReport, store, mkOf, MT5 };

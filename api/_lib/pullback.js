@@ -11,7 +11,7 @@
 //   stop    the candle's open -/+ 0.1 x the average range; the stop must be more than 0.2 x the average range away
 //   exit    Chart reader 5's: Wilder's volatility exit on the 1-hour chart + the step lock from +2R (exit 'vols'), 48 hours;
 //           no 10 pm close (it cut this bot's long runs in the lab)
-//   risk    0.5% (21 Dec; was by size: 3x+ 1%, 2.5x-3x 0.25%, 1.618x-2.5x 0.1%)
+//   risk    0.375% (22 Dec; 0.5% on 21 Dec; was by size: 3x+ 1%, 2.5x-3x 0.25%, 1.618x-2.5x 0.1%)
 // Lab (2 years, 41 markets, XM spreads): PF 1.38 earlier / 1.42 unseen on its own; in the superbot profit per dip 1.51 vs 1.10.
 // 21 DEC AUDIT (user: Algovibes "100 YouTube strategies" video -> "do all 3, make sure it uses xm costs"; ml-lab out/audit/):
 // the lab filled too kindly - a buy limit on a bid touch, and a stop touched in the fill bar only counted on a close past it.
@@ -21,7 +21,7 @@
 const HOUR = 3600000, DAY = 86400000;
 const MULT = 3, FIB = 0.5,  // 21 Dec (user: "pullback level 31.4-50%"; lab out/audit/pbfib: 50% unseen PF 1.30 vs 61.8% 1.11, wallet fall -18% vs -22%; was 0.618)
       BODY = 0.7, CLOSE_IN = 0.2, ATR_N = 14, WAIT = 12, HOLD_H = 48;
-const TIERS = [[3, 0.5]];   // 21 Dec audit: only 3x+ candles, 0.5% (the 1.618x / 2.5x tiers lost with real XM fills)
+const TIERS = [[3, 0.375]];   // 0.375% since 22 Dec (50:15:15:20 split); 21 Dec audit: only 3x+ candles, 0.5% (the 1.618x / 2.5x tiers lost with real XM fills)
 const tierOf = (big) => (TIERS.find(([mn]) => big >= mn) || [0, 0])[1];
 
 // hourly bars [t, o, h, l, c] (a bar with no range is dropped, as in the lab)

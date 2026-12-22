@@ -60,3 +60,17 @@ test('22 Dec: stock indices are never sent to MT5 (Superbot, waiting orders, nea
   const got = [...lines('2000', { a: p('NASDAQ'), b: p('BTC'), c: p('DXY') }, { x: o('DAX'), y: o('OIL') }, now).slice(1), ...nearLines({ a: p('DJI'), b: p('GOLD') }, { acct: { balance: 1000 } })];
   assert.deepEqual(got.map((l) => l.split('|')[2]), ['BTC', 'DXY', 'OIL', 'GOLD']);
 });
+
+test('22 Dec: news times go to the EA for its 4th bot; its trades come back with the market key', () => {
+  const { newsLines, mkOf } = require('./sbmirror');
+  const now = Date.parse('2026-12-22T12:00:00Z'), H = 3600e3;
+  assert.deepEqual(newsLines([{ cur: 'USD', t: now + H }, { cur: 'USD', t: now + H }, { cur: 'AUD', t: now + H }, { cur: 'GBP', t: now - 3 * H }, { cur: 'JPY', t: now + 80 * H }], now), [`NEWS|USD|${(now + H) / 1000}`]);
+  assert.deepEqual(newsLines(null, now), []);
+  assert.equal(mkOf('sbd-NASDAQ-open-1797897600'), 'NASDAQ');
+  assert.equal(mkOf('sbd-BTC-flip-1797897600'), 'BTC');
+});
+
+test('22 Dec: the 50:15:15:20 split', () => {
+  const { V } = require('./versions'), pb = require('./pullback');
+  assert.deepEqual([V.sb.parts.C.risk, V.sb.parts.A.risk, pb.tierOf(3.2)], [1.25, 0.375, 0.375]);
+});

@@ -514,7 +514,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 .sb-big{background:linear-gradient(90deg,#FFD60A,#FF9F0A,#FF375F,#E36BFF,#64D2FF,#FFD60A);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;
   color:transparent;animation:sb-flow 9s linear infinite;filter:drop-shadow(0 4px 22px rgba(255,55,95,.45))}
 .sb-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#30D158;margin-right:6px;vertical-align:middle;box-shadow:0 0 0 0 rgba(48,209,88,.7);animation:sb-pulse 2.2s ease-out infinite}
-.sb-parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sb-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (max-width:600px){.sb-parts{grid-template-columns:minmax(0,1fr)}}
 .sb-part{--p:#FF375F;position:relative;overflow:hidden;border-radius:16px;padding:14px 14px 12px;background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.04));
   border:1px solid rgba(255,255,255,.16);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease}
@@ -544,7 +544,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 .sb-drsep{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2);margin-top:6px}
 .sb-st{color:var(--text)}.sb-st-ok{background:rgba(48,209,88,.22)}.sb-st-watch{background:rgba(255,214,10,.24)}.sb-st-drift{background:rgba(255,69,58,.3)}.sb-st-early{background:rgba(255,255,255,.12)}
 .sb-pend .lim{font-variant-numeric:tabular-nums}
-.sb-pill{color:var(--text)}.sb-pill.sb-C{background:color-mix(in srgb,#FF375F 24%,transparent)}.sb-pill.sb-A{background:color-mix(in srgb,#BF5AF2 26%,transparent)}.sb-pill.sb-P{background:color-mix(in srgb,#0A84FF 26%,transparent)}
+.sb-pill{color:var(--text)}.sb-pill.sb-C{background:color-mix(in srgb,#FF375F 24%,transparent)}.sb-pill.sb-A{background:color-mix(in srgb,#BF5AF2 26%,transparent)}.sb-pill.sb-P{background:color-mix(in srgb,#0A84FF 26%,transparent)}.sb-pill.sb-D{background:color-mix(in srgb,#FF9F0A 26%,transparent)}
 @keyframes sb-spin{to{--sb-a:360deg}}
 @keyframes sb-shine{0%{transform:translateX(0) skewX(-20deg)}55%,100%{transform:translateX(560%) skewX(-20deg)}}
 @keyframes sb-flow{to{background-position:220% 0}}
@@ -2652,6 +2652,16 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the $500 wallet test (14 Dec, user: "expanded style like chart reader v3"): V3's layout without the per-market settings
   // ---- the Superbot (17 Dec): Chart reader 5 V1 + A+ V1 + the Fibonacci large-candle pullback in one $2,000 wallet ----
   const SB_PART = { C: 'Chart 5', A: 'A+', P: 'Pullback' };
+  // the 4th bot (22 Dec) lives in the MT5 EA: its ids are sbd-<market>-<rule>-<time>
+  const D_RULE = { flip: 'RSI flip', dip4: 'index dip, 4-hour', dipD: 'index dip, daily', big: 'big candle', open: 'Nasdaq open' };
+  const dPill = (id) => (/^sbd-/.test(id || '') ? ` <span class="pill sb-pill sb-D">4th bot · ${esc(D_RULE[String(id).split('-')[2]] || '')}</span>` : '');
+  function tileD() {
+    const M = XV.mt5 || {}, mine = (x) => /^sbd-/.test(x.id || ''), ds = (M.deals || []).filter(mine), ps = (M.pos || []).filter(mine), os = (M.ord || []).filter(mine);
+    const pl = ds.reduce((a, d) => a + (d.pl || 0), 0), won = ds.filter((d) => d.pl > 0).length, on = M.acct && parseFloat(M.acct.ver) >= 2;
+    return `<div class="sb-part" style="--p:#FF9F0A"><div class="k"><i aria-hidden="true"></i>4th bot (MT5)</div>
+      <div class="v ${tone(pl)}">${usd(pl, true)}</div>
+      <div class="s">${on ? `${ds.length} closed${ds.length ? ` · ${Math.round(won / ds.length * 100)}% won` : ''} · ${ps.length} open · ${os.length} waiting` : 'starts when EA 2.00 is on MT5'}<br>0.5% risk · RSI flip, index dips, big candle, Nasdaq open</div></div>`;
+  }
   // live vs lab (17 Dec, api/_lib/drift.js): the same check for the main bots, on the lists the page already has
   function driftOf(closed, L, from) {
     const xs = (closed || []).filter((c) => !c.part && Date.parse(c.closed_at) >= from).map((c) => (L.unit === '%' ? (c.balance_after - c.pnl > 0 ? c.pnl / (c.balance_after - c.pnl) * 100 : null)
@@ -2683,14 +2693,14 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const sbOf = (id) => (B.open || []).find((p) => p.id === id);
     const plSum = (M.deals || []).reduce((a, d) => a + (d.pl || 0), 0), floating = (M.pos || []).reduce((a, p) => a + (p.pl || 0), 0);
     const posRow = (p) => { const q = sbOf(p.id);
-      return `<li class="v3-trade"><div><div class="t1"><span class="${p.side === 'BUY' ? 'pos' : 'neg'}">${side(p.side)}</span> ${esc(p.symbol)}${q && q.sbPart ? ` <span class="pill sb-pill sb-${q.sbPart}">${SB_PART[q.sbPart] || ''}</span>` : ''}</div>
+      return `<li class="v3-trade"><div><div class="t1"><span class="${p.side === 'BUY' ? 'pos' : 'neg'}">${side(p.side)}</span> ${esc(p.symbol)}${q && q.sbPart ? ` <span class="pill sb-pill sb-${q.sbPart}">${SB_PART[q.sbPart] || ''}</span>` : ''}${dPill(p.id)}</div>
         <div class="t2">${p.lots} lots at ${apx(p.open)} · ${p.sl ? `stop ${apx(p.sl)}` : 'no stop'} · ${when(p.opened_at)}${q ? ` · Superbot: ${apx(q.entry)}, stop ${apx(q.sl)}` : p.id ? '' : ' · not on the Superbot now'}</div></div>
         <div class="pl ${tone(p.pl)}">${usd(p.pl, true)}</div></li>`; };
-    const ordRow = (o) => `<li class="v3-trade sb-pend"><div><div class="t1"><span class="${o.side === 'BUY' ? 'pos' : 'neg'}">${side(o.side)}</span> ${esc(o.symbol)} <span class="pill sb-pill sb-P">limit</span></div>
+    const ordRow = (o) => `<li class="v3-trade sb-pend"><div><div class="t1"><span class="${o.side === 'BUY' ? 'pos' : 'neg'}">${side(o.side)}</span> ${esc(o.symbol)}${dPill(o.id) || ' <span class="pill sb-pill sb-P">limit</span>'}</div>
         <div class="t2">${o.lots} lots at <span class="lim">${apx(o.limit)}</span> · stop ${apx(o.sl)} · placed ${when(o.placed_at)}</div></div></li>`;
-    const dealRow = (d) => `<li class="v3-trade"><div><div class="t1"><span class="${d.side === 'BUY' ? 'pos' : 'neg'}">${side(d.side)}</span> ${esc(d.symbol)} <span class="pill">${MT5_HOW[d.how] || esc(d.how)}</span></div>
+    const dealRow = (d) => `<li class="v3-trade"><div><div class="t1"><span class="${d.side === 'BUY' ? 'pos' : 'neg'}">${side(d.side)}</span> ${esc(d.symbol)} <span class="pill">${MT5_HOW[d.how] || esc(d.how)}</span>${dPill(d.id)}</div>
         <div class="t2">${d.lots} lots · ${apx(d.open)} → ${apx(d.close)} · ${when(d.closed_at)}</div></div><div class="pl ${tone(d.pl)}">${usd(d.pl, true)}</div></li>`;
-    const skipRow = (k) => `<li class="v3-trade"><div><div class="t1">${esc(k.mk || k.id)} <span class="pill">skipped</span></div><div class="t2">${when(k.at)} · ${esc(k.why)}</div></div></li>`;
+    const skipRow = (k) => `<li class="v3-trade"><div><div class="t1">${esc(k.mk || k.id)} <span class="pill">skipped</span>${dPill(k.id)}</div><div class="t2">${when(k.at)} · ${esc(k.why)}</div></div></li>`;
     const deals = (M.deals || []).slice(0, 8), skips = (M.skips || []).slice(0, 5);
     return `<section class="v3-sec o5 sb-mt5" aria-labelledby="sbmt">
       <div class="v3-head mt5-head"><h3 class="mini" id="sbmt">MT5 account · ${esc(A.server)} ${esc(A.login)}</h3>
@@ -2703,7 +2713,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       </dl>
       <h4>Open on MT5${M.pos.length ? ` (${M.pos.length})` : ''}</h4>
       ${M.pos.length ? `<ul class="v3-trades">${M.pos.map(posRow).join('')}</ul>` : '<p class="sub" style="margin:0">No copied trades open.</p>'}
-      ${M.ord.length ? `<h4>Limit orders waiting (${M.ord.length})</h4><ul class="v3-trades">${M.ord.map(ordRow).join('')}</ul>` : ''}
+      ${M.ord.length ? `<h4>Orders waiting (${M.ord.length})</h4><ul class="v3-trades">${M.ord.map(ordRow).join('')}</ul>` : ''}
       <h4>Closed on MT5${M.deals.length ? ` (${M.deals.length})` : ''}</h4>
       ${deals.length ? `<ul class="v3-trades">${deals.map(dealRow).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
       ${skips.length ? `<h4>Not copied</h4><ul class="v3-trades">${skips.map(skipRow).join('')}</ul>` : ''}
@@ -2731,16 +2741,17 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <span class="sb-glow" aria-hidden="true"></span><span class="sb-glow g2" aria-hidden="true"></span>
       <div class="hero-main">
         <div class="bot-head o1"><div>
-          <p class="eyebrow"><span class="sb-spark" aria-hidden="true">✦</span>Superbot · $2,000 · one wallet · three strategies</p>
+          <p class="eyebrow"><span class="sb-spark" aria-hidden="true">✦</span>Superbot · 50:15:15:20 · three strategies here, the 4th bot on MT5</p>
           <div class="bot-name"><span class="swatch" aria-hidden="true"></span><h2 id="h-sb">${headHTML('sb')}</h2></div>
-          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.5% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.5% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 3 times the normal move, strong and with the daily trend, and places a limit order at its 50% retracement for 12 hours (61.8% until 21 Dec), filled the way XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts); risk 0.5%. Since 21 Dec: the smaller 1.618x and 2.5x candles were dropped after a check with realistic XM fills showed they lose money. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped, and all open trades together may risk 6.28% of the wallet at most. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
+          <p class="sub">Three tested bots share one wallet. <b>Chart reader 5 V1</b> trades gold, silver, Nasdaq, oil and Bitcoin at 1.25% risk. <b>Chart reader A+ V1</b> trades the other A+ markets at 0.375% (half after 3 losses in a row) and skips a market and direction the wallet already holds. <b>The Fibonacci pullback</b> waits for an hourly candle at least 3 times the normal move, strong and with the daily trend, and places a limit order at its 50% retracement for 12 hours (61.8% until 21 Dec), filled the way XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts); risk 0.375%. <b>The 4th bot</b> (since 22 Dec, 0.5% risk) runs on MT5 from XM's own prices: RSI reversals and big candles on Bitcoin and Ether, dips on six stock indices, and the Nasdaq open closed the same day. Its trades are on the MT5 account, not in this wallet. Since 21 Dec: the smaller 1.618x and 2.5x candles were dropped after a check with realistic XM fills showed they lose money. Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped, and all open trades together may risk 6.28% of the wallet at most. Big news and XM's high-spread rule apply; at 10 pm Pakistan time the Chart reader trades close at +1R or more, else move to break-even; pullback trades keep running.</p>
         </div></div>
         <div class="o2"><div class="label"><span class="sb-live" aria-hidden="true"></span>Account value</div><div class="big sb-big">${usd(B.equity)}</div>
           <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> (${chg >= 0 ? '+' : '−'}${Math.abs(chg / B.start * 100).toFixed(2)}%) on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ''} · balance ${usd(B.balance)}</div></div>
-        <div class="sb-parts o3" role="list" aria-label="The three parts">
-          ${tile('C', '#FF375F', 'Chart reader 5', '1.5% risk · Wilder exit + step lock')}
-          ${tile('A', '#BF5AF2', 'Chart reader A+', '0.5% risk · trailing stop + break-even')}
-          ${tile('P', '#0A84FF', 'Fibonacci pullback', '3x+ candles · 0.5% · XM fills · Chart reader 5 exit')}
+        <div class="sb-parts o3" role="list" aria-label="The four parts">
+          ${tile('C', '#FF375F', 'Chart reader 5', '1.25% risk · Wilder exit + step lock')}
+          ${tile('A', '#BF5AF2', 'Chart reader A+', '0.375% risk · trailing stop + break-even')}
+          ${tile('P', '#0A84FF', 'Fibonacci pullback', '3x+ candles · 0.375% · XM fills · Chart reader 5 exit')}
+          ${tileD()}
         </div>
         <dl class="stats o3">
           <div><dt>Closed trades</dt><dd>${closed.length}</dd></div>
