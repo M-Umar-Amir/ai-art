@@ -49,3 +49,14 @@ test('21 Dec: near-miss trades (sbn) go to the EA as part N, risk % on the EA ba
   assert.equal(Number(f[7]), 0.52);
   assert.deepEqual(nearLines(pos, null), []);   // no EA report yet: nothing sent
 });
+
+test('22 Dec: stock indices are never sent to MT5 (Superbot, waiting orders, near misses); the dollar index still is', () => {
+  const { lines, nearLines, noMt5 } = require('./sbmirror');
+  const { ALL } = require('./ownsignals');
+  assert.deepEqual(Object.keys(ALL).filter(noMt5).sort(), ['ASX', 'CAC', 'DAX', 'DJI', 'HSI', 'NASDAQ', 'NI225', 'RUT', 'SMI', 'SPX', 'SX5E', 'UKX']);
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const p = (mk) => JSON.stringify({ id: `sb-${mk}-H1-1`, x: { mk }, direction: 'BUY', entry: 100, sl: 99, volume: 1, vol0: 1, risk0: 5, opened_at: '2026-12-22T10:00:00Z' });
+  const o = (mk) => ({ mk, side: 'BUY', limit: 100, stop: 99, risk: 0.5, t: now, c: 101, until: now + 3600e3 });
+  const got = [...lines('2000', { a: p('NASDAQ'), b: p('BTC'), c: p('DXY') }, { x: o('DAX'), y: o('OIL') }, now).slice(1), ...nearLines({ a: p('DJI'), b: p('GOLD') }, { acct: { balance: 1000 } })];
+  assert.deepEqual(got.map((l) => l.split('|')[2]), ['BTC', 'DXY', 'OIL', 'GOLD']);
+});

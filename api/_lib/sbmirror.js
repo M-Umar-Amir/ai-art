@@ -25,12 +25,17 @@ const unix = (iso) => Math.floor(Date.parse(iso) / 1000) || 0;
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const clean = (s) => String(s == null ? '' : s).replace(/[|\r\n]/g, ' ');
 
+// 22 Dec 2026 (user: "index walein na lein mt5 ke liye"): stock-index trades are not sent to MT5 (the smallest lot risks ~$15 on
+// the $1,000 demo). Superbot and near misses alike; the site's own records still take them. The US dollar index is still sent.
+const { ALL } = require('./ownsignals');
+const noMt5 = (mk) => !!ALL[mk] && ALL[mk].group === 'index' && mk !== 'DXY';
+
 function lines(balance, posHash, pend, nowMs) {
   const bal = n(balance);
   const out = [`OK|${Math.floor(nowMs / 1000)}|${bal}`];
   for (const raw of Object.values(posHash || {})) {
     let p; try { p = parse(raw); } catch (e) { continue; }
-    if (!p || !p.id || !p.x || !p.x.mk) continue;
+    if (!p || !p.id || !p.x || !p.x.mk || noMt5(p.x.mk)) continue;
     const left = p.vol0 > 0 ? Math.min(1, Math.max(0, n(p.volume) / n(p.vol0))) : 1;
     // the risk it was opened with, as a share of the balance then (closed trades since change the balance only a little)
     const riskPct = bal > 0 ? (n(p.risk0 || p.risk_amount) / bal) * 100 : 0;
@@ -38,7 +43,7 @@ function lines(balance, posHash, pend, nowMs) {
       +riskPct.toFixed(3), unix(p.opened_at), clean(p.sbPart || '')].join('|'));
   }
   for (const [id, o] of Object.entries(pend || {})) {
-    if (!o || !o.mk || !(n(o.until) > nowMs)) continue;
+    if (!o || !o.mk || noMt5(o.mk) || !(n(o.until) > nowMs)) continue;
     out.push(['PEND', clean(id), clean(o.mk), String(o.side).toUpperCase(), n(o.limit), n(o.stop), n(o.risk),
       Math.floor(n(o.t) / 1000), n(o.c), Math.floor(n(o.until) / 1000)].join('|'));
   }
@@ -62,7 +67,7 @@ function nearLines(posHash, mt5) {
   const out = [];
   for (const raw of Object.values(posHash || {})) {
     let p; try { p = parse(raw); } catch (e) { continue; }
-    if (!p || !p.id || !p.x || !p.x.mk) continue;
+    if (!p || !p.id || !p.x || !p.x.mk || noMt5(p.x.mk)) continue;
     const left = p.vol0 > 0 ? Math.min(1, Math.max(0, n(p.volume) / n(p.vol0))) : 1;
     out.push(['POS', clean(p.id), clean(p.x.mk), String(p.direction).toUpperCase(), n(p.entry), n(p.sl), +left.toFixed(4),
       +riskN(p, eaBal).toFixed(3), unix(p.opened_at), 'N'].join('|'));
@@ -101,4 +106,4 @@ async function store(rep, nowMs = Date.now()) {
   return !!r;
 }
 
-module.exports = { lines, nearLines, reply, parseReport, store, mkOf, MT5 };
+module.exports = { noMt5, lines, nearLines, reply, parseReport, store, mkOf, MT5 };
