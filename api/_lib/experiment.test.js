@@ -315,7 +315,8 @@ test('own signals: a trade closes at the stop first when one bar reaches both, e
 });
 
 test('the chart reader finds its own trade on gold, judges each candle once, ignores Tradepedia signals, and Wilder\'s volatility exit closes it in profit', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
+  mem.clear(); mem.set(experiment.X.bal('ta'), 5000);   // 23 Dec: at 1% (2% at most) the smallest gold lot needs more than $2,000 here
+  writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
   const feeds = goldFeeds(candles, last);
@@ -346,7 +347,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   assert.match(p.why, /daily and 4-hour uptrends/);
   assert.match(p.ta.d1, /uptrend/);
   assert.match(p.ta.fibz, /inside the Fibonacci golden zone/);
-  assert.ok(p.risk_amount >= 32 && p.risk_amount <= 48, `2% of $2,000 (since 18 Dec), got ${p.risk_amount}`);
+  assert.ok(p.risk_amount >= 40 && p.risk_amount <= 100, `1% of $5,000 (23 Dec), 2% at most, got ${p.risk_amount}`);
   assert.equal(p.entry, Math.round((last + 0.35) * 100) / 100, 'a buy fills one XM spread above the price');
   assert.ok(!ta.log.some((e) => e.id === 'tp-OWN1'), 'no Tradepedia signal in its log');
   assert.equal(ta.log[0].act, 'took');
@@ -408,7 +409,7 @@ test('the chart reader finds its own trade on gold, judges each candle once, ign
   const want = Math.round((done.exit - p.entry) * 100 * p.volume * 100) / 100;
   assert.equal(done.pnl, want);
   assert.ok(done.pnl > 0);
-  assert.equal(s.bots.ta.balance, Math.round((2000 + want) * 100) / 100);
+  assert.equal(s.bots.ta.balance, Math.round((5000 + want) * 100) / 100);
 });
 
 test("version 1's volatility exit acts on closes only and moves one way; version 2 locks break-even after the spread at +1R", () => {
@@ -517,7 +518,8 @@ test('the model is a ridge logistic regression that learns which readings win', 
 });
 
 test('"Why this trade?" redraws the chart the chart reader read: the waves it counted, its levels and what came after', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
+  mem.clear(); mem.set(experiment.X.bal('ta'), 5000);   // 23 Dec: at 1% (2% at most) the smallest gold lot needs more than $2,000 here
+  writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
   const feeds = goldFeeds(candles, last);
@@ -550,7 +552,8 @@ test('"Why this trade?" redraws the chart the chart reader read: the waves it co
 });
 
 test('the chart reader waits 15 minutes after a candle closes (Yahoo\'s futures prices run about 10 minutes late) and judge it once, up to 45 minutes', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
+  mem.clear(); mem.set(experiment.X.bal('ta'), 5000);   // 23 Dec: at 1% (2% at most) the smallest gold lot needs more than $2,000 here
+  writes.length = 0; record = new Map();
   const { candles } = wave2Candles(HOUR, 2900, 1, 60);
   const last = candles[candles.length - 1][4];
   const feeds = goldFeeds(candles, last);
@@ -579,7 +582,8 @@ test('a candle first seen more than 45 minutes after its close is too late for t
 
 // ---- 8 Dec: version 2 of the chart reader ("ta41"): the same rule on all 41 markets of api/_lib/universe41.js ----
 test('version 2 takes the same gold trade as version 1 on its own $2,000, and an A+ US stock on its half-past-the-hour candles that version 1 never trades', async () => {
-  mem.clear(); writes.length = 0; record = new Map();
+  mem.clear(); mem.set(experiment.X.bal('ta'), 5000);   // 23 Dec: at 1% (2% at most) the smallest gold lot needs more than $2,000 here
+  writes.length = 0; record = new Map();
   mem.set('tp:catalog', { at: Date.now(), map: { Apple: ['5.Equities/US', 2] } });   // XM's symbol list (Redis on the site)
   const g = wave2Candles(HOUR, 2900, 1, 60), gl = g.candles[g.candles.length - 1][4];
   const feeds = goldFeeds(g.candles, gl);
@@ -849,4 +853,63 @@ test('21 Dec: the dollar bot is stopped: its open trades close once at the last 
   const r2 = await experiment.run({ now: new Date('2026-12-21T11:00:00.000Z'), fetchDetail });
   assert.ok(!r2.removed, 'closes only once');
   assert.ok(experiment.STOPPED.includes('usd'));
+});
+
+// ---- 23 Dec: Chart reader 5's middle ground: own setups 1%, the Superbot's pullback orders 0.5%, no extra trades ----
+const PB_FROM = U(9);
+function pbScene(bars, o = {}) {
+  for (const key of [...mem.keys()]) if (/^(exp|xv):/.test(key)) mem.delete(key);
+  mem.set(experiment.X.meta, { started_at: '2026-12-01T00:00:00.000Z', ta_mid: { from: new Date(PB_FROM).toISOString() } });
+  mem.set(experiment.X.bal('ta'), 5000);
+  const t = U(9);   // the large candle 09:00-10:00: 3780 -> 3820, limit 3800, stop 3778
+  mem.set('xv:sb:pend', { 'sb-pb-GOLD-1': { mk: 'GOLD', side: 'BUY', s: 1, t, o: 3780, h: 3820, l: 3780, c: 3820, atr: 13, big: 3.08, risk: 0.375, limit: 3800, stop: 3778, until: t + 13 * HOUR, why: 'a 3.08x candle up', ...o } });
+  const hist = Array.from({ length: 200 }, (_, k) => [t - (200 - k) * HOUR, 3780, 3786, 3774, 3780]);
+  const all = [...hist, [t, 3780, 3820, 3780, 3820], ...bars];
+  return yahoo({ 'GC=F': { hourly: all, price: all[all.length - 1][4] } });
+}
+const taState = async () => (await experiment.state()).bots.ta;
+test('23 Dec: Chart reader 5 fills the pullback order once at 0.5% risk, with its own exit; the evening close leaves it alone', async () => {
+  let fc = pbScene([[U(10), 3820, 3822, 3810, 3812]]);
+  await experiment.run({ now: new Date(U(11, 20)), fetchDetail, fetchChart: fc });
+  assert.equal((await taState()).open.length, 0, 'waiting');
+  mem.delete('xv:sb:pend');   // the Superbot drops its own copy: Chart reader 5 follows on
+  const bars = [[U(10), 3820, 3822, 3810, 3812], [U(11), 3812, 3813, 3798, 3806]];
+  fc = async (sym, i) => (await yahoo({ 'GC=F': { hourly: [...Array.from({ length: 200 }, (_, k) => [U(9) - (200 - k) * HOUR, 3780, 3786, 3774, 3780]), [U(9), 3780, 3820, 3780, 3820], ...bars], price: bars[bars.length - 1][4] } })(sym, i));
+  await experiment.run({ now: new Date(U(12, 20)), fetchDetail, fetchChart: fc });
+  let ta = await taState();
+  assert.equal(ta.open.length, 1);
+  const p = ta.open[0];
+  assert.ok(p.own.pb && !p.extra && p.own.step && p.own.vol.sl0 === 3778);
+  assert.equal(p.entry, 3800);
+  assert.ok(p.risk_amount > 0 && p.risk_amount <= 50, `0.5% of $5,000, 1% at most: ${p.risk_amount}`);
+  bars.push([U(12), 3806, 3812, 3804, 3811], [U(13), 3811, 3812, 3806, 3810], [U(14), 3810, 3812, 3806, 3810], [U(15), 3810, 3812, 3806, 3810], [U(16), 3810, 3812, 3806, 3810]);
+  await experiment.run({ now: new Date(U(17, 5)), fetchDetail, fetchChart: fc });
+  ta = await taState();
+  assert.equal(ta.open.length, 1, 'in profit at 10 pm PKT, still open');
+  assert.equal(ta.open[0].sl, 3778, 'its stop is not moved either');
+});
+test('23 Dec: a pullback order that reaches its stop in the hour it fills is one booked loss, never an open trade', async () => {
+  const fc = pbScene([[U(10), 3820, 3822, 3770, 3775]]);
+  await experiment.run({ now: new Date(U(11, 20)), fetchDetail, fetchChart: fc });
+  await experiment.run({ now: new Date(U(11, 35)), fetchDetail, fetchChart: fc });
+  const ta = await taState();
+  assert.equal(ta.open.length, 0);
+  const c = ta.closed.filter((x) => x.own && x.own.pb);
+  assert.equal(c.length, 1);
+  assert.equal(c[0].reason, 'stop-loss');
+  assert.equal(ta.balance, Math.round((5000 + c[0].pnl) * 100) / 100);
+  assert.ok(c[0].pnl < 0);
+});
+test('23 Dec: orders from before the change are not taken; an order that never fills is cancelled; no extra trades', async () => {
+  let fc = pbScene([[U(10), 3820, 3822, 3770, 3775]], { t: U(7) });
+  await experiment.run({ now: new Date(U(11, 20)), fetchDetail, fetchChart: fc });
+  assert.equal((await taState()).closed.length, 0, 'older than the change');
+  fc = pbScene(Array.from({ length: 13 }, (_, k) => [U(10 + k), 3820, 3822, 3815, 3820]));
+  await experiment.run({ now: new Date(U(11, 20)), fetchDetail, fetchChart: fc });
+  await experiment.run({ now: new Date(U(23, 20)), fetchDetail, fetchChart: fc });
+  const s = await experiment.state();
+  assert.equal(s.bots.ta.open.filter((p) => p.own.pb).length, 0);
+  assert.ok(s.bots.ta.log.some((e) => /order cancelled/.test(e.why || '')));
+  assert.ok(experiment.NO_EXTRAS.includes('ta') && !s.quota.bots.ta && s.quota.bots.ta41);
+  assert.ok(![...s.bots.ta.open, ...s.bots.ta.closed].some((p) => p.extra));
 });

@@ -44,6 +44,7 @@ const brake = require('./brake');   // 17 Dec (user): A+ V1 losing-streak brake 
 const xmlive = require('./xmlive');
 const scalper = require('./scalper');
 const quota = require('./quota');
+const pullback = require('./pullback');   // 23 Dec: Chart reader 5's second setup
 const ask = require('./ask');
 const NAMES_EXP = { ta: 'Chart reader 5', ta41: 'Chart reader A+', usd: 'Dollar bot' };
 const chartread = require('./chartread');
@@ -100,6 +101,7 @@ const X = {
   ownSeen41: 'exp:ta41:own_seen',  // the same for version 2 (41 markets)
   scSeen: 'exp:sc:seen',           // hash market -> start time (ms) of the last 5-minute candle the scalper judged
   scState: 'exp:sc:state',         // { run, pause, day, dayStart, dayPnl }: its losing run, pause and daily stop
+  taPend: 'exp:ta:pb_pend',        // { orders, seen }: Chart reader 5's waiting pullback orders (23 Dec)
   quota: 'exp:quota',              // hash bot -> { day, own, extra }: today's trades for the daily target of 20 (quota.js)
   usdSeen: 'exp:usd:own_seen',     // hash market -> closing time (ms) of the last hourly candle the dollar bot judged itself
 };
@@ -112,6 +114,15 @@ const RULES_SC = { ...deskRules.riskRules(RULES, { riskPct: scalper.RULE.riskPct
 // the extra trades of the daily target (quota.js, user 10 Dec): 0.25% risk, any lot step between 0.1% and 0.5%
 // the Trading assistant keeps 1% (it is not one of the bots; user 17 Dec: "for all bots do 2% risk")
 const RULES_1PCT = { ...deskRules.riskRules(RULES, { riskPct: 1, maxOpenRisk: MAX_OPEN_RISK }), maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
+// 23 Dec (client Amir: 1% standard, 2% at most; "a middle ground between best setups and number of trades"): Chart reader 5 V1 trades
+// its own setups at 1% and the Superbot's 3x-candle pullbacks (pullback.js) at 0.5% instead of the daily target's extra trades,
+// which lost 94% over 2 years after costs. The smallest lot may round a trade up, to 2% / 1% at most.
+// Lab (ml-lab/out/audit/middle, $2,000, realistic costs): 6.7 trades a week, 2 years +153%, worst fall -17%; harsh costs +70% / -26%.
+const RULES_TA = { ...RULES_1PCT, maxPct: 2 };
+const PB_RISK = 0.5;
+const RULES_PB = { ...deskRules.riskRules(RULES, { riskPct: PB_RISK, maxOpenRisk: MAX_OPEN_RISK }), maxPct: 1, maxDailyLossPct: null, signalMaxAgeMinutes: 24 * 60 };
+const NO_EXTRAS = ['ta'];
+const isPb = (p) => !!(p.own && p.own.pb);   // a pullback trade: no 10 pm close and no close before news (as in the lab and the Superbot)
 const RULES_EXTRA = { ...RULES_X, targetPct: quota.EXTRA_RISK.riskPct, minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct, nearest: true };
 // the dollar bot's own hourly signal (10 Dec): 1.5 average candles of the hourly chart to the stop, then version 2's exit
 // (trailing 1.5 average candles behind the best price from +1R, stop to break-even at +1R), 48 hourly candles at most
@@ -322,6 +333,7 @@ async function run(opts = {}) {
       await db().set(X.meta, meta);
       if (flag !== 'usd_tp_off') removedNow = { ...(removedNow || {}), ...out };
     }
+    if (!meta.ta_mid) { meta = { ...meta, ta_mid: { from: isoOf(nowMs), risk: 1, pullback: PB_RISK, extras: false } }; await db().set(X.meta, meta); }
     const accts = await loadAccounts();
     const newsEv = await require('./assistant').calendar(nowMs).catch(() => []);   // ForexFactory high impact (news.js, 17 Dec)
     // XM's live spread (user 15 Dec): new trades open with it, sells close with it, the page shows open profit with it
@@ -353,7 +365,15 @@ async function run(opts = {}) {
     const trailMoves = [];
     const BRK = await brake.load(db, 'exp:brake', (b) => X.closed(b), brake.BOTS.filter((b) => BOTS.includes(b)));   // 17 Dec: losing streaks
     // version 2 reads the A+ markets (8 Dec night) plus any market where a trade is still open
-    const ownMkts = { ...own.V2, ...Object.fromEntries(ownOpen.map((x) => [x.p.own.mk, own.ALL[x.p.own.mk]]).filter(([, m]) => m)) };
+    // Chart reader 5's pullback orders: the Superbot (versions.js, which runs after this) finds them and keeps them in xv:sb:pend;
+    // each new one is copied here once and then followed on its own, so the 41 markets are not read twice.
+    const pbKeep = (await db().get(X.taPend)) || {}, pb0 = JSON.stringify(pbKeep), pbOrd = { ...(pbKeep.orders || {}) }, pbSeen = { ...(pbKeep.seen || {}) };
+    for (const [id, o] of Object.entries((await db().get('xv:sb:pend')) || {})) {
+      if (pbSeen[id] || !own.ALL[o.mk] || !(o.big >= pullback.MULT) || o.t + pullback.HOUR < Date.parse(meta.ta_mid.from)) continue;
+      pbSeen[id] = o.t; pbOrd[id] = o;
+    }
+    for (const [id, t] of Object.entries(pbSeen)) if (nowMs - t > 3 * 86400000) delete pbSeen[id];
+    const ownMkts = { ...Object.fromEntries(Object.values(pbOrd).map((o) => [o.mk, own.ALL[o.mk]])), ...own.V2, ...Object.fromEntries(ownOpen.map((x) => [x.p.own.mk, own.ALL[x.p.own.mk]]).filter(([, m]) => m)) };
     try { ownPx = await own.load({ fetchChart: opts.fetchChart, nowMs, markets: ownMkts, fine: [...new Set(ownOpen.map((x) => x.p.own.mk))] }); } catch (e) { ownPx = null; }
     for (const { b, p } of ownOpen) {
       const px = ownPx && ownPx[p.own.mk];
@@ -436,7 +456,7 @@ async function run(opts = {}) {
     // Same rule, own account; version 2 pays XM's spread as a share of the price on the markets version 1 does not trade.
     const judgeOwn = async (b, mk, m, tfName, tf, cand, px) => {
       const acct = accts[b], id = `${b === 'ta' ? 'own' : 'o41'}-${mk}-${tfName}-${cand.t}`, off = px.off || 0;
-      const riskUsd = round(accountNow(acct, marks).equity * RISK_PCT / 100, 2);
+      const riskUsd = round(accountNow(acct, marks).equity * (b === 'ta' ? 1 : RISK_PCT) / 100, 2);
       const jd0 = cand.none ? { none: cand.none } : own.judge(cand.window);
       const jd = jd0.take ? own.topDown(jd0, cand.window, px.hourly, cand.t, off) : jd0;
       const entry = { id, at: isoOf(cand.t), sym: m.symbol, market: m.name, side: jd.side || null, tf: tfName, edge: null, risk_usd: riskUsd, ...(jd.info ? { ta: jd.info } : {}) };
@@ -446,7 +466,7 @@ async function run(opts = {}) {
         invQ.push({ parent: b, mk, tf, tfName, t: cand.t, price: px.price, side: jd.side, stop: jd.stop ?? null, atr: jd.atr || chartread.atr(cand.window), why: jd.why, off: off || 0 });
       let why = jd.take ? null : jd.why;
       if (!why && b === 'ta41') why = own.skip41(m.group);                // the fix (8 Dec evening): no currencies
-      if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf && !p.extra)) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+      if (!why && acct.positions.some((p) => p.own && p.own.mk === mk && p.own.tf === tf && !p.extra && !isPb(p))) why = `a trade on the ${m.name} ${tfName} chart is still open`;
       if (!why) why = own.recheck(jd, px.price);
       if (!why && news.NO_ENTRY.includes(b)) why = news.blockWhy(mk, newsEv, nowMs, own.ALL);   // ForexFactory (17 Dec): A+ V1
       if (!why) why = session.blockWhy(mk, nowMs, b);   // market sessions (18 Dec)
@@ -461,7 +481,7 @@ async function run(opts = {}) {
       why = own.spreadCheck(jd, px.price, spread);                        // the fix (8 Dec evening): spread <= 10% of the stop
       if (why) return pass(why);
       const braked = BRK[b] != null && brake.on(BRK[b]);   // 17 Dec: after 3 losses in a row, 1% until a win
-      const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false, ...(braked ? { rules: RULES_1PCT } : {}) }, now);
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: jd.side, en: px.price, sl: jd.stop, tp: jd.target, spread, sellSpreadInRisk: false, ...(b === 'ta' ? { rules: RULES_TA } : braked ? { rules: RULES_1PCT } : {}) }, now);
       if (!size.ok) { stats[b].blocked++; writes.logs[b].push({ ...entry, act: 'blocked', why: size.why }); candidate(); return; }
       const p = { id, symbol: sym, market: m.name, direction: jd.side, volume: size.volume, entry: round(size.fill, dg),
         sl: round(jd.stop, dg), tp: null, target: b === 'ta' ? 'volatility' : 'trailing', risk_amount: round(size.riskAmount, 2), opened_at: isoOf(nowMs),
@@ -575,9 +595,49 @@ async function run(opts = {}) {
         }
       }
     }
+    // 4a0. Chart reader 5's pullback orders (23 Dec): filled as XM fills a limit (pullback.fillOf), 0.5% risk, Chart reader 5's exit
+    for (const [id, o] of Object.entries(pbOrd).sort((x, y) => x[1].t - y[1].t)) {
+      if (!pbOrd[id]) continue;
+      const px = ownPx && ownPx[o.mk], m = own.ALL[o.mk], acct = accts.ta;
+      if (!px) { if (nowMs > o.until + 6 * 3600000) delete pbOrd[id]; continue; }
+      const entry = { id: `own-P-${o.mk}-${o.t}`, at: isoOf(o.t + pullback.HOUR), sym: m.symbol, market: m.name, side: o.side, tf: 'H1', edge: null, pb: true };
+      const no = (act, why) => { writes.logs.ta.push({ ...entry, act, why }); };
+      let sym = m.symbol;
+      try { const r = await registry.ensure(m.symbol, { ref: o.limit }); if (r && r.symbol) sym = r.symbol; } catch (e) { /* sizeCore says so */ }
+      const dg = (INSTRUMENTS[sym] || {}).digits ?? 5, spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * o.limit, dg));
+      const f = pullback.fillOf(o, pullback.clean(px.hourly), nowMs, spread);
+      if (!f) continue;
+      delete pbOrd[id];
+      if (f.expired) { no('passed', 'the price did not come back to the limit level within 12 hours: order cancelled'); continue; }
+      const { t: ft, price, stopped } = f.fill, at = Math.min(ft + pullback.HOUR, nowMs);
+      if (acct.positions.some((p) => isPb(p) && p.own.mk === o.mk)) { no('passed', `the order filled, but a pullback trade on ${m.name} is still open`); continue; }
+      { const sw = session.blockWhy(o.mk, ft, 'ta'); if (sw) { no('passed', sw); continue; } }
+      if (!(o.s * (price - o.stop) > 0.2 * o.atr)) { no('passed', 'the order filled too close to the stop (under 0.2 of a normal candle)'); continue; }
+      const size = sizeCore(acct, marks, { sym, label: m.name, direction: o.side, en: price, sl: o.stop, tp: null, spread, sellSpreadInRisk: false, rules: RULES_PB }, now);
+      if (!size.ok) { stats.ta.blocked++; no('blocked', size.why); continue; }
+      const why = `${o.why}; filled at ${round(price, dg)}`, off = px.off || 0;
+      // opened_at = the end of the hour it filled in: the exit is walked from the next hourly bar
+      const p = { id: entry.id, symbol: sym, market: m.name, direction: o.side, volume: size.volume, entry: round(size.fill, dg), sl: round(o.stop, dg), tp: null, target: 'volatility',
+        risk_amount: round(size.riskAmount, 2), opened_at: isoOf(at), tf: 'H1', spread, edge: null, why,
+        own: { mk: o.mk, yahoo: m.yahoo, tf: 60, candle: isoOf(o.t + pullback.HOUR), ...(off ? { off } : {}), vol: { ...own.VOL, sl0: round(o.stop, dg), at: null, atr: Number(o.atr.toPrecision(8)) }, step: true,
+          pb: { big: o.big, limit: round(o.limit, dg), hi: round(o.h, dg), lo: round(o.l, dg), open: round(o.o, dg) } } };
+      stats.ta.taken++; Q.ta.own++;
+      writes.logs.ta.push({ ...entry, act: 'took', risk_usd: p.risk_amount, why, stop: p.sl, entry: p.entry });
+      if (stopped) {   // the hour it filled in also reached the stop: booked at once, never saved as open
+        const exit = o.s < 0 ? round(o.stop + spread, dg) : round(o.stop, dg), profit = round(pnl(sym, o.side, p.volume, p.entry, exit), 2);
+        acct.balance = round(acct.balance + profit, 2);
+        writes.closes.push({ b: 'ta', id: p.id, profit, fresh: true, rec: { ...p, exit, pnl: profit, reason: 'stop-loss', r: round(profit / p.risk_amount, 2), closed_at: isoOf(at), balance_after: acct.balance } });
+        continue;
+      }
+      acct.positions.push(p);
+      if (px.price != null) marks[p.id] = px.price;
+      writes.opens.push({ b: 'ta', p });
+    }
+
     // 4a. the daily target (quota.js): a bot behind schedule takes the best near misses of this run as extra trades
+    // (not Chart reader 5 since 23 Dec: NO_EXTRAS)
     const extraTaken = {};
-    for (const b of ['ta', 'ta41', 'usd']) {
+    for (const b of ['ta', 'ta41', 'usd'].filter((x) => !NO_EXTRAS.includes(x))) {
       let want = quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
       for (const c of quota.rank(ownCands[b])) {
         if (want <= 0) break;
@@ -601,7 +661,7 @@ async function run(opts = {}) {
       if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
       try {
         if (!(await ask.allowed(b, c.m.name, c.side, nowMs))) continue;
-        const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { why: c.why, dry: true }) : await ownExtra({ ...c, id: `${idOf(c)}-a` }, { rules: RULES_X, dry: true });
+        const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { why: c.why, dry: true }) : await ownExtra({ ...c, id: `${idOf(c)}-a` }, { rules: b === 'ta' ? RULES_TA : RULES_X, dry: true });
         if (!r.p) continue;
         const { extra, ...p0 } = r.p; void extra;
         const p = { ...p0, id: `${idOf(c)}-a`, asked: true, why: (c.why || '').replace(/^extra trade \(near miss[^)]*\): /, '') };
@@ -618,7 +678,7 @@ async function run(opts = {}) {
     if (eveDay != null && Number(await db().get(X.eve)) !== eveDay) {
       for (const b of BOTS) {
         const acct = accts[b];
-        const g = evening.greens(acct.positions, (p) => (marks[p.id] == null ? null : floatOf(p, marks[p.id])));
+        const g = evening.greens(acct.positions.filter((p) => !isPb(p)), (p) => (marks[p.id] == null ? null : floatOf(p, marks[p.id])));
         let sum = 0, nClose = 0, nBe = 0;
         for (const p of g) {
           const mk = marks[p.id], exit = p.direction === 'BUY' ? mk : round(mk + spreadOfPos(p), 8);
@@ -649,6 +709,7 @@ async function run(opts = {}) {
     for (const b of BOTS.filter((x) => news.CLOSE.includes(x))) {
       const acct = accts[b];
       for (const p of [...acct.positions]) {
+        if (isPb(p)) continue;
         const mkKey = (p.own || p.x || {}).mk, e = news.soon(mkKey, newsEv, nowMs, own.ALL), mk = marks[p.id];
         if (!e || mk == null || !(floatOf(p, mk) > 0)) continue;
         const exit = p.direction === 'BUY' ? mk : round(mk + spreadOfPos(p), 8);
@@ -704,6 +765,7 @@ async function run(opts = {}) {
     const judged = [...cards.map((c) => c.id), ...skip];
     if (judged.length) await db().zadd(X.done, ...judged.map((id) => ({ score: nowMs, member: id })));
     await db().zremrangebyscore(X.done, 0, nowMs - 3 * 86400000);
+    { const pb1 = { orders: pbOrd, seen: pbSeen }; if (JSON.stringify(pb1) !== pb0) await db().set(X.taPend, pb1); }
     if (Object.keys(ownSeenW).length) await db().hset(X.ownSeen, ownSeenW);
     if (Object.keys(ownSeen41W).length) await db().hset(X.ownSeen41, ownSeen41W);
     if (Object.keys(usdSeenW).length) await db().hset(X.usdSeen, usdSeenW);
@@ -907,7 +969,7 @@ async function state({ closedN = 300, logN = 150 } = {}) {
     scalper: { study: scalper.STUDY, rule: scalper.RULE, state: scState || null },
     // the daily target (quota.js): today's trades per bot, the rule
     quota: { daily: quota.DAILY, close_utc: '20:30', extra_risk_pct: quota.EXTRA_RISK.riskPct, today: quota.dayOf(Date.now()),
-      bots: Object.fromEntries(BOTS.map((b) => { const r = quota.fresh(qh && qh[b] ? parse(qh[b]) : null, Date.now()); return [b, { own: r.own, extra: r.extra, due: quota.due(Date.now()) }]; })) } };
+      bots: Object.fromEntries(BOTS.filter((b) => !NO_EXTRAS.includes(b)).map((b) => { const r = quota.fresh(qh && qh[b] ? parse(qh[b]) : null, Date.now()); return [b, { own: r.own, extra: r.extra, due: quota.due(Date.now()) }]; })) } };
 }
 
 // "Why this trade?": one of a chart reader's own trades redrawn for the page
@@ -923,4 +985,4 @@ async function explain({ bot, id, fetchChart, nowMs = Date.now() } = {}) {
   return explainTrade(p, { fetchChart, nowMs, mark: p.closed_at ? null : mark });
 }
 
-module.exports = { STOPPED, RULES_1PCT, floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };
+module.exports = { NO_EXTRAS, RULES_TA, RULES_PB, STOPPED, RULES_1PCT, floatOrNull, FOLLOWS_TP, BOTS, REMOVED, REMOVED_SC, CHART_READERS, START, START_BALANCE, X, dollarJudge, sizeFor, sizeCore, accountNow, exitOf, details, newCards, run, state, explain };

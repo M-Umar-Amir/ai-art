@@ -50,7 +50,8 @@ async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } =
   const kind = p.own.wave === 4 || p.own.wave === 2 ? p.own.wave : /wave 4/.test(wv.word) && n >= 3 ? 4 : 2;
   // the swings it counted: wave 2 entry = start of wave 1, top of wave 1, the pullback (wave 2) now;
   // wave 4 entry = start of wave 1, wave 1, wave 2, wave 3, the pullback (wave 4) now
-  const marks = kind === 4 && n >= 3 ? [[P[n - 3], '0'], [P[n - 2], '1'], [P[n - 1], '2'], [P[n], '3'], [zz.open, '4']]
+  // a large-candle pullback trade (23 Dec) has no wave count
+  const marks = p.own.pb ? [] : kind === 4 && n >= 3 ? [[P[n - 3], '0'], [P[n - 2], '1'], [P[n - 1], '2'], [P[n], '3'], [zz.open, '4']]
     : n >= 1 ? [[P[n - 1], '0'], [P[n], '1'], [zz.open, '2']] : [];
   const firstIdx = marks.length ? Math.min(...marks.map(([q]) => q.i)) : win.length - MIN_SHOWN;
   const from = Math.max(0, Math.min(firstIdx - BEFORE, win.length - MIN_SHOWN));
@@ -82,7 +83,7 @@ async function explainTrade(p, { fetchChart, nowMs = Date.now(), mark = null } =
     edge: p.edge ?? null, chance: p.p ?? null, volume: p.volume,
     decision: { t: candleT, index: decision, close: dg(win[win.length - 1][4]) },
     // what the bot read when it decided (stored with the trade), and the same reading redone now
-    readings: p.ta || null,
+    readings: p.ta || null, pb: p.own.pb || null, why: p.own.pb ? p.why : undefined,
     replay: { trend: tr.word, trend_why: tr.why, candle: cd.word, wave: wv.word, fib: wv.fib, same },
     wave1: wave1 == null ? null : dg(wave1), wave3: wave3 == null ? null : dg(wave3), atr: dg(atr),
     waves, fibo, zone, candles: shown, ema20: e20.slice(from).map(dg), ema50: e50.slice(from).map(dg), exit_index: exitIndex,
