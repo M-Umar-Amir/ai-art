@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#F9F9F9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#181A20">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/trade/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/favicon-192.png">
@@ -671,6 +670,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
 <link rel="stylesheet" href="/trade/ios.css">
 <link rel="stylesheet" href="/trade/look.css">
 <script src="/trade/ios.js" defer></script>
+<link rel="stylesheet" href="/trade/pro.css">
 </head>
 <body>
 
@@ -2104,7 +2104,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     $('msHero').innerHTML = `<div class="sig-hero">
       <div style="position:relative">
         <div class="lbl">${esc(bot ? (MS.bots.find((b) => b.b === bot) || {}).name || 'This bot' : 'All bots')}${mkt ? ` · ${esc(mkt)}` : ''} · ${esc(R.t)}</div>
-        <div class="big">${sgn(net)}</div>
+        <div class="big ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}">${sgn(net)}</div>
         <p class="line">${shut.length} trade${shut.length === 1 ? '' : 's'} closed ${esc(R.sub)}${shut.length ? `; ${won} won, ${lost} lost${won + lost ? ` (${Math.round(won / (won + lost) * 100)}% won)` : ''}` : ''}. After XM's spread.</p>
         <div class="chips">
           <span class="sig-chip">Entries: ${entries}</span>

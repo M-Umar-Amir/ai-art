@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#181A20">
 <title>Trade Desk · Insights</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230B0B0C%27/%3E%3Cpath d=%27M11 7h5l-5 18H6z%27 fill=%27%230A84FF%27/%3E%3Cpath d=%27M19 7h5l-5 18h-5z%27 fill=%27%235E5CE6%27/%3E%3C/svg%3E">
 <script>/* inside the desk's Insights tab */ if (/[?&]embed\b/.test(location.search) && window.parent !== window) document.documentElement.classList.add('embed');</script>
@@ -202,6 +201,7 @@ td .mini i{position:absolute;top:0;bottom:0}
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
+<link rel="stylesheet" href="/trade/pro.css">
 </head>
 <body>
 <div class="wrap" id="app">
@@ -364,7 +364,7 @@ td .mini i{position:absolute;top:0;bottom:0}
     return `<section><div class="hero">
       <div style="position:relative">
         <div class="lbl">All bots · ${esc(R.t)}</div>
-        <div class="big num">${sgn(tot)}</div>
+        <div class="big num ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}">${sgn(tot)}</div>
         <p class="line">${n} closed trade${n === 1 ? '' : 's'} ${esc(R.sub)}; ${w} won, ${l} lost${fl ? `, ${fl} flat` : ''}${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="chips">
           <span class="chip num">Open now: ${openN} trade${openN === 1 ? '' : 's'}${per.some((x) => x.b.open.some((p) => p.pnl != null)) ? `, ${sgn(openP)}` : ''}</span>

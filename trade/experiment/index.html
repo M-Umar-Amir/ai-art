@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#F9F9F9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#181A20">
 <title>Trade Desk · Experiment</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230B0B0C%27/%3E%3Cpath d=%27M11 7h5l-5 18H6z%27 fill=%27%23e2621c%27/%3E%3Cpath d=%27M19 7h5l-5 18h-5z%27 fill=%27%23257de0%27/%3E%3C/svg%3E">
 <link rel="preload" href="/trade/fonts/saira-italic-cond.woff2" as="font" type="font/woff2" crossorigin>
@@ -557,6 +556,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
 <link rel="stylesheet" href="/trade/ios.css">
 <link rel="stylesheet" href="/trade/look.css">
 <script src="/trade/ios.js" defer></script>
+<link rel="stylesheet" href="/trade/pro.css">
 </head>
 <body>
 <section class="login" id="login" hidden>
@@ -1018,7 +1018,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const f = botFacts(b), D = f.d, chg = D.equity - f.start;
     const row = (p) => `<li class="v3-trade"><div><div class="t1"><span class="${p.direction === 'BUY' ? 'pos' : 'neg'}">${side(p.direction)}</span> ${esc(p.market || p.symbol)}${p.extra ? ' <span class="pill">extra</span>' : ''}</div>
         <div class="t2">${p.volume} lots at ${apx(p.entry)} · ${p.sl == null ? 'no stop' : `stop ${apx(p.sl)}`} · ${esc(p.tf || '')} · ${when(p.opened_at)}</div></div>
-        <div class="pl ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</div><button class="why-btn sm" type="button" data-why="${esc(p.id)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
+        <div class="pl ${tone(p.pnl)}">${p.pnl == null ? '–' : usd(p.pnl, true)}</div><button class="why-btn sm" type="button" data-why="${esc(p.id)}" data-whyb="${b}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button></li>`;
     const ACTW = { took: 'took it', 'took-extra': 'extra trade', blocked: 'held back', 'extra-blocked': 'held back', passed: 'passed', 'no-score': 'no reading' };
     const recent = (D.log || []).filter((e) => e.act !== 'extra-blocked').slice(0, 5);
     return `<article class="card bot hero v3" style="--c:${COLOR[b]}" aria-labelledby="h-${b}">
@@ -1804,6 +1804,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   $('bots').addEventListener('click', whyFromCard);
   $('fam').addEventListener('click', whyFromCard);
   $('others').addEventListener('click', whyFromCard);
+  document.addEventListener('click', (e) => { const btn = e.target.closest('[data-whyb]'); if (btn) openWhy(btn.dataset.whyb, btn.dataset.why); });   // 23 Dec: "See why" on a bot card's open trades did nothing
   document.querySelector('.trades-head .seg').addEventListener('click', (e) => {   // delegated: the family tabs rebuild these buttons
     const b = e.target.closest('[data-bot]'); if (!b) return;
     bot = b.dataset.bot; shown = 25;
@@ -1855,7 +1856,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     box.innerHTML = `<div class="lk-hero">
       <div style="position:relative">
         <div class="lbl">${FAM === 'ewp' ? 'EWP Udemy' : FAM === 'sb' ? 'Superbot' : FAM ? `${esc(FAMS[FAM])} · every version` : 'All bots'} · Since Mon 2pm</div>
-        <div class="big2">${usd(tot, true)}</div>
+        <div class="big2 ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}">${usd(tot, true)}</div>
         <p class="line">${n} closed trade${n === 1 ? '' : 's'} since ${esc(from)}, the Signals tab's start; ${w} won, ${l} lost${fl ? `, ${fl} flat` : ''}${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="lk-chips">
           <span class="lk-chip">Open now: ${openN} trade${openN === 1 ? '' : 's'}${rows.some((r) => r.openKnown) ? `, ${usd(openP, true)}` : ''}</span>
@@ -2839,7 +2840,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const xb = XV && Object.keys(XV.bots).find((k) => XV.bots[k] === B);
     balChart($(id), { name: B.name || xb, start: B.start, t0: Date.parse(B.started_at || (XV.meta && XV.meta.started_at) || new Date().toISOString()),
       from: FAM && FROM_FAM[FAM], closed: B.closed, balance: typeof B.balance === 'number' ? B.balance : undefined, equity: B.equity,
-      color: id === 'sbChart' ? '#FF375F' : COLOR[xb] || 'var(--c-ta)', gradient: id === 'sbChart', link: (c) => (xb && c.id ? `xv:${xb}:${c.id}` : null) });
+      color: id === 'sbChart' ? 'var(--c-ta)' : COLOR[xb] || 'var(--c-ta)', gradient: false, link: (c) => (xb && c.id ? `xv:${xb}:${c.id}` : null) });
   }
   // take profit on a V3 trade: half (the rest keeps running) or full; asks first, says so when the trade is losing
   // 15 Dec (user: "$3 profit shown, a loss booked"): asks the server what it would book now at XM's live bid/ask, spread
