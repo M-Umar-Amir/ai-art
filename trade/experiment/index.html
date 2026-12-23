@@ -1149,81 +1149,157 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const FROM_FAM = { c5: FROM_MON, ap: FROM_MON, usd: FROM_MON };
   function balChart(box, o) {
     if (!box) return;
+    box._o = o;
     const all = (o.closed || []).filter((c) => typeof c.pnl === 'number' && c.closed_at).sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at));
     const endBal = typeof o.balance === 'number' ? o.balance : o.start + all.reduce((a, c) => a + c.pnl, 0);
-    const t0 = o.from && o.from > o.t0 ? o.from : o.t0;
+    const now = Date.now(), base0 = o.from && o.from > o.t0 ? o.from : o.t0;
+    const t0 = BAL_DAYS[balRange] ? Math.max(base0, now - BAL_DAYS[balRange] * 864e5) : base0, cut = t0 > o.t0;
     const cl = all.filter((c) => Date.parse(c.closed_at) >= t0);
-    const start = Math.round((o.from && o.from > o.t0 ? endBal - cl.reduce((a, c) => a + c.pnl, 0) : o.start) * 100) / 100;
+    const start = Math.round((cut ? endBal - cl.reduce((a, c) => a + c.pnl, 0) : o.start) * 100) / 100;
     const pts = [[t0, start, null]];
     let bal = start;
     for (const c of cl) { bal += c.pnl; pts.push([Math.max(t0, Date.parse(c.closed_at)), Math.round(bal * 100) / 100, c]); }
-    const eq = typeof o.equity === 'number' ? o.equity : bal;
-    const now = Date.now(), t1 = Math.max(now, t0 + 3600000);
-    const W = Math.max(280, box.clientWidth), H = box.clientHeight || 240, small = W < 560;
-    const pad = { l: 64, r: 14, t: 12, b: 28 };
+    const eq = typeof o.equity === 'number' ? o.equity : bal, t1 = Math.max(now, t0 + 3600000);
+    const W = Math.max(280, box.clientWidth), H = box.clientHeight || 340, small = W < 560, money = (v) => usd(v).replace('.00', '');
+    // price axis on the right, like an exchange chart; the strip under the line is the profit or loss of each day
+    const pad = { l: 8, r: small ? 58 : 72, t: 16, b: 24 }, barH = small ? 40 : 56, gap = 14, yb = H - pad.b, plotB = yb - barH - gap;
     let lo = Math.min(...pts.map((p) => p[1]), eq), hi = Math.max(...pts.map((p) => p[1]), eq);
-    const span = Math.max(start * 0.02, hi - lo); lo -= span * 0.2; hi += span * 0.2;
-    const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
-    const y = (v) => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
-    const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((st) => (hi - lo) / st <= 5) || 5000;
+    const span = Math.max(start * 0.01, hi - lo); lo -= span * 0.12; hi += span * 0.12;
+    const x = (t) => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r), xInv = (px) => t0 + (px - pad.l) / (W - pad.l - pad.r) * (t1 - t0);
+    const y = (v) => pad.t + (hi - v) / (hi - lo) * (plotB - pad.t), xr = W - pad.r;
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((st) => (hi - lo) / st <= 5) || 5000;
     let grid = '';
-    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${usd(v).replace('.00', '')}</text>`;
-    const ticks = [t0, t0 + (t1 - t0) / 2, t1].map((t, i) => (i === 1 && small ? '' : `<text x="${x(t)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="12" fill="var(--text-2)">${i === 2 ? 'Now' : when(new Date(t).toISOString())}</text>`)).join('');
-    let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) grid += `<line x1="${pad.l}" x2="${xr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>${Math.abs(y(v) - y(eq)) < 15 ? '' : `<text x="${xr + 8}" y="${y(v) + 4}" font-size="12" fill="var(--text-2)">${money(v)}</text>`}`;
+    // time axis: whole days (or hours on the 1-day view)
+    const days = (t1 - t0) / 864e5, H1 = 3600e3, every = days <= 1.2 ? 6 * H1 : Math.max(1, Math.ceil(days / (small ? 3 : 8))) * 24 * H1;
+    const d0 = new Date(t0); d0.setHours(0, 0, 0, 0);
+    for (let t = d0.getTime(); t < t1; t += every) {
+      const px = x(t); if (px < pad.l + 18 || px > xr - 18) continue;
+      const d = new Date(t), lab = every < 24 * H1 && d.getHours() ? d.toLocaleTimeString([], { hour: 'numeric' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+      grid += `<line x1="${px}" x2="${px}" y1="${pad.t}" y2="${yb}" stroke="var(--grid)"/><text x="${px}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--text-2)">${esc(lab)}</text>`;
+    }
+    const bk = new Map(), size = days <= 1.2 ? 2 * H1 : 24 * H1;
+    for (const p of pts.slice(1)) { const d = new Date(p[0]); if (size === 24 * H1) d.setHours(0, 0, 0, 0); else d.setHours(Math.floor(d.getHours() / 2) * 2, 0, 0, 0); bk.set(d.getTime(), (bk.get(d.getTime()) || 0) + p[2].pnl); }
+    const bm = Math.max(1, ...[...bk.values()].map(Math.abs));
+    const bars = [...bk].map(([t, v]) => { const a = Math.max(pad.l, x(t)), b = Math.min(xr, x(t + size)), g = Math.min(3, (b - a) * .15), h = Math.max(2, Math.abs(v) / bm * barH), w = Math.min(44, Math.max(2, b - a - 2 * g));
+      return `<rect x="${((a + b) / 2 - w / 2).toFixed(1)}" y="${(yb - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${v >= 0 ? 'var(--green)' : 'var(--red)'}" opacity=".55"/>`; }).join('');
+    let d = `M${x(pts[0][0]).toFixed(1)},${y(pts[0][1]).toFixed(1)}`;
     for (let i = 1; i < pts.length; i++) d += `H${x(pts[i][0]).toFixed(1)}V${y(pts[i][1]).toFixed(1)}`;
     d += `H${x(now).toFixed(1)}`;
-    const c0 = o.color || 'var(--c-ta)', line = o.gradient ? 'url(#sbLine)' : c0;
-    const r = small ? 4 : 4.5;
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}
-      ${o.gradient ? '<defs><linearGradient id="sbLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#FF9F0A"/><stop offset=".45" stop-color="#FF375F"/><stop offset=".75" stop-color="#BF5AF2"/><stop offset="1" stop-color="#64D2FF"/></linearGradient></defs>' : ''}
-      <path d="${d}V${y(lo)}H${x(t0)}Z" fill="color-mix(in srgb, ${o.gradient ? '#FF375F' : c0} 12%, transparent)" stroke="none"/>
-      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-width="1.5" stroke-dasharray="4 4"/>
-      <text x="${W - pad.r - 4}" y="${eq >= start ? y(start) + 16 : y(start) - 7}" text-anchor="end" font-size="12" fill="var(--text-2)" paint-order="stroke" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round">${o.from && o.from > o.t0 ? 'Mon 2pm ' : 'Start '}${usd(start).replace('.00', '')}</text>
-      <path d="${d}" fill="none" stroke="${line}" stroke-width="${o.gradient ? 3 : 2.5}" stroke-linejoin="round"${o.gradient ? ' style="filter:drop-shadow(0 0 6px rgba(255,55,95,.6))"' : ''}/>
-      <line class="hxh" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--text-2)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
-      ${pts.slice(1).map((p, i) => { const k = o.link ? o.link(p[2]) : null;
-        return `<circle class="bdot" data-i="${i}" cx="${x(p[0]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="${r}" fill="${p[2].pnl > 0 ? 'var(--green)' : p[2].pnl < 0 ? 'var(--red)' : 'var(--text-2)'}" stroke="var(--surface)" stroke-width="1.5"${k ? ' data-k="1"' : ''}><title>${esc(`${p[2].market || p[2].symbol} ${side(p[2].direction)} ${usd(p[2].pnl, true)}`)}</title></circle>`; }).join('')}
-      <circle cx="${x(now)}" cy="${y(eq)}" r="5" fill="${o.gradient ? '#64D2FF' : c0}" stroke="var(--surface)" stroke-width="2"/>
-      ${ticks}</svg>
-      ${cl.length ? '' : '<div class="chart-empty">No closed trades yet. A dot appears when the first trade closes.</div>'}`;
-    box.setAttribute('aria-label', `${o.name}: balance ${o.from && o.from > o.t0 ? `since ${when(new Date(t0).toISOString())}` : 'since it started'}, ${usd(start)} to ${usd(bal)} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
-    const tip = box.parentElement && box.parentElement.querySelector('.bal-tip');
-    const idle = cl.length ? `Hover a dot to see that trade${o.link ? '; click it to open the trade' : ''}.` : '';
-    if (tip) tip.innerHTML = esc(idle);
-    const svg = box.querySelector('svg'), xh = box.querySelector('.hxh'), dots = [...box.querySelectorAll('.bdot')];
+    const c0 = 'var(--c-ta)', gid = `bg-${box.id}`, r = pts.length > 60 || small ? 2.75 : 3.5;
+    const tag = (cls, fill, ink) => `<g class="${cls}" visibility="hidden"><rect x="${xr + 1}" width="${pad.r - 2}" height="20" rx="3" fill="${fill}"/><text x="${xr + 7}" font-size="12" font-weight="600" fill="${ink}"></text></g>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:${c0};stop-opacity:.34"/><stop offset="1" style="stop-color:${c0};stop-opacity:0"/></linearGradient></defs>
+      ${grid}${bars}<text x="${xr + 8}" y="${yb - barH / 2 + 4}" font-size="11" fill="var(--text-2)">${size === 24 * H1 ? 'Per day' : 'Per 2 h'}</text>
+      <path d="${d}V${plotB}H${x(t0)}Z" fill="url(#${gid})"/>
+      <line x1="${pad.l}" x2="${xr}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-dasharray="2 4"/>
+      <text x="${xr - 6}" text-anchor="end" y="${eq >= start ? Math.min(plotB + 10, y(start) + 15) : y(start) - 6}" font-size="12" fill="var(--text-2)" paint-order="stroke" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round">Start ${money(start)}</text>
+      <path d="${d}" fill="none" stroke="${c0}" stroke-width="2" stroke-linejoin="round"/>
+      ${pts.slice(1).map((p, i) => `<circle class="bdot" data-i="${i}" cx="${x(p[0]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="${r}" fill="${p[2].pnl > 0 ? 'var(--green)' : p[2].pnl < 0 ? 'var(--red)' : 'var(--text-2)'}" stroke="var(--surface)"/>`).join('')}
+      <line x1="${pad.l}" x2="${xr}" y1="${y(eq)}" y2="${y(eq)}" stroke="${c0}" stroke-dasharray="3 3" opacity=".7"/>
+      <rect x="${xr + 1}" y="${y(eq) - 10}" width="${pad.r - 2}" height="20" rx="3" fill="var(--accent)"/><text x="${xr + 7}" y="${y(eq) + 4}" font-size="12" font-weight="600" fill="#fff">${small || eq >= 10000 ? '$' + Math.round(eq).toLocaleString('en-US') : usd(eq)}</text>
+      <line class="hxh" y1="${pad.t}" y2="${yb}" stroke="var(--text-2)" stroke-dasharray="3 3" visibility="hidden"/><line class="hxv" x1="${pad.l}" x2="${xr}" stroke="var(--text-2)" stroke-dasharray="3 3" visibility="hidden"/>
+      ${tag('hxt', '#474D57', '#fff')}</svg>
+      ${cl.length ? '' : `<div class="chart-empty">No trades closed ${balRange === 'all' ? 'yet. A dot appears when the first one closes' : 'in this period'}.</div>`}`;
+    box.setAttribute('aria-label', `${o.name}: balance ${cut ? `since ${when(new Date(t0).toISOString())}` : 'since it started'}, ${usd(start)} to ${usd(bal)} over ${cl.length} closed trade${cl.length === 1 ? '' : 's'}.`);
+    const tip = box.parentElement && box.parentElement.querySelector('.bal-tip'), ch = bal - start;
+    const idle = `<div class="t1"><span class="${tone(ch)}">${usd(ch, true)}</span> (${ch >= 0 ? '+' : '−'}${Math.abs(ch / start * 100).toFixed(2)}%)</div><div>${cl.length} closed trade${cl.length === 1 ? '' : 's'} in this view</div>${cl.length ? `<div>${matchMedia('(hover:none)').matches ? 'Tap' : 'Point at'} a dot to see its trade</div>` : ''}`;
+    if (tip) tip.innerHTML = idle;
+    const svg = box.querySelector('svg'), xh = box.querySelector('.hxh'), xv = box.querySelector('.hxv'), xt = box.querySelector('.hxt'), dots = [...box.querySelectorAll('.bdot')];
     let on = null;
-    const show = (i) => {
-      if (on === i) return;
-      if (on != null && dots[on]) dots[on].setAttribute('r', r);
-      on = i;
-      if (i == null) { xh.setAttribute('visibility', 'hidden'); if (tip) tip.innerHTML = esc(idle); return; }
-      const p = pts[i + 1], c = p[2], px = x(p[0]);
-      dots[i].setAttribute('r', r + 2.5);
-      xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+    const cross = (px, v) => {
+      for (const e of [xh, xv, xt]) e.setAttribute('visibility', px == null ? 'hidden' : 'visible');
+      if (px == null) return;
+      xh.setAttribute('x1', px); xh.setAttribute('x2', px); xv.setAttribute('y1', y(v)); xv.setAttribute('y2', y(v));
+      xt.firstElementChild.setAttribute('y', y(v) - 10); xt.lastElementChild.setAttribute('y', y(v) + 4); xt.lastElementChild.textContent = small ? '$' + Math.round(v).toLocaleString('en-US') : usd(v);
+    };
+    const show = (i, px) => {
+      if (on != null && on !== i && dots[on]) dots[on].setAttribute('r', r);
+      const same = on === i; on = i;
+      if (i == null) {
+        if (px == null || px < pad.l || px > xr) { cross(null); if (tip) tip.innerHTML = idle; return; }
+        const t = xInv(px); let v = start; for (const p of pts) { if (p[0] <= t) v = p[1]; else break; }   // between dots: the balance at that moment
+        cross(px, v); if (tip) tip.innerHTML = `<div class="t1">${usd(v)}</div><div>${esc(when(new Date(t).toISOString()))}</div>`;
+        return;
+      }
+      if (same) return;
+      const p = pts[i + 1], c = p[2];
+      dots[i].setAttribute('r', r + 3); dots[i].parentNode.insertBefore(dots[i], xh); cross(x(p[0]), p[1]);
       if (!tip) return;
       const held = c.opened_at ? Math.round((Date.parse(c.closed_at) - Date.parse(c.opened_at)) / 60000) : null;
       const dur = held == null ? '' : held < 60 ? `${held} min` : held < 2880 ? `${(held / 60).toFixed(held < 600 ? 1 : 0)} h` : `${Math.round(held / 1440)} days`;
-      tip.innerHTML = `<div class="t1">${esc(c.market || c.symbol)} · ${side(c.direction)}${c.part ? ' (part)' : ''} · <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span></div>
-        <div>${c.opened_at ? `${esc(when(c.opened_at))} → ` : ''}${esc(when(c.closed_at))}${dur ? ` (${dur})` : ''}</div>
-        <div>${c.entry != null ? `In ${apx(c.entry)}` : ''}${c.exit != null ? ` → out ${apx(c.exit)}` : ''}${c.volume != null ? ` · ${c.volume} lots` : ''}${c.reason ? ` · ${esc(plainWhy(String(c.reason)).slice(0, 48))}` : ''}</div>
-        <div>Balance after <b>${usd(p[1])}</b> (${usd(p[1] - start, true)})</div>`;
+      tip.innerHTML = `<div class="t1">${esc(c.market || c.symbol)} · ${side(c.direction)}${c.part ? ' (part)' : ''} <span class="${tone(c.pnl)}">${usd(c.pnl, true)}</span></div>
+        <div>${c.entry != null ? `In ${apx(c.entry)}` : ''}${c.exit != null ? ` → out ${apx(c.exit)}` : ''}${c.volume != null ? ` · ${c.volume} lots` : ''}</div>
+        <div>Closed ${esc(when(c.closed_at))}${dur ? `, held ${dur}` : ''}</div>
+        <div>Balance after <b>${usd(p[1])}</b></div>${o.link ? '<div class="go">Click to open</div>' : ''}`;
     };
+    const at = (ev) => { const rc = svg.getBoundingClientRect(); return [(ev.clientX - rc.left) * (W / rc.width), (ev.clientY - rc.top) * (H / rc.height)]; };
     // the dot nearest the pointer (across and up-down, so trades that closed together can each be reached)
-    const near = (ev) => {
-      const rc = svg.getBoundingClientRect(), px = (ev.clientX - rc.left) * (W / rc.width), py = (ev.clientY - rc.top) * (H / rc.height);
-      if (px < pad.l - 8 || !dots.length) return null;
+    const near = ([px, py]) => {
+      if (!dots.length || px > xr + 8) return null;
       let best = null, bd = Infinity;
       pts.slice(1).forEach((p, i) => { const dx = x(p[0]) - px, dy = (y(p[1]) - py) * 0.6, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = i; } });
-      return Math.sqrt(bd) <= 28 ? best : null;
+      return Math.sqrt(bd) <= (small ? 28 : 18) ? best : null;
     };
     let tapShown = false;
-    svg.addEventListener('pointermove', (ev) => show(near(ev)));
-    svg.addEventListener('pointerdown', (ev) => { const i = near(ev); tapShown = ev.pointerType !== 'mouse' && i !== on; show(i); });
+    svg.addEventListener('pointermove', (ev) => { const q = at(ev); show(near(q), q[0]); });
+    svg.addEventListener('pointerdown', (ev) => { const q = at(ev), i = near(q); tapShown = ev.pointerType !== 'mouse' && i !== on; show(i, q[0]); });
     svg.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') show(null); });
     // click (or a second tap on a phone) opens the trade being shown
     svg.addEventListener('click', () => { if (tapShown || on == null || !o.link) return; const k = o.link(pts[on + 1][2]); if (k) openTrade(k); });
-    svg.style.cursor = cl.length && o.link ? 'pointer' : '';
+    svg.style.cursor = 'crosshair';
   }
+  // ---- exchange layout (23 Dec, user: "layout bhi binance style"): every bot card becomes summary strip -> chart -> tabs.
+  // It rearranges the cards the renderers above already make, so their contents and buttons stay the same.
+  const BAL_DAYS = { d1: 1, d3: 3, d7: 7 }, PX_TAB = {};
+  let balRange = 'all'; try { balRange = localStorage.getItem('tdBalRange') || 'all'; } catch (e) { /* private browsing */ }
+  const pxRanges = () => `<div class="seg px-range" role="group" aria-label="Period">${[['d1', '1 day'], ['d3', '3 days'], ['d7', '7 days'], ['all', 'All']].map(([k, w]) => `<button type="button" data-balr="${k}" aria-pressed="${k === balRange}">${w}</button>`).join('')}</div>`;
+  function proCard(art) {
+    const main = art.querySelector('.hero-main'), sideEl = art.querySelector('.hero-side'); if (!main || !sideEl) return;
+    const key = art.getAttribute('aria-labelledby'), mk = (c, tag = 'div') => { const n = document.createElement(tag); n.className = c; return n; };
+    const head = mk('px-head'), id = mk('px-id'), about = mk('px-about');
+    const bh = main.querySelector('.bot-head'), nm = bh.querySelector('.bot-name'), eye = bh.querySelector('.eyebrow');
+    id.append(nm); if (eye) about.append(eye); for (const p of [...bh.querySelectorAll(':scope > .pill')]) if (!/^Started with/.test(p.textContent.trim())) id.append(p);   // the start money is in the line under the value
+    head.append(id, main.querySelector('.o2'), main.querySelector('dl.stats'));
+    const parts = main.querySelector('.sb-parts'), risk = main.querySelector('.dbg-strip');
+    const chart = sideEl.querySelector('.o6'); chart.className = 'px-chart'; chart.removeAttribute('style');
+    const bhd = chart.querySelector('.bal-head'); bhd.firstElementChild.innerHTML = '<h3 class="mini">Balance</h3>'; bhd.insertAdjacentHTML('beforeend', pxRanges());
+    const panels = [...sideEl.querySelectorAll(':scope > .v3-sec')].map((s) => { const h = s.querySelector('h3'); const t = !h || /^MT5/.test(h.textContent.trim()) ? 'MT5 account' : h.textContent.trim(); const hd = s.querySelector('.v3-head');
+      if (hd && hd.children.length === 1) hd.classList.add('sr'); return [t.replace('Waiting pullback orders', 'Waiting orders').replace('Latest decisions', 'Decisions'), s]; });
+    if (risk && panels[0]) panels[0][1].prepend(risk);
+    for (const p of bh.querySelectorAll('.sub')) p.dataset.fold = '1';   // shown whole in its own tab
+    about.append(...bh.firstElementChild.childNodes); bh.remove(); about.append(...main.childNodes);
+    for (const e of [...about.children]) if (!e.textContent.trim()) e.remove();
+    if (parts) parts.remove();
+    if (about.textContent.trim()) panels.push(['About this bot', about]);
+    const name = (t) => t.replace(/ \(\d+\)$/, ''), cur = panels.some(([t]) => name(t) === PX_TAB[key]) ? PX_TAB[key] : name(panels[0][0]);
+    const nav = mk('px-tabs'); nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', 'Details');
+    panels.forEach(([t, el], i) => {
+      const on = name(t) === cur, b = document.createElement('button'), pid = `px-${key}-${i}`;
+      b.type = 'button'; b.textContent = t; b.dataset.px = name(t); b.id = `${pid}-t`; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(on)); b.setAttribute('aria-controls', pid); b.tabIndex = on ? 0 : -1;
+      const box = mk('px-panel'); box.id = pid; box.setAttribute('role', 'tabpanel'); box.setAttribute('aria-labelledby', b.id); box.hidden = !on; box.append(el); nav.append(b); panels[i][2] = box;
+    });
+    main.remove(); sideEl.remove(); art.classList.add('px');
+    art.append(...[head, parts, chart, nav, ...panels.map((p) => p[2])].filter(Boolean));
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-px]');
+    if (t) {
+      const art = t.closest('article'); PX_TAB[art.getAttribute('aria-labelledby')] = t.dataset.px;
+      for (const b of art.querySelectorAll('[data-px]')) { const on = b === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; document.getElementById(b.getAttribute('aria-controls')).hidden = !on; }
+      return;
+    }
+    const g = e.target.closest('[data-balr]');
+    if (g) {
+      balRange = g.dataset.balr; try { localStorage.setItem('tdBalRange', balRange); } catch (err) { /* private browsing */ }
+      for (const b of document.querySelectorAll('[data-balr]')) b.setAttribute('aria-pressed', String(b.dataset.balr === balRange));
+      for (const c of document.querySelectorAll('.hero-chart')) if (c._o) balChart(c, c._o);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    const t = e.target.closest && e.target.closest('[data-px]'); if (!t || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const l = [...t.parentNode.children], n = l[(l.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1) + l.length) % l.length]; e.preventDefault(); n.click(); n.focus();
+  });
 
   // ---- the chart reader's balance in dollars, with what each step was ----
   function drawHero(b) {
@@ -1665,7 +1741,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('whyBody').innerHTML = `<div style="display:grid;gap:24px">${whyFacts(b, x, t)}
       ${legacy ? '' : `<div class="why-chart" id="whyChart" role="img"></div>
       <div class="why-legend" aria-hidden="true">
-        <span><svg width="22" height="14"><rect x="3" y="2" width="6" height="10" rx="1" fill="var(--surface)" stroke="var(--text-2)"/><rect x="13" y="2" width="6" height="10" rx="1" fill="var(--text-2)"/></svg>Candles: hollow went up, filled went down</span>
+        <span><svg width="22" height="14"><rect x="3" y="2" width="6" height="10" rx="1" fill="var(--surface)" stroke="var(--green)"/><rect x="13" y="2" width="6" height="10" rx="1" fill="var(--red)"/></svg>Candles: green hollow went up, red filled went down</span>
         <span><svg width="22" height="14"><path d="M1 11 L8 3 L14 9 L21 2" fill="none" stroke="var(--x-wave)" stroke-width="2"/></svg>Waves it counted, at their true highs and lows</span>
         ${x.zone ? `<span><svg width="22" height="14"><rect x="1" y="3" width="20" height="8" fill="var(--x-wave)" opacity=".16"/><line x1="1" x2="21" y1="3" y2="3" stroke="var(--x-wave)" stroke-dasharray="3 3"/><line x1="1" x2="21" y1="11" y2="11" stroke="var(--x-wave)" stroke-dasharray="3 3"/></svg>Golden zone (${zPct(x.zone.z[0])}–${zPct(x.zone.z[1])}% of wave ${x.kind === 4 ? 3 : 1})</span>` : ''}
         <span><svg width="22" height="14"><line x1="1" y1="7" x2="21" y2="7" stroke="var(--x-stop)" stroke-width="2" stroke-dasharray="6 4"/></svg>Stop</span>
@@ -1719,7 +1795,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const line = (arr, dash) => { const pts = arr.map((v, i) => (v == null ? null : `${X(i).toFixed(1)},${Y(v).toFixed(1)}`)).filter(Boolean); return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--text-2)" stroke-width="1.5" ${dash ? `stroke-dasharray="${dash}"` : ''} opacity=".8"/>` : ''; };
     const bw = Math.max(1, Math.min(10, slot * 0.6));
     const candles = C.map(([, o, h, l, c], i) => { const up = c >= o, top = Y(Math.max(o, c)), bh = Math.max(1, Math.abs(Y(o) - Y(c)));
-      return `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(h)}" y2="${Y(l)}" stroke="var(--text-2)"/><rect x="${X(i) - bw / 2}" y="${top}" width="${bw}" height="${bh}" rx="1" fill="${up ? 'var(--surface)' : 'var(--text-2)'}" stroke="var(--text-2)"/>`; }).join('');
+      return `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(h)}" y2="${Y(l)}" stroke="${up ? 'var(--green)' : 'var(--red)'}"/><rect x="${X(i) - bw / 2}" y="${top}" width="${bw}" height="${bh}" rx="1" fill="${up ? 'var(--surface)' : 'var(--red)'}" stroke="${up ? 'var(--green)' : 'var(--red)'}"/>`; }).join('');
     const levels = L.map((l) => `<line x1="${bx}" x2="${W - pad.r + 4}" y1="${Y(l.v)}" y2="${Y(l.v)}" stroke="${l.c}" stroke-width="2" ${l.dash ? `stroke-dasharray="${l.dash}"` : ''}/>
       <text x="${W - pad.r + 10}" y="${l.y}" font-size="12" font-weight="700" fill="var(--text)">${l.n}</text>`).join('');
     const entryDot = `<circle cx="${bx}" cy="${Y(x.entry)}" r="5" fill="var(--text)" stroke="var(--surface)" stroke-width="2"/>`;
@@ -1844,7 +1920,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     } else if (XV) {
       for (const b of XV.order.filter((x) => XV.bots[x] && x !== 'c5v3' && x !== 'sb' && x !== 'sbn' && x !== 'ewp' && !/^tp/.test(x))) xv(b, `xvh-${b}`);
     }
-    if (!rows.length) { box.hidden = true; return; }
+    if (!rows.length || (FAM && rows.length === 1)) { box.hidden = true; return; }   // one version: its own card says it all
     const tot = rows.reduce((a, r) => a + r.sum, 0), n = rows.reduce((a, r) => a + r.n, 0), w = rows.reduce((a, r) => a + r.w, 0), l = rows.reduce((a, r) => a + r.l, 0), fl = Math.max(0, n - w - l);
     const openN = rows.reduce((a, r) => a + r.openN, 0), openP = rows.reduce((a, r) => a + r.openP, 0);
     const ranked = rows.slice().sort((a, b) => b.pct - a.pct), active = ranked.filter((r) => r.n), best = active[0], worst = active[active.length - 1];
@@ -2012,7 +2088,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       grid: { vertLines: { visible: false }, horzLines: { color: cssv('--sep') } }, rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
       timeScale: { borderVisible: false, timeVisible: d.tf !== 'D1', secondsVisible: false, rightOffset: 6, barSpacing: 8 }, crosshair: { mode: 0 },
       handleScroll: { mouseWheel: wheel, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }, handleScale: { mouseWheel: wheel, pinch: true, axisPressedMouseMove: true } });
-    const series = chart.addCandlestickSeries({ upColor: '#1A7F37', downColor: '#D70015', borderVisible: false, wickUpColor: '#1A7F37', wickDownColor: '#D70015',
+    const series = chart.addCandlestickSeries({ upColor: '#0ECB81', downColor: '#F6465D', borderVisible: false, wickUpColor: '#0ECB81', wickDownColor: '#F6465D',
       priceFormat: { type: 'price', precision: d.digits, minMove: Math.pow(10, -d.digits) } });
     let prev = -Infinity;
     const bars = d.rows.map(([t, o, h, l, c]) => ({ time: toSec(t), open: o, high: h, low: l, close: c })).filter((b) => b.time > prev && (prev = b.time, true));
@@ -3039,6 +3115,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const openMk = [...document.querySelectorAll('#fam details[open]')].map((d) => d.id).filter(Boolean);
     $('fam').innerHTML = out.join('') || '<p class="empty">Loading…</p>';
     openMk.forEach((id) => { const d = document.getElementById(id); if (d) d.open = true; });
+    document.querySelectorAll('#fam > article.hero').forEach(proCard);
     draw.forEach((f) => { try { f(); } catch (e) { /* drawn at the next refresh */ } });
   }
   function setFam(f) {
