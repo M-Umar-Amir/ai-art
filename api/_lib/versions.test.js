@@ -422,3 +422,22 @@ test('inverse accounts removed (18 Dec, Vercel CPU): a queued V1 rejected setup 
   assert.equal(Object.keys(mem.get('xv:i_ta:pos') || {}).length, 0);
   assert.ok(!mem.get('xv:invq') || !mem.get('xv:invq').length);
 });
+
+test('23 Dec: the Superbot opens Chart reader 5 setups, but nothing new for its A+ part', async (t) => {
+  mem.clear();
+  const own = require('./ownsignals'), was = { judge: own.judge, topDown: own.topDown };
+  t.after(() => Object.assign(own, was));
+  own.judge = (w) => { const c = w[w.length - 1][4]; return { take: true, side: 'BUY', stop: c * 0.97, target: c * 1.09, atr: c * 0.015, close: c, wave: 2, info: 'test', why: 'test setup', score: 9 }; };
+  own.topDown = (j) => j;
+  const now = U(10, 12, 20), px = { 'BTC-USD': 48000, 'ETH-USD': 3000 };
+  const fetchChart = async (sym, iv) => { if (!px[sym] || iv !== '60m') throw new Error('offline'); const p = px[sym], candles = [];
+    for (let h = 400; h >= 1; h--) { const q = p * (1 + 0.004 * Math.sin(h / 5)); candles.push({ t: U(10, 12) - h * HOUR, o: q, h: q * 1.002, l: q * 0.998, c: h === 1 ? p : q }); } return { price: p, candles }; };
+  mem.set('xv:sb:balance', 200000);
+  mem.set('xv:meta', { started_at: new Date(U(1, 9)).toISOString(), bots_started: {}, sb_seeded: { sb: new Date(U(1, 9)).toISOString() } });
+  await run({ now: new Date(now), fetchChart });
+  const parse = (x) => (typeof x === 'string' ? JSON.parse(x) : x);
+  const parts = Object.values(mem.get('xv:sb:pos') || {}).map((p) => parse(p).sbPart), log = (mem.get('xv:sb:log') || []).map(parse);
+  assert.ok(parts.includes('C'), 'Bitcoin is traded: ' + JSON.stringify(log.slice(0, 3)));
+  assert.ok(!parts.includes('A'), 'no A+ trade');
+  assert.ok(log.some((e) => e.sbPart === 'A' && /part is off since 23 Dec/.test(e.why || '')), 'and it says why');
+});

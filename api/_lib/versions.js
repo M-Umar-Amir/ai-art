@@ -68,6 +68,9 @@ const C5 = Object.keys(own.MARKETS);
 // the Superbot's chart parts (17 Dec): Chart reader 5's markets are its C part, the other A+ markets its A part
 const SB_RISK_CAP = 6.28;   // % of the balance, all open Superbot trades together (17 Dec; user: "change 8% to 6.28%")
 const sbPartOf = (mk) => (C5.includes(mk) ? 'C' : 'A');
+// 23 Dec: the Superbot's A+ part opens nothing new (ml-lab out/audit/eve, realistic XM costs: PF 0.91 / 0.83 / 0.94 in the three
+// periods; without it the wallet did better in both halves and fell less). Its open trades run to their own exits.
+const SB_A_ON = false;
 const side1 = (s) => (s === 'BUY' ? 'buy' : 'sell');
 const EXIT_NAMES = {
   vol: "Wilder's volatility exit", trailbe: 'trailing stop + break-even', fibA: 'half at the 1st Fibonacci level, rest Wilder, break-even after',
@@ -128,9 +131,9 @@ const V = {
   // Replayed once from 14 Dec 09:00 UTC (scratchpad replay.js + sb writer), live from then on (meta.sb_seeded).
   // 22 Dec (user: "50:15:15:20 live"): risk per trade C 1.25% / A 0.375% / P 0.375% (was 1.5 / 0.5 / 0.5); the last 20 is the 4th bot, 0.5%,
   // which runs inside the MT5 EA from XM's own prices (SuperbotMirror.mq5 2.00, ids sbd-...) and is shown in the MT5 section only.
-  sb: { kind: 'chart', sb: true, brief: 'Chart reader 5 V1 + A+ V1 + the Fibonacci large-candle pullback in one $2,000 wallet', name: 'Superbot', short: 'Superbot', start: 2000, risk: 1.25, markets: 'sb', tfs: ['H1', 'H4'], exit: 'vols', noExtras: true,
+  sb: { kind: 'chart', sb: true, brief: 'Chart reader 5 V1 + the Fibonacci large-candle pullback in one $2,000 wallet', name: 'Superbot', short: 'Superbot', start: 2000, risk: 1.25, markets: 'sb', tfs: ['H1', 'H4'], exit: 'vols', noExtras: true,
     parts: { C: { risk: 1.25, exit: 'vols', name: 'Chart reader 5' }, A: { risk: 0.375, exit: 'trailbes', name: 'Chart reader A+' }, P: { exit: 'vols', name: 'Fibonacci pullback' } },
-    about: "One $2,000 wallet with three parts. Chart reader 5 V1's Elliott rule on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour) at 1.25% risk with Wilder's exit and the step lock; Chart reader A+ V1's rule on the other A+ markets at 0.375% risk with the trailing stop, break-even and step lock (half risk after 3 losses in a row), skipping a market and direction the wallet already holds; and the large-candle pullback: an hourly candle at least 3x the normal move, strong and with the daily trend, bought or sold with a limit order at its 50% retracement (12 hours; 61.8% until 21 Dec) that fills as XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts), the stop at the candle's start, Chart reader 5's exit, at 0.375% risk (since 21 Dec: the smaller 1.618x and 2.5x candles lost money once fills were made realistic). Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped." },
+    about: "One $2,000 wallet (its Chart reader A+ part has opened nothing new since 23 Dec: it lost money in the 2-year test after XM's costs). Chart reader 5 V1's Elliott rule on gold, silver, Nasdaq, oil and Bitcoin (1-hour and 4-hour) at 1.25% risk with Wilder's exit and the step lock; Chart reader A+ V1's rule on the other A+ markets at 0.375% risk with the trailing stop, break-even and step lock (half risk after 3 losses in a row), skipping a market and direction the wallet already holds; and the large-candle pullback: an hourly candle at least 3x the normal move, strong and with the daily trend, bought or sold with a limit order at its 50% retracement (12 hours; 61.8% until 21 Dec) that fills as XM fills it (a buy when XM's ask reaches the level, a sell on the bid; a stop touched in the fill hour counts), the stop at the candle's start, Chart reader 5's exit, at 0.375% risk (since 21 Dec: the smaller 1.618x and 2.5x candles lost money once fills were made realistic). Real XM lot sizes: a trade the 0.01 lot cannot fit is skipped." },
   // ewp: Sir Mudassir only since 17 Dec (ewpcore.js). Was (user 16 Dec: "under $500 wallet bot add one bot, expanded card style, 1000 dollar bot, mixture of A+ 5 dollar, 41 markets all
   // timeframes from M15 to D1, include udemy teachings, name it chart reader ewp udemy, simulate it since 14 Dec 2pm")
   // 21 Dec (user: "let superbot take near-miss trades, how do I test it on MT5 if it doesn't take trades"): a hidden paper
@@ -668,6 +671,7 @@ async function run(opts = {}) {
           if (!why && apOf(b, mk)) why = own.skip41(m.group);
           if (!why && b === 'c5v3' && againstView(manual, mk, jd.side, nowMs)) { pass(b, e, `${viewWord(cleanViews(manual.views, nowMs)[mk])} on ${m.name}`); continue; }
           if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra && (b !== 'sb' || p.sbPart === sbPartOf(mk)))) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+          if (!why && b === 'sb' && !SB_A_ON && sbPartOf(mk) === 'A') why = "the Superbot's Chart reader A+ part is off since 23 Dec (it lost money in the 2-year test after XM's costs)";
           if (!why && b === 'sb' && sbPartOf(mk) === 'A' && accts.sb.positions.some((p) => p.x.mk === mk && p.direction === jd.side)) why = `the Superbot already holds a ${side1(jd.side)} on ${m.name}`;
           if (!why) why = own.recheck(jd, d.price);
           if (why) { pass(b, e, why); nearC(); continue; }
