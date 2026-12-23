@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0B0B0C" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#181A20">
 <title>Trade Desk · Insights</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230B0B0C%27/%3E%3Cpath d=%27M11 7h5l-5 18H6z%27 fill=%27%230A84FF%27/%3E%3Cpath d=%27M19 7h5l-5 18h-5z%27 fill=%27%235E5CE6%27/%3E%3C/svg%3E">
 <script>/* inside the desk's Insights tab */ if (/[?&]embed\b/.test(location.search) && window.parent !== window) document.documentElement.classList.add('embed');</script>
@@ -66,7 +65,7 @@ button{cursor:pointer}
 .stale.old i{background:var(--amber)}
 
 /* ---- controls ---- */
-.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 24px;position:sticky;top:0;z-index:5;padding:8px 0;background:linear-gradient(var(--bg) 70%,transparent)}
+.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 24px;position:sticky;top:0;z-index:5;padding:8px 0;background:var(--bg)}
 .seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--fill);overflow-x:auto;max-width:100%;scrollbar-width:none}
 .seg::-webkit-scrollbar{display:none}
 .seg button{border:0;background:transparent;min-height:36px;padding:0 14px;border-radius:9px;font-size:14px;font-weight:600;color:var(--text-2);white-space:nowrap}
@@ -202,6 +201,7 @@ td .mini i{position:absolute;top:0;bottom:0}
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
+<link rel="stylesheet" href="/trade/pro.css">
 </head>
 <body>
 <div class="wrap" id="app">
@@ -238,8 +238,8 @@ td .mini i{position:absolute;top:0;bottom:0}
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const TZ = 'Asia/Karachi', PKT = 5 * 3600e3, DAY = 86400e3;
   const money = (v, d = 2) => (typeof v === 'number' && isFinite(v) ? Math.abs(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: d, maximumFractionDigits: d }) : '–');
-  const sgn = (v, d = 2) => (typeof v !== 'number' || !isFinite(v) ? '–' : (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + money(v, d));
-  const pctS = (v, d = 1) => (typeof v !== 'number' || !isFinite(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%');
+  const sgn = (v, d = 2) => (typeof v !== 'number' || !isFinite(v) ? '–' : (v > 0.004 ? '+' : v < -0.004 ? '−\u2060' : '') + money(v, d));
+  const pctS = (v, d = 1) => (typeof v !== 'number' || !isFinite(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−\u2060' : '') + Math.abs(v).toFixed(d) + '%');
   const pct = (v, d = 0) => (typeof v !== 'number' || !isFinite(v) ? '–' : (v * 100).toFixed(d) + '%');
   const tone = (v) => (v > 0.004 ? 'pos' : v < -0.004 ? 'neg' : '');
   const dt = (ms, o) => new Date(ms).toLocaleString('en-GB', { timeZone: TZ, ...o });
@@ -349,7 +349,7 @@ td .mini i{position:absolute;top:0;bottom:0}
     const bots = SNAP.bots;
     if (!bots.some((b) => b.b === sel)) sel = bots[0] && bots[0].b;
     const per = bots.map((b) => ({ b, rows: rowsOf(b), s: stats(rowsOf(b), b.start) }));
-    body.innerHTML = heroHtml(per) + spreadWatchHtml(per) + botHtml(per.find((x) => x.b.b === sel));
+    body.innerHTML = heroHtml(per) + botHtml(per.find((x) => x.b.b === sel)) + spreadWatchHtml(per);
     drawBot(per.find((x) => x.b.b === sel));
     const pk = document.querySelector('.pk[aria-pressed="true"]'); if (pk) pk.parentElement.scrollLeft = Math.max(0, pk.offsetLeft - pk.parentElement.offsetLeft - 16);
   }
@@ -364,7 +364,7 @@ td .mini i{position:absolute;top:0;bottom:0}
     return `<section><div class="hero">
       <div style="position:relative">
         <div class="lbl">All bots · ${esc(R.t)}</div>
-        <div class="big num">${sgn(tot)}</div>
+        <div class="big num ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}">${sgn(tot)}</div>
         <p class="line">${n} closed trade${n === 1 ? '' : 's'} ${esc(R.sub)}; ${w} won, ${l} lost${fl ? `, ${fl} flat` : ''}${w + l ? ` (${Math.round((w / (w + l)) * 100)}% won)` : ''}.</p>
         <div class="chips">
           <span class="chip num">Open now: ${openN} trade${openN === 1 ? '' : 's'}${per.some((x) => x.b.open.some((p) => p.pnl != null)) ? `, ${sgn(openP)}` : ''}</span>
@@ -410,7 +410,7 @@ td .mini i{position:absolute;top:0;bottom:0}
       return `<button type="button" class="pk" data-bot="${esc(b.b)}" aria-pressed="${b.b === sel}"><span class="g">${esc(grp)}</span><span class="n">${esc(b.name)}</span><span class="v num ${b.b === sel ? '' : tone(s.sum)}">${s.n ? sgn(s.sum) : 'no trades'}</span>${spark(cumOf(rs))}</button>`; }).join('');
     const b = x.b, s = x.s, openP = b.open.reduce((a, p) => a + (p.pnl || 0), 0);
     const ring = (v) => { const c = 2 * Math.PI * 20, f = Math.max(0, Math.min(1, v || 0));
-      return `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#0A84FF"/><stop offset="1" stop-color="#BF5AF2"/></linearGradient></defs><circle cx="24" cy="24" r="20" fill="none" stroke="var(--fill)" stroke-width="6"/><circle cx="24" cy="24" r="20" fill="none" stroke="url(#rg)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 24 24)"/></svg>`; };
+      return `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#6D5BFF"/><stop offset="1" stop-color="#E879F9"/></linearGradient></defs><circle cx="24" cy="24" r="20" fill="none" stroke="var(--fill)" stroke-width="6"/><circle cx="24" cy="24" r="20" fill="none" stroke="url(#rg)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 24 24)"/></svg>`; };
     const total = b.balance - b.start;
     return `<section id="bot">
       <div class="sec-t"><h2>Bot by bot</h2><span>pick a bot</span></div>
@@ -423,8 +423,8 @@ td .mini i{position:absolute;top:0;bottom:0}
           <div class="kpi"><div class="k">Balance now</div><div class="v num">${money(b.balance)}</div><div class="d num ${tone(total)}">${sgn(total)} since it started</div></div>
           <div class="kpi ring">${ring(s.wr)}<div><div class="k">Won</div><div class="v num">${s.wr == null ? '–' : pct(s.wr)}</div><div class="d">${s.w} of ${s.w + s.l} trades</div></div></div>
           <div class="kpi"><div class="k">Profit factor</div><div class="v num">${s.pf == null ? '–' : s.pf === Infinity ? 'no losses' : s.pf.toFixed(2)}</div><div class="d">won ${money(s.gw, 0)} for ${money(s.gl, 0)} lost</div></div>
-          <div class="kpi"><div class="k">Average trade</div><div class="v num ${tone(s.avgR)}">${s.avgR == null ? '–' : (s.avgR > 0 ? '+' : s.avgR < 0 ? '−' : '') + Math.abs(s.avgR).toFixed(2) + 'R'}</div><div class="d">R = what the trade risked</div></div>
-          <div class="kpi"><div class="k">Worst dip</div><div class="v num ${s.dd > 0 ? 'neg' : ''}">${s.dd > 0 ? '−' + money(s.dd) : '–'}</div><div class="d">from a high, in this period</div></div>
+          <div class="kpi"><div class="k">Average trade</div><div class="v num ${tone(s.avgR)}">${s.avgR == null ? '–' : (s.avgR > 0 ? '+' : s.avgR < 0 ? '−\u2060' : '') + Math.abs(s.avgR).toFixed(2) + 'R'}</div><div class="d">R = what the trade risked</div></div>
+          <div class="kpi"><div class="k">Worst dip</div><div class="v num ${s.dd > 0 ? 'neg' : ''}">${s.dd > 0 ? '−\u2060' + money(s.dd) : '–'}</div><div class="d">from a high, in this period</div></div>
           <div class="kpi"><div class="k">Open now</div><div class="v num ${tone(openP)}">${b.open.some((p) => p.pnl != null) ? sgn(openP) : '–'}</div><div class="d">${b.open.length} trade${b.open.length === 1 ? '' : 's'} at the last check</div></div>
         </div>
       </div>
@@ -467,7 +467,7 @@ td .mini i{position:absolute;top:0;bottom:0}
     const tf = groups(rows, (r) => r[TF]);
     if (tf.length > 1) { const t = tf.sort((a, c) => c.s.sum - a.s.sum); if (Math.sign(t[0].s.sum) !== Math.sign(t[t.length - 1].s.sum)) out.push(['info', `${TF_NAME[t[0].k] || t[0].k} chart ${sgn(t[0].s.sum)}; ${TF_NAME[t[t.length - 1].k] || t[t.length - 1].k} chart ${sgn(t[t.length - 1].s.sum)}.`]); }
     if (s.streak <= -3) out.push(['bad', `The last ${-s.streak} trades all lost.`]); else if (s.streak >= 3) out.push(['good', `The last ${s.streak} trades all won.`]);
-    if (s.dd > 0 && s.dd > Math.abs(s.sum) * 0.5) out.push(['info', `Worst dip from a high in this period: −${money(s.dd)}.`]);
+    if (s.dd > 0 && s.dd > Math.abs(s.sum) * 0.5) out.push(['info', `Worst dip from a high in this period: −\u2060${money(s.dd)}.`]);
     const days = new Set(rows.map((r) => dayKey(r[C]))).size;
     if (days > 1 && kg.x) out.push(['info', `About ${(s.n / days).toFixed(1)} closed trades a day on the days it traded (daily target 20 a weekday).`]);
     if (b.open.length) { const op = b.open.reduce((a, p) => a + (p.pnl || 0), 0); out.push([op >= 0 ? 'info' : 'warn', `${b.open.length} open now${b.open.some((p) => p.pnl != null) ? `, ${sgn(op)} at the last check` : ''}.`]); }
@@ -498,7 +498,7 @@ td .mini i{position:absolute;top:0;bottom:0}
   }
 
   function drawEquity(x, rows) {
-    const box = $('eq'); fit(box); const H = 200, pad = { l: 56, r: 12, t: 12, b: 28 };
+    const box = $('eq'); fit(box); const H = 260, pad = { l: 8, r: 72, t: 14, b: 28 };
     if (!rows.length) { box.innerHTML = '<p class="muted" style="margin:0">No closed trades in this period.</p>'; return; }
     const after = x.b.t.filter((r) => r[C] > rows[0][C] - 1).reduce((a, r) => a + (r[PNL] || 0), 0);
     let bal = x.b.balance - after;
@@ -506,15 +506,15 @@ td .mini i{position:absolute;top:0;bottom:0}
     for (const r of rows) { bal += r[PNL] || 0; pts.push([r[C], bal, r]); }
     const t0 = pts[0][0], t1 = Math.max(pts[pts.length - 1][0] + 1, Date.parse(SNAP.at)); pts.push([t1, bal]);
     const ticks = niceTicks(Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1])), 3);
-    const lo = ticks[0], hi = ticks[ticks.length - 1], xs = scale(t0, t1, pad.l, W - pad.r), ys = scale(lo, hi, H - pad.b, pad.t);
+    const vs = pts.map((p) => p[1]), lo = Math.min(ticks[0], ...vs), hi = Math.max(ticks[ticks.length - 1], ...vs), xs = scale(t0, t1, pad.l, W - pad.r), ys = scale(lo, hi, H - pad.b, pad.t);
     const d = pts.map((p, i) => i ? `H${xs(p[0]).toFixed(1)}V${ys(p[1]).toFixed(1)}` : `M${xs(p[0]).toFixed(1)},${ys(p[1]).toFixed(1)}`).join('');
-    const up = bal >= pts[0][1];
-    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Balance after every trade"><defs><linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${up ? 'var(--green)' : 'var(--red)'}" stop-opacity=".25"/><stop offset="1" stop-color="${up ? 'var(--green)' : 'var(--red)'}" stop-opacity="0"/></linearGradient></defs>`;
-    svg += ticks.map((v) => `<line class="gl" x1="${pad.l}" x2="${W - pad.r}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${pad.l - 8}" y="${ys(v) + 4}" text-anchor="end">$${v.toLocaleString('en-US')}</text>`).join('');
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Balance after every trade"><defs><linearGradient id="eln" gradientUnits="userSpaceOnUse" x1="0" x2="${W}" y1="0" y2="0"><stop offset="0" stop-color="#6D8BFF"/><stop offset=".55" stop-color="#A78BFA"/><stop offset="1" stop-color="#F472D0"/></linearGradient><linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent-hi)" stop-opacity=".25"/><stop offset="1" stop-color="var(--accent-hi)" stop-opacity="0"/></linearGradient></defs>`;
+    svg += ticks.map((v) => `<line class="gl" x1="${pad.l}" x2="${W - pad.r}" y1="${ys(v)}" y2="${ys(v)}"/>${Math.abs(ys(v) - ys(bal)) < 15 ? '' : `<text x="${W - pad.r + 8}" y="${ys(v) + 4}">$${v.toLocaleString('en-US')}</text>`}`).join('');
     svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${ys(pts[0][1])}" y2="${ys(pts[0][1])}" stroke="var(--base)" stroke-dasharray="3 3"/>`;
-    svg += `<path d="${d}V${H - pad.b}H${xs(t0)}Z" fill="url(#eg)"/><path class="ln" stroke="${up ? 'var(--green)' : 'var(--red)'}" d="${d}"/>`;
+    svg += `<path d="${d}V${H - pad.b}H${xs(t0)}Z" fill="url(#eg)"/><path class="ln" stroke="url(#eln)" d="${d}"/>`;
     svg += [t0, t1].map((t, i) => `<text x="${xs(t)}" y="${H - 8}" text-anchor="${i ? 'end' : 'start'}">${dt(t, { day: 'numeric', month: 'short', hour: 'numeric', hour12: true })}</text>`).join('');
     svg += pts.filter((p) => p[2]).map((p, i) => `<circle cx="${xs(p[0]).toFixed(1)}" cy="${ys(p[1]).toFixed(1)}" r="10" class="hit" data-i="${i}"/>`).join('');
+    svg += `<rect x="${W - pad.r + 1}" y="${ys(bal) - 10}" width="${pad.r - 2}" height="20" rx="3" fill="var(--accent)"/><text x="${W - pad.r + 6}" y="${ys(bal) + 4}" style="fill:#fff;font-weight:600">$${Math.round(bal).toLocaleString('en-US')}</text>`;
     svg += `<circle id="eqd" r="5" fill="var(--surface)" stroke-width="2.5" visibility="hidden"/></svg>`;
     box.innerHTML = svg;
     const tr = pts.filter((p) => p[2]), dot = box.querySelector('#eqd');
@@ -536,7 +536,7 @@ td .mini i{position:absolute;top:0;bottom:0}
     const ticks = niceTicks(-mx, mx, 4), lo = Math.min(ticks[0], -mx), hi = Math.max(ticks[ticks.length - 1], mx);
     const ys = scale(lo, hi, H - pad.b, pad.t), bw = (W - pad.l - pad.r) / last.length, gap = Math.max(Math.min(8, bw * 0.25), bw - 48);
     let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Profit each day"><defs><linearGradient id="dg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--green)"/><stop offset="1" stop-color="var(--green-ui)" stop-opacity=".75"/></linearGradient><linearGradient id="dr" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--red)"/><stop offset="1" stop-color="var(--red)" stop-opacity=".7"/></linearGradient></defs>`;
-    svg += ticks.map((v) => `<line class="${v === 0 ? 'zero' : 'gl'}" x1="${pad.l}" x2="${W - pad.r}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${pad.l - 8}" y="${ys(v) + 4}" text-anchor="end">${v < 0 ? '−' : v > 0 ? '+' : ''}$${Math.abs(v)}</text>`).join('');
+    svg += ticks.map((v) => `<line class="${v === 0 ? 'zero' : 'gl'}" x1="${pad.l}" x2="${W - pad.r}" y1="${ys(v)}" y2="${ys(v)}"/><text x="${pad.l - 8}" y="${ys(v) + 4}" text-anchor="end">${v < 0 ? '−\u2060' : v > 0 ? '+' : ''}$${Math.abs(v)}</text>`).join('');
     last.forEach((x, i) => { const v = x.s.sum, y0 = ys(0), y1 = ys(v), h = Math.max(v ? 2 : 0, Math.abs(y1 - y0)), xx = pad.l + i * bw + gap / 2, w = bw - gap;
       if (x.s.n) svg += `<rect x="${xx.toFixed(1)}" y="${(v >= 0 ? y0 - h : y0).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, w / 2)}" fill="url(#${v >= 0 ? 'dg' : 'dr'})"/>`;
       svg += `<rect class="hit" x="${(pad.l + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" data-i="${i}"/>`; });
