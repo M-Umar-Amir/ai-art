@@ -9,7 +9,7 @@
 //   entry   on the break of wave 1's end AND of the base channel (start of 1 -> end of 2, parallel through the end of 1), within
 //           12 candles of its chart; cancelled if the price reaches the stop first (the count was wrong).
 //   stop    beyond the end of wave 2; once wave 3 is over -> to wave 1's end; then under each finished wave-4 low.
-//   risk    2% of equity a trade; no opening in the rollover hours (21:00-23:00 UTC) or within an hour of high-impact news for
+//   risk    1% of equity a trade (2% until 23 Dec); no opening in the rollover hours (21:00-23:00 UTC) or within an hour of high-impact news for
 //           the market's currency; XM's spread at most 10% of the stop distance. One trade (or order) per market. 200 candles max.
 // The same step() runs live (versions.run, every check) and in the replay from 14 Dec 09:00 UTC (seed()).
 const own = require('./ownsignals');
@@ -20,7 +20,7 @@ const { INSTRUMENTS, pnl, round } = require('./instruments');
 
 const M15 = 900000, HOUR = 3600000, DAY = 86400000;
 const START_AT = '2026-12-14T09:00:00.000Z';   // Mon 14 Dec 2pm PKT, the Signals tab's start
-const START = 2000, RISK = 2;   // 18 Dec (user): every bot $2,000
+const START = 2000, RISK = 1;   // 18 Dec (user): every bot $2,000; 23 Dec: 1% (client: 1% standard, 2% at most; was 2%)
 const TFS = { H1: 60, H4: 240 };
 const HI = { 60: 240, 240: 1440 };
 const KINDS = ['w3'];
