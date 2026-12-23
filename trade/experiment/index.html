@@ -1189,12 +1189,13 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const c0 = 'var(--c-ta)', gid = `bg-${box.id}`, r = pts.length > 60 || small ? 2.75 : 3.5;
     const tag = (cls, fill, ink) => `<g class="${cls}" visibility="hidden"><rect x="${xr + 1}" width="${pad.r - 2}" height="20" rx="3" fill="${fill}"/><text x="${xr + 7}" font-size="12" font-weight="600" fill="${ink}"></text></g>`;
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
-      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:${c0};stop-opacity:.34"/><stop offset="1" style="stop-color:${c0};stop-opacity:0"/></linearGradient></defs>
+      <defs><linearGradient id="${gid}l" gradientUnits="userSpaceOnUse" x1="${pad.l}" x2="${xr}" y1="0" y2="0"><stop offset="0" stop-color="#6D8BFF"/><stop offset=".55" stop-color="#A78BFA"/><stop offset="1" stop-color="#F472D0"/></linearGradient>
+        <linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#9B6BFF" stop-opacity=".42"/><stop offset=".6" stop-color="#7C3AED" stop-opacity=".12"/><stop offset="1" stop-color="#7C3AED" stop-opacity="0"/></linearGradient></defs>
       ${grid}${bars}<text x="${xr + 8}" y="${yb - barH / 2 + 4}" font-size="11" fill="var(--text-2)">${size === 24 * H1 ? 'Per day' : 'Per 2 h'}</text>
       <path d="${d}V${plotB}H${x(t0)}Z" fill="url(#${gid})"/>
       <line x1="${pad.l}" x2="${xr}" y1="${y(start)}" y2="${y(start)}" stroke="var(--base)" stroke-dasharray="2 4"/>
       <text x="${xr - 6}" text-anchor="end" y="${eq >= start ? Math.min(plotB + 10, y(start) + 15) : y(start) - 6}" font-size="12" fill="var(--text-2)" paint-order="stroke" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round">Start ${money(start)}</text>
-      <path d="${d}" fill="none" stroke="${c0}" stroke-width="2" stroke-linejoin="round"/>
+      <path d="${d}" fill="none" stroke="url(#${gid}l)" stroke-width="2.5" stroke-linejoin="round"/>
       ${pts.slice(1).map((p, i) => `<circle class="bdot" data-i="${i}" cx="${x(p[0]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="${r}" fill="${p[2].pnl > 0 ? 'var(--green)' : p[2].pnl < 0 ? 'var(--red)' : 'var(--text-2)'}" stroke="var(--surface)"/>`).join('')}
       <line x1="${pad.l}" x2="${xr}" y1="${y(eq)}" y2="${y(eq)}" stroke="${c0}" stroke-dasharray="3 3" opacity=".7"/>
       <rect x="${xr + 1}" y="${y(eq) - 10}" width="${pad.r - 2}" height="20" rx="3" fill="var(--accent)"/><text x="${xr + 7}" y="${y(eq) + 4}" font-size="12" font-weight="600" fill="#fff">${small || eq >= 10000 ? '$' + Math.round(eq).toLocaleString('en-US') : usd(eq)}</text>
