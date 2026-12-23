@@ -553,7 +553,7 @@ async function run(opts = {}) {
       const dg = (INSTRUMENTS[sym] || {}).digits ?? 5;
       const spread = liveSp(sym, m.spread != null ? m.spread : round(m.bp / 1e4 * px.price, dg));
       const sd = Math.abs(px.price - c.stop);
-      if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
+      { const w = quota.spreadWhy(spread, sd); if (w) return { why: w }; }
       { const hw = hispread.entryWhy(spread, c.atr); if (hw) return { why: hw }; }   // 17 Dec: high-spread market
       const size = sizeCore(acct, marks, { sym, label: m.name, direction: c.side, en: px.price, sl: c.stop, tp: null, spread, sellSpreadInRisk: false, rules }, now);
       if (!size.ok) return { why: size.why };

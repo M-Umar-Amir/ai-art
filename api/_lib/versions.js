@@ -1058,9 +1058,9 @@ async function run(opts = {}) {
         const dg0 = (INSTRUMENTS[sym] || {}).digits ?? 5;
         en = c.d.price; tf = c.tf; tfName = c.tfName; candle = c.t; atr = c.atr; off = c.d.off || 0;
         stop = c.kind === 'usd' ? en - s * 1.5 * c.atr : c.stop;
-        spread = c.m.spread != null ? c.m.spread : round(c.m.bp / 1e4 * en, dg0);
+        spread = liveSp(sym, c.m.spread != null ? c.m.spread : round(c.m.bp / 1e4 * en, dg0));   // 23 Dec: XM's live spread, not the listed one
         const sd = Math.abs(en - stop);
-        if (spread > 0.25 * sd) return { why: `XM's spread would be ${Math.round(spread / sd * 100)}% of the stop distance (extra trades: 25% at most)` };
+        { const w = quota.spreadWhy(spread, sd); if (w) return { why: w }; }
         { const hw = hispread.entryWhy(liveSp(sym, spread), atr); if (hw) return { why: hw }; }
         ex = c.kind === 'usd' ? V[b].exit : exitFor(b, c.mk); F = fibSwing(c.w, s, c.atr, en); deadline = nowMs + (c.kind === 'usd' ? 48 : own.HOLD) * tf * 60000;
       }

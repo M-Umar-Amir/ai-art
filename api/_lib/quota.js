@@ -12,6 +12,9 @@ const CLOSE_MIN = 20 * 60 + 30;          // the check: trades counted up to 20:3
 const LEAD_MIN = 60;
 const FINAL_MIN = 30;                    // runs in the last 30 minutes before the close are the final check
 const EXTRA_RISK = { riskPct: 0.25, minPct: 0.1, maxPct: 0.5 };   // 0.25%, any lot step between 0.1% and 0.5% of the balance
+// 23 Dec (user: fix the bots from what Insights shows): an extra is skipped when XM's spread is over 5% of its stop (was 25%).
+// 2-year lab, 9,351 extras picked like live: spread over 10% of the stop lost in every period (-0.14R, -0.15R, -0.25R).
+const EXTRA_MAX_SPREAD = 0.05;
 const DAY = 86400000;
 
 const dayOf = (ms) => Math.floor(ms / DAY);
@@ -45,4 +48,8 @@ function rank(cands) {
   return [...cands].sort((a, b) => b.score - a.score || a.t - b.t || String(a.mk).localeCompare(String(b.mk)));
 }
 
-module.exports = { DAILY, CLOSE_MIN, LEAD_MIN, FINAL_MIN, EXTRA_RISK, dayOf, minuteOf, weekday, due, isFinal, need, fresh, rank };
+// null = fine, else why the extra is skipped
+const spreadWhy = (spread, sd) => (!(sd > 0) || spread > EXTRA_MAX_SPREAD * sd + 1e-9
+  ? `XM's spread would be ${sd > 0 ? Math.round(spread / sd * 1000) / 10 : 100}% of the stop distance (extra trades: ${EXTRA_MAX_SPREAD * 100}% at most)` : null);
+
+module.exports = { EXTRA_MAX_SPREAD, spreadWhy, DAILY, CLOSE_MIN, LEAD_MIN, FINAL_MIN, EXTRA_RISK, dayOf, minuteOf, weekday, due, isFinal, need, fresh, rank };
