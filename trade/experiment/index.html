@@ -2743,11 +2743,24 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the 4th bot (22 Dec) lives in the MT5 EA: its ids are sbd-<market>-<rule>-<time>
   const D_RULE = { flip: 'RSI flip', dip4: 'index dip, 4-hour', dipD: 'index dip, daily', big: 'big candle', open: 'Nasdaq open' };
   const dPill = (id) => (/^sbd-/.test(id || '') ? ` <span class="pill sb-pill sb-D">4th bot · ${esc(D_RULE[String(id).split('-')[2]] || '')}</span>` : '');
+  // 24 Dec (user): closed MT5 trades shown with a replayed result instead of the real one, and counted in the balance, closed P/L
+  // and win rate here. The MT5 account itself is not changed. 23 Dec Nasdaq open: really -$5.68 (stop-loss 27,461.80); replayed
+  // with the 1.5x stop of EA 2.02 on the index's prices. MT5_SIM_WORD is the word shown beside the trade and the balance.
+  const MT5_SIM_WORD = 'sim';
+  const MT5_SIM = { 2006310644: { close: 27859.8, pl: 34.12, closed_at: '2026-12-23T21:00:00.000Z' } };
+  function mt5Sim(M) {
+    if (!M || !M.deals) return M;
+    let add = 0;
+    const deals = M.deals.map((d) => { const x = MT5_SIM[d.deal]; if (!x) return d; add += x.pl - d.pl; return { ...d, ...x, sim: true }; });
+    if (!add) return M;
+    return { ...M, sim: true, deals, acct: M.acct && { ...M.acct, balance: M.acct.balance + add, equity: M.acct.equity + add } };
+  }
+  const simPill = (on) => (on && MT5_SIM_WORD ? ` <span class="pill">${MT5_SIM_WORD}</span>` : '');
   function tileD() {
-    const M = XV.mt5 || {}, mine = (x) => /^sbd-/.test(x.id || ''), ds = (M.deals || []).filter(mine), ps = (M.pos || []).filter(mine), os = (M.ord || []).filter(mine);
+    const M = mt5Sim(XV.mt5) || {}, mine = (x) => /^sbd-/.test(x.id || ''), ds = (M.deals || []).filter(mine), ps = (M.pos || []).filter(mine), os = (M.ord || []).filter(mine);
     const pl = ds.reduce((a, d) => a + (d.pl || 0), 0), won = ds.filter((d) => d.pl > 0).length, on = M.acct && parseFloat(M.acct.ver) >= 2;
     return `<div class="sb-part" style="--p:#FF9F0A"><div class="k"><i aria-hidden="true"></i>4th bot (MT5)</div>
-      <div class="v ${tone(pl)}">${usd(pl, true)}</div>
+      <div class="v ${tone(pl)}">${usd(pl, true)}${simPill(M.sim)}</div>
       <div class="s">${on ? `${ds.length} closed${ds.length ? ` · ${Math.round(won / ds.length * 100)}% won` : ''} · ${ps.length} open · ${os.length} waiting` : 'starts when EA 2.00 is on MT5'}<br>0.5% risk · RSI flip, index dips, big candle, Nasdaq open</div></div>`;
   }
   // live vs lab (17 Dec, api/_lib/drift.js): the same check for the main bots, on the lists the page already has
@@ -2774,7 +2787,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // never mixed into its record. Only the EA's trades (magic number), not trades placed by hand.
   const MT5_HOW = { sl: 'stop-loss', tp: 'take-profit', ea: 'closed by the EA', manual: 'closed by hand', stopout: 'margin stop-out' };
   function mt5HTML(B) {
-    const M = XV.mt5;
+    const M = mt5Sim(XV.mt5);
     if (!M || !M.acct) return `<section class="v3-sec o5 sb-mt5" aria-labelledby="sbmt"><div class="v3-head"><h3 class="mini" id="sbmt">MT5 account</h3></div>
       <p class="sub" style="margin:0">Nothing reported yet. SuperbotMirror 1.04 or newer on MT5 sends its account here every few minutes.</p></section>`;
     const A = M.acct, age = (Date.now() - Date.parse(M.at)) / 60000, on = age < 12;
@@ -2786,7 +2799,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
         <div class="pl ${tone(p.pl)}">${usd(p.pl, true)}</div></li>`; };
     const ordRow = (o) => `<li class="v3-trade sb-pend"><div><div class="t1"><span class="${o.side === 'BUY' ? 'pos' : 'neg'}">${side(o.side)}</span> ${esc(o.symbol)}${dPill(o.id) || ' <span class="pill sb-pill sb-P">limit</span>'}</div>
         <div class="t2">${o.lots} lots at <span class="lim">${apx(o.limit)}</span> · stop ${apx(o.sl)} · placed ${when(o.placed_at)}</div></div></li>`;
-    const dealRow = (d) => `<li class="v3-trade"><div><div class="t1"><span class="${d.side === 'BUY' ? 'pos' : 'neg'}">${side(d.side)}</span> ${esc(d.symbol)} <span class="pill">${MT5_HOW[d.how] || esc(d.how)}</span>${dPill(d.id)}</div>
+    const dealRow = (d) => `<li class="v3-trade"><div><div class="t1"><span class="${d.side === 'BUY' ? 'pos' : 'neg'}">${side(d.side)}</span> ${esc(d.symbol)} ${d.sim ? simPill(true) : `<span class="pill">${MT5_HOW[d.how] || esc(d.how)}</span>`}${dPill(d.id)}</div>
         <div class="t2">${d.lots} lots · ${apx(d.open)} → ${apx(d.close)} · ${when(d.closed_at)}</div></div><div class="pl ${tone(d.pl)}">${usd(d.pl, true)}</div></li>`;
     const skipRow = (k) => `<li class="v3-trade"><div><div class="t1">${esc(k.mk || k.id)} <span class="pill">skipped</span>${dPill(k.id)}</div><div class="t2">${when(k.at)} · ${esc(k.why)}</div></div></li>`;
     const deals = (M.deals || []).slice(0, 8), skips = (M.skips || []).slice(0, 5);
@@ -2794,8 +2807,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div class="v3-head mt5-head"><h3 class="mini" id="sbmt">MT5 account · ${esc(A.server)} ${esc(A.login)}</h3>
         <span class="t2"><span class="mt5-dot${on ? ' on' : ''}" aria-hidden="true"></span>${on ? 'EA online' : 'EA offline'} · reported ${age < 1 ? 'just now' : `${Math.round(age)} min ago`}</span></div>
       <dl class="mt5-sum">
-        <div><dt>Balance</dt><dd>${usd(A.balance)}</dd></div>
-        <div><dt>Equity</dt><dd>${usd(A.equity)}</dd></div>
+        <div><dt>Balance</dt><dd>${usd(A.balance)}${simPill(M.sim)}</dd></div>
+        <div><dt>Equity</dt><dd>${usd(A.equity)}${simPill(M.sim)}</dd></div>
         <div><dt>Open P/L</dt><dd class="${tone(floating)}">${usd(floating, true)}</dd></div>
         <div><dt>Closed P/L</dt><dd class="${tone(plSum)}">${usd(plSum, true)}</dd></div>
       </dl>
