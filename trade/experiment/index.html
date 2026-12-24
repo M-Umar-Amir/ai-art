@@ -2410,7 +2410,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     let why = cap(plainWhy(String(p.why || '').replace(/^extra trade \(near miss[^)]*\): /, '')));
     if (p.activated) why = `You opened it by hand from a setup the bot had skipped. ${cap(String(p.why || '').replace(/^you activated a setup it skipped /, 'It had skipped it '))}.`;
     else if (p.asked) why = `It was a close call, so the bot asked you on your phone and you said yes. ${why}`;
-    else if (p.extra) why = `An extra trade at 0.25% risk (the bot aims for 20 trades a day): a near miss of its own rule. ${why}`;
+    else if (p.extra) why = `An extra trade at small risk (the bot aims for 20 trades a day): a near miss of its own rule. ${why}`;
     const T = p.ta || {}, read = [T.trend && `trend: ${T.trend}`, T.candle && `last candle: ${T.candle}`, T.wave && `waves: ${T.wave}`, T.d1 && `daily chart: ${T.d1}`, T.h4 && `4-hour chart: ${T.h4}`, T.rsi, T.fibz].filter(Boolean);
     if (p.uid) why += ` Tradepedia signal${p.strategy ? `: ${esc(p.strategy)}` : ''}${p.score != null ? `, strength ${p.score}/10` : ''}.`;
     st.push([`Why it ${buy ? 'bought' : 'sold'}`, `${esc(why || 'No reason was noted.')}${read.length ? `<br><span class="muted">What it read on the chart: ${esc(read.join('; '))}.</span>` : ''}`]);
@@ -2621,7 +2621,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div><div class="label">Account value</div><div class="xv-num">${usd(B.equity)}</div>
         <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ' · starts at its first check'} · ${B.maxUsd ? `at most ${usd(B.maxUsd)} lost a trade` : `${B.risk}% risk`}</div></div>
       <dl class="xv-stats"><div><dt>Closed trades</dt><dd>${closed.length}</dd></div><div><dt>Won</dt><dd>${closed.length ? `${won} (${Math.round(won / closed.length * 100)}%)` : '–'}</dd></div><div><dt>Open now</dt><dd>${B.open.length}</dd></div></dl>
-      ${XV.snap && XV.snap.quota && !B.noExtras ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
+      ${XV.snap && XV.snap.quota && !B.noExtras ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at ${b === 'apv2' ? '0.5% risk, one per market and direction' : '0.25% risk'})</p>` : ''}
       ${B.test ? `<p class="xv-test">${xvTest(b, B.test)}</p>` : ''}
       ${b === 'c5v3' ? xvForm() : ''}${b === 'tp3' ? xvPick() : ''}
       <details><summary>How it decides</summary><p>${esc(B.about)}</p></details>
@@ -3084,7 +3084,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
         </dl>
         <div class="o3">${dbgStrip(B.open, B.equity)}</div>
-        ${q != null ? `<p class="funnel daily o3"><b class="${q >= 20 ? 'pos' : ''}">Today: ${q} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk)</p>` : ''}
+        ${q != null ? `<p class="funnel daily o3"><b class="${q >= 20 ? 'pos' : ''}">Today: ${q} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at ${b === 'apv2' ? '0.5% risk, one per market and direction' : '0.25% risk'})</p>` : ''}
         ${B.test ? `<p class="xv-test o3">${xvTest(b, B.test)}</p>` : ''}
       </div>
       <div class="hero-side">

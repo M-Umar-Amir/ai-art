@@ -10,6 +10,17 @@ test('23 Dec: an extra trade is skipped when the spread is over 5% of its stop',
 test('both bot files use it for their extras', () => {
   for (const f of ['experiment.js', 'versions.js']) assert.match(fs.readFileSync(path.join(__dirname, f), 'utf8'), /quota\.spreadWhy\(spread, sd\)/, f);
 });
+test('24 Dec: A+ V2 extras are one per market and direction at 0.5% risk', () => {
+  const pos = [{ id: 'a', direction: 'BUY', x: { mk: 'NASDAQ' } }];
+  assert.match(quota.heldWhy(pos, 'NASDAQ', 'BUY'), /already open/);
+  assert.equal(quota.heldWhy(pos, 'NASDAQ', 'SELL'), null);
+  assert.equal(quota.heldWhy(pos, 'ETH', 'BUY'), null);
+  assert.equal(quota.ONE_RISK.riskPct, 0.5);
+  const src = fs.readFileSync(path.join(__dirname, 'versions.js'), 'utf8');
+  assert.match(src, /V\[b\]\.oneExtra \? RONE : RX/);
+  assert.match(src, /V\[b\]\.oneExtra && quota\.heldWhy\(accts\[b\]\.positions, c\.mk, c\.side\)/);
+  assert.equal((src.match(/oneExtra: true/g) || []).length, 1, 'only A+ V2');
+});
 test('24 Dec: the near-miss account takes one trade per market (not H1 and H4 both)', () => {
   const pos = [{ id: 'sbn-ETH-H1-1-x', x: { mk: 'ETH' } }];
   assert.match(quota.heldWhy(pos, 'ETH'), /already open/);

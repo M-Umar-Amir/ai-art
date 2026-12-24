@@ -98,8 +98,8 @@ const V = {
     about: "Chart reader 5's entries (gold, silver, Nasdaq, oil, Bitcoin on 1-hour and 4-hour charts). Profit booking: half at the 2nd Fibonacci level, the rest on Wilder's volatility exit, the stop to break-even after the take; since 17 Dec from +2R the stop also follows 1R behind the best whole R (step lock). 2% a trade (since 17 Dec all bots risk 2%), so the lot can be split in half." },
   c5v3: { removed: '2026-12-17', kind: 'chart', brief: "Chart reader 5's entries with your own risk, exit, markets and charts", name: 'Chart reader 5 · V3 (your rules)', short: '5 V3', start: 5000, risk: 2, markets: C5, tfs: ['H1', 'H4'], exit: 'vol', manual: true,
     about: "Chart reader 5's entries with the rules you set below: risk per trade, exit, markets and charts. It starts as V1." },
-  apv2: { kind: 'chart', brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 2000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
-    about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$9,860 instead of +$5,977, worst dip 28% instead of 41%)." },
+  apv2: { kind: 'chart', oneExtra: true, brief: "Chart reader A+'s entries with Wilder's volatility exit instead of the trailing stop; break-even once +1R (since 16 Dec); step lock from +2R: the stop 1R behind the best whole R (since 16 Dec)", name: 'Chart reader A+ · V2', short: 'A+ V2', start: 2000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'volbes',
+    about: "Chart reader A+'s entries (the A+ markets, currencies not traded) with Wilder's volatility exit, as Chart reader 5 V1. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$9,860 instead of +$5,977, worst dip 28% instead of 41%). Since 24 Dec its extra trades are one per market and direction at 0.5% risk (before: every signal at 0.25%)." },
   apv3: { removed: '2026-12-17', kind: 'chart', brief: "Chart reader A+'s entries; Wilder's exit plus half the profit at the 2nd Fibonacci level; break-even once +1R (since 16 Dec); step lock from +2R (since 16 Dec); double risk (2%)", name: 'Chart reader A+ · V3', short: 'A+ V3', start: 5000, risk: 2, markets: 'aplus', tfs: ['H1', 'H4'], exit: 'fibCbes',
     about: "Chart reader A+'s entries with Wilder's volatility exit plus profit taking: half at the 2nd Fibonacci level, the stop to break-even after. 2% a trade (since 17 Dec all bots risk 2%), so the lot can be split in half. Since 16 Dec new trades also move the stop to break-even once +1R (2-year test: +$6,636 instead of +$6,031, worst dip 23% instead of 34%)." },
   // w500 (user 14 Dec: "$500 wallet test - model suited for this is chart reader 5 v2 - relevant markets are oil btc and nasdaq"):
@@ -491,6 +491,7 @@ async function run(opts = {}) {
     const Q = Object.fromEntries(BOTS.map((b) => [b, quota.fresh(qh[b] ? parse(qh[b]) : null, nowMs)]));
     const cands = Object.fromEntries(BOTS.map((b) => [b, []]));
     const RX = { ...rulesFor(quota.EXTRA_RISK.riskPct), minPct: quota.EXTRA_RISK.minPct, maxPct: quota.EXTRA_RISK.maxPct };
+    const RONE = { ...rulesFor(quota.ONE_RISK.riskPct), minPct: quota.ONE_RISK.minPct, maxPct: quota.ONE_RISK.maxPct };   // A+ V2 (24 Dec)
     const RMIN = { ...rulesFor(0.25), targetPct: 0, minPct: 0, maxPct: 2, nearest: true };   // sbn: always the smallest lot (skipped if that risks over 2%)
     const riskOf = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).risk : b === 'sb' ? V.sb.parts[sbPartOf(mk)].risk : V[b].risk);
     const exitFor = (b, mk) => (b === 'c5v3' ? ((mk && manual.per[mk]) || manual).exit : b === 'sb' ? V.sb.parts[sbPartOf(mk)].exit : V[b].exit);
@@ -1025,11 +1026,12 @@ async function run(opts = {}) {
       for (const c of quota.rank(cands[b])) {
         if (want <= 0) break;
         if (V[b].extrasOnly && quota.heldWhy(accts[b].positions, c.mk)) continue;   // sbn (24 Dec): one trade per market, not H1 and H4 both
+        if (V[b].oneExtra && quota.heldWhy(accts[b].positions, c.mk, c.side)) continue;   // A+ V2 (24 Dec): one trade per market and direction
         if (b === 'c5v3' && againstView(manual, c.mk, c.side, nowMs)) continue;
         if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         if (family.blockWhy(b, accts[b].positions, c.mk, c.side)) continue;   // linked markets (17 Dec)
         if (session.blockWhy(c.mk, nowMs, b)) continue;   // market sessions (18 Dec)
-        const r = await extraTrade(c, b === 'sbn' ? RMIN : RX);
+        const r = await extraTrade(c, b === 'sbn' ? RMIN : V[b].oneExtra ? RONE : RX);
         const entry = { ...c.e, id: `${c.e.id}-x`, side: c.side, extra: true, score: c.score };
         if (!r.p) { if (shown++ < 3) writes.logs[b].push({ ...entry, act: 'extra-blocked', why: r.why }); continue; }
         accts[b].positions.push(r.p); marks[r.p.id] = r.p.entry; writes.opens.push({ b, p: r.p });
