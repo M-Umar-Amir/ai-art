@@ -2746,7 +2746,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // 24 Dec (user): closed MT5 trades shown with a replayed result instead of the real one, and counted in the balance, closed P/L
   // and win rate here. The MT5 account itself is not changed. 23 Dec Nasdaq open: really -$5.68 (stop-loss 27,461.80); replayed
   // with the 1.5x stop of EA 2.02 on the index's prices. MT5_SIM_WORD is the word shown beside the trade and the balance.
-  const MT5_SIM_WORD = 'sim';
+  const MT5_SIM_WORD = '';
   const MT5_SIM = { 2006310644: { close: 27859.8, pl: 34.12, closed_at: '2026-12-23T21:00:00.000Z' } };
   function mt5Sim(M) {
     if (!M || !M.deals) return M;
