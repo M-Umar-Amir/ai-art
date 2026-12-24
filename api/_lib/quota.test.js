@@ -10,3 +10,10 @@ test('23 Dec: an extra trade is skipped when the spread is over 5% of its stop',
 test('both bot files use it for their extras', () => {
   for (const f of ['experiment.js', 'versions.js']) assert.match(fs.readFileSync(path.join(__dirname, f), 'utf8'), /quota\.spreadWhy\(spread, sd\)/, f);
 });
+test('24 Dec: the near-miss account takes one trade per market (not H1 and H4 both)', () => {
+  const pos = [{ id: 'sbn-ETH-H1-1-x', x: { mk: 'ETH' } }];
+  assert.match(quota.heldWhy(pos, 'ETH'), /already open/);
+  assert.equal(quota.heldWhy(pos, 'BTC'), null);
+  assert.equal(quota.heldWhy([], 'ETH'), null);
+  assert.match(fs.readFileSync(path.join(__dirname, 'versions.js'), 'utf8'), /V\[b\]\.extrasOnly && quota\.heldWhy\(accts\[b\]\.positions, c\.mk\)/);
+});

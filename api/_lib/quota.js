@@ -52,4 +52,8 @@ function rank(cands) {
 const spreadWhy = (spread, sd) => (!(sd > 0) || spread > EXTRA_MAX_SPREAD * sd + 1e-9
   ? `XM's spread would be ${sd > 0 ? Math.round(spread / sd * 1000) / 10 : 100}% of the stop distance (extra trades: ${EXTRA_MAX_SPREAD * 100}% at most)` : null);
 
-module.exports = { EXTRA_MAX_SPREAD, spreadWhy, DAILY, CLOSE_MIN, LEAD_MIN, FINAL_MIN, EXTRA_RISK, dayOf, minuteOf, weekday, due, isFinal, need, fresh, rank };
+// 24 Dec: the near-miss test account (sbn) holds one trade per market. Its H1 and H4 setups could both open in the same run
+// (ETH 23 Dec, oil 21 Dec): the same trade twice, double risk and counted twice in the test.
+const heldWhy = (positions, mk) => (positions.some((p) => p.x && p.x.mk === mk) ? 'a near-miss trade on this market is already open' : null);
+
+module.exports = { heldWhy, EXTRA_MAX_SPREAD, spreadWhy, DAILY, CLOSE_MIN, LEAD_MIN, FINAL_MIN, EXTRA_RISK, dayOf, minuteOf, weekday, due, isFinal, need, fresh, rank };

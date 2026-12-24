@@ -1024,6 +1024,7 @@ async function run(opts = {}) {
       let want = V[b].noExtras ? 0 : quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
       for (const c of quota.rank(cands[b])) {
         if (want <= 0) break;
+        if (V[b].extrasOnly && quota.heldWhy(accts[b].positions, c.mk)) continue;   // sbn (24 Dec): one trade per market, not H1 and H4 both
         if (b === 'c5v3' && againstView(manual, c.mk, c.side, nowMs)) continue;
         if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         if (family.blockWhy(b, accts[b].positions, c.mk, c.side)) continue;   // linked markets (17 Dec)
