@@ -56,8 +56,8 @@ const spreadWhy = (spread, sd) => (!(sd > 0) || spread > EXTRA_MAX_SPREAD * sd +
 // (ETH 23 Dec, oil 21 Dec): the same trade twice, double risk and counted twice in the test.
 // With a side (A+ V2's extras, 24 Dec): one trade per market and direction, its own trades counted too.
 const heldWhy = (positions, mk, side) => (positions.some((p) => p.x && p.x.mk === mk && (!side || p.direction === side)) ? `a ${side ? `${side.toLowerCase()} ` : ''}trade on this market is already open` : null);
-// 24 Dec (user): A+ V2's extras are one trade at 0.5% instead of up to ten of 0.25% on one market and direction.
-// 2-year lab (insfix/stack.py, spread cap 5%): total +383R / worst fall 156R stacked, +215R / 58R with one.
-const ONE_RISK = { riskPct: 0.5, minPct: 0.1, maxPct: 1 };
+// 24 Dec (user): A+ V2's extras are one trade per market and direction (up to ten before), at the usual 0.25%.
+// 2-year lab with its own exit (insfix/stack_be2.py): light costs +270R / worst fall 147R stacked, +176R / 61R with one; with slippage
+// on losses both lose, so the 0.5% tried for a few hours on 24 Dec was taken back.
 
-module.exports = { ONE_RISK, heldWhy, EXTRA_MAX_SPREAD, spreadWhy, DAILY, CLOSE_MIN, LEAD_MIN, FINAL_MIN, EXTRA_RISK, dayOf, minuteOf, weekday, due, isFinal, need, fresh, rank };
+module.exports = { heldWhy, EXTRA_MAX_SPREAD, spreadWhy, DAILY, CLOSE_MIN, LEAD_MIN, FINAL_MIN, EXTRA_RISK, dayOf, minuteOf, weekday, due, isFinal, need, fresh, rank };

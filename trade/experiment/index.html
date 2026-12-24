@@ -2621,7 +2621,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <div><div class="label">Account value</div><div class="xv-num">${usd(B.equity)}</div>
         <div class="big-sub"><span class="${tone(chg)}">${usd(chg, true)}</span> on its ${usd(B.start)}${B.started_at ? ` since ${when(B.started_at)}` : ' · starts at its first check'} · ${B.maxUsd ? `at most ${usd(B.maxUsd)} lost a trade` : `${B.risk}% risk`}</div></div>
       <dl class="xv-stats"><div><dt>Closed trades</dt><dd>${closed.length}</dd></div><div><dt>Won</dt><dd>${closed.length ? `${won} (${Math.round(won / closed.length * 100)}%)` : '–'}</dd></div><div><dt>Open now</dt><dd>${B.open.length}</dd></div></dl>
-      ${XV.snap && XV.snap.quota && !B.noExtras ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at ${b === 'apv2' ? '0.5% risk, one per market and direction' : '0.25% risk'})</p>` : ''}
+      ${XV.snap && XV.snap.quota && !B.noExtras ? `<p class="big-sub" style="margin:0"><b>Today: ${XV.snap.quota[b] || 0} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk${b === 'apv2' ? ', one per market and direction' : ''})</p>` : ''}
       ${B.test ? `<p class="xv-test">${xvTest(b, B.test)}</p>` : ''}
       ${b === 'c5v3' ? xvForm() : ''}${b === 'tp3' ? xvPick() : ''}
       <details><summary>How it decides</summary><p>${esc(B.about)}</p></details>
@@ -3084,7 +3084,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div><dt>Per trade</dt><dd class="${tone(avg)}">${avg == null ? '–' : usd(avg, true)}</dd></div>
         </dl>
         <div class="o3">${dbgStrip(B.open, B.equity)}</div>
-        ${q != null ? `<p class="funnel daily o3"><b class="${q >= 20 ? 'pos' : ''}">Today: ${q} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at ${b === 'apv2' ? '0.5% risk, one per market and direction' : '0.25% risk'})</p>` : ''}
+        ${q != null ? `<p class="funnel daily o3"><b class="${q >= 20 ? 'pos' : ''}">Today: ${q} / 20 trades</b> (Monday–Friday until 20:30 UTC; when its own rule is behind, it adds extra trades at 0.25% risk${b === 'apv2' ? ', one per market and direction' : ''})</p>` : ''}
         ${B.test ? `<p class="xv-test o3">${xvTest(b, B.test)}</p>` : ''}
       </div>
       <div class="hero-side">
