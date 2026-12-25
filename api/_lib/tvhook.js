@@ -1,3 +1,5 @@
+// TradingView webhook, OFF since 25 Dec (user: "trading view ke alert apni taraf se ignore karlein"): moved out of api/ so the
+// alert's calls get a static answer and start no function. To bring it back: move to api/tv-hook.js, add it to vercel.json.
 // /api/tv-hook — TradingView webhook (14 Dec; user: "auto 2 min checks instead of 15-30 mins", has paid TradingView).
 // Vercel Hobby runs schedules every 15 minutes at best (plus up to 15 minutes of jitter), so a TradingView alert on a
 // 1-minute chart (Bitcoin: open 24/7) calls this on every candle close. It answers at once (TradingView waits only a
@@ -48,7 +50,7 @@ function handler(deps) {
 }
 
 const real = () => {
-  const { db } = require('./_lib/store'), runall = require('./_lib/runall');
+  const { db } = require('./store'), runall = require('./runall');
   return { db, runDesk: runall.runDesk, runExp: runall.runExp, later: waitUntil };
 };
 module.exports = (req, res) => handler(real())(req, res);

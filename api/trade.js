@@ -50,7 +50,10 @@ const modelSummary = (m) => (m ? { trained_at: m.trained_at, target: m.target, n
 // ---- approver ---------------------------------------------------------------
 // New Tradepedia activations and closes between the 15-minute runs (at most once a minute),
 // run after the reply so neither the page nor the MT5 EA waits for it.
-const quickPollLater = () => waitUntil(engine.quickPoll().catch((e) => console.error('quick poll', e.message)));
+// 25 Dec: off while the desk is removed (runall.DESK_REMOVED, 15 Dec). It had kept collecting Tradepedia's signals with
+// nothing left to trim them: ml:rows grew from 2,500 to 71,087 rows and filled Upstash.
+const { DESK_REMOVED } = require('./_lib/runall');
+const quickPollLater = () => { if (!DESK_REMOVED) waitUntil(engine.quickPoll().catch((e) => console.error('quick poll', e.message))); };
 
 // The kill switches (api/_lib/views.js) with how far each market has moved the view's way since it
 // was set. Prices are kept a minute, so an open page costs at most one price check per view a minute.
@@ -228,7 +231,7 @@ async function paperReset(res, b) {
 async function scanNow(res) {
   const lock = await db().set('trade:manualscan', 1, { nx: true, ex: 120 });
   if (!lock) return res.status(429).json({ error: 'a check ran less than 2 minutes ago' });
-  const summary = await engine.hourly({ manual: true });
+  const summary = DESK_REMOVED ? { skipped: 'desk removed', created: [] } : await engine.hourly({ manual: true });   // 25 Dec: no collecting by hand either
   res.status(200).json({ ok: true, summary });
 }
 

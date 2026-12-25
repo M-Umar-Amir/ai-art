@@ -986,7 +986,7 @@ async function run(opts = {}) {
     const tpBots = BOTS.filter((b) => V[b].kind === 'tp' && !V[b].paused);   // a paused version opens nothing (14 Dec: tp4)
     const { cards, skip } = await experiment.newCards(Date.parse(meta.started_at), nowMs, { done: X.done, lookbackMs: LOOKBACK_MS });
     let pick = null;
-    if (cards.length) {
+    if (cards.length && tpBots.length) {   // 25 Dec: topPick reads all of ml:rows; not without a bot that uses it
       try { pick = await topPick(nowMs); } catch (e) { pick = null; }
       try { await registry.ready(cards.map((it) => it.broker_symbol).filter(Boolean)); } catch (e) { /* sized without */ }
     }

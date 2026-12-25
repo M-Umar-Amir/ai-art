@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 process.env.TV_HOOK_ON = '1';   // the older tests below check the 2-minute mode
-const { handler } = require('../tv-hook');
+const { handler } = require('./tvhook');
 
 function fakeRes() { const r = { code: 0, body: null, headers: {} }; r.setHeader = (k, v) => { r.headers[k] = v; }; r.status = (c) => { r.code = c; return r; }; r.json = (b) => { r.body = b; return r; }; return r; }
 function deps() {
