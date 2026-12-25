@@ -4,7 +4,7 @@
 //   POST ?op=image        { prompt, w, h, tier }                              -> the picture (X-Cost, X-Model headers)
 //   POST ?op=speech       { text, voice, tier }                               -> mp3 audio (X-Cost, X-Model headers)
 //   POST ?op=music        { prompt, seconds }                                 -> instrumental music, mp3 (21 Dec, ElevenLabs Music)
-//   POST ?op=video-start  { prompt, format, dur, frame (data URL), tier }    -> { model, operation, seconds, cost }
+//   POST ?op=video-start  { prompt, format, dur, frame (data URL), tier, take }  (take: one unbroken film, up to 30 s) -> { model, operation, seconds, cost }
 //   POST ?op=video-status { model, operation }  -> { status: 'pending' | 'error' } as JSON, or the finished clip streamed
 //        (streamed so a clip over 4.5 MB still comes back)
 // Errors say in plain words what happened: no credit, budget reached, busy, refused.

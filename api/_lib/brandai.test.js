@@ -89,3 +89,16 @@ test('speech: context lines, seed and language go to ElevenLabs; a refusal falls
   const r = await brandai.speech(picky, { text: 'x', prev: 'y' });
   assert.equal(n, 2); assert.equal(r.bytes.length, 1);
 });
+
+test('one take: Kling 4.0 up to 30 s from the start frame, 1080p on Best, 720p on Balanced, long prompt kept', async () => {
+  brandai._setPrices({ 'klingai/kling-4.0': { video_duration_pricing: [{ resolution: '720p', cost_per_second: '0.157' }, { resolution: '1080p', cost_per_second: '0.235' }, { resolution: '1080p', cost_per_second: '0.141' }] } });
+  assert.deepEqual([1, 26.5, 44].map(brandai.takeSeconds), [3, 27, 30]);
+  const r = await brandai.videoStart(fake, { take: true, tier: 'best', prompt: 'x'.repeat(5000), format: '16:9', dur: 26.5, frame: 'data:image/jpeg;base64,AAAA' });
+  const o = calls.at(-1)[1];
+  assert.equal(o.model, 'klingai/kling-4.0'); assert.equal(o.duration, 27); assert.equal(o.resolution, '1920x1080'); assert.equal(o.prompt.image, 'AAAA'); assert.equal(o.prompt.text.length, 5000);
+  assert.equal(r.cost, 6.345);
+  const b = await brandai.videoStart(fake, { take: true, tier: 'balanced', prompt: 'p', dur: 15 });
+  assert.equal(calls.at(-1)[1].resolution, '1280x720'); assert.equal(b.cost, 2.355);
+  await assert.rejects(brandai.videoStart(fake, { take: true, prompt: 'p', dur: 30, frame: 'data:image/jpeg;base64,BIG' }), /too large/);   // never a paid take without its frame
+  assert.equal((await brandai.videoStatus(fake, { model: r.model, operation: { id: 'op1' } })).status, 'pending');
+});

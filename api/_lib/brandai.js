@@ -15,6 +15,10 @@ const tierOf = (t) => TIERS[t] || TIERS.balanced;
 // ElevenLabs premade voices (usable by every account); a voice ID typed in Tools & keys is used as is
 const VOICES = { bella: 'hpp4J3VqNfWAUOO0d1Us', roger: 'CwhRBWXzGAHq8TQ4Fs17', rachel: '21m00Tcm4TlvDq8ikWAM', george: 'JBFqnCBsd6RMkjVDRZzb' };
 const VEO_SECONDS = [4, 6, 8];
+// 25 Dec (user: "video 30 seconds ki ek take mein"): the whole film in one unbroken take. Veo stops at 8 seconds; Kling 4.0
+// films 3 to 30 seconds from a start frame: 1080p on Best, 720p on Balanced.
+const TAKE = { best: { model: 'klingai/kling-4.0', land: '1920x1080', port: '1080x1920', res: '1080p' }, balanced: { model: 'klingai/kling-4.0', land: '1280x720', port: '720x1280', res: '720p' } };
+const takeSeconds = (d) => Math.max(3, Math.min(30, Math.ceil(Number(d) || 30)));
 
 let prices = null, pricesAt = 0;
 async function priceList(fetchFn = fetch) {
@@ -115,22 +119,23 @@ async function music(ai, { prompt, seconds }) {
 
 // Filmed shots run as gateway jobs: start returns at once; the page checks the status every few seconds.
 const veoSeconds = (d) => VEO_SECONDS.find((s) => s >= (Number(d) || 5)) || 8;
-async function videoStart(ai, { prompt, format, dur, frame, tier }) {
-  const model = tierOf(tier).video, seconds = veoSeconds(dur);
+async function videoStart(ai, { prompt, format, dur, frame, tier, take }) {
+  const T = take ? TAKE[tier] || TAKE.balanced : null;
+  const model = T ? T.model : tierOf(tier).video, seconds = T ? takeSeconds(dur) : veoSeconds(dur);
   const portrait = format === '9:16';
-  const opts = { model, duration: seconds, aspectRatio: portrait ? '9:16' : '16:9', resolution: portrait ? '1080x1920' : '1920x1080', generateAudio: false };
-  const text = String(prompt || '').slice(0, 2000);
+  const opts = { model, duration: seconds, aspectRatio: portrait ? '9:16' : '16:9', resolution: T ? (portrait ? T.port : T.land) : portrait ? '1080x1920' : '1920x1080', generateAudio: false };
+  const text = String(prompt || '').slice(0, T ? 8000 : 2000);
   const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(String(frame || ''));
   let r;
   try { r = await ai.experimental_startVideo({ ...opts, prompt: m ? { image: m[2], text } : text }); }
   catch (e) {   // a start frame too big for the job: film from the words alone
-    if (m && /413|too large/i.test(String(e && (e.statusCode || e.message)))) r = await ai.experimental_startVideo({ ...opts, prompt: text });
+    if (!T && m && /413|too large/i.test(String(e && (e.statusCode || e.message)))) r = await ai.experimental_startVideo({ ...opts, prompt: text });
     else throw e;
   }
-  return { model, operation: r.operation, seconds, cost: r4(videoCost((await priceList())[model], seconds)) };
+  return { model, operation: r.operation, seconds, cost: r4(videoCost((await priceList())[model], seconds, T ? T.res : '1080p')) };
 }
 async function videoStatus(ai, { model, operation }) {
-  if (!Object.values(TIERS).some((t) => t.video === model)) throw Object.assign(new Error('Unknown video model'), { status: 400 });
+  if (![...Object.values(TIERS).map((t) => t.video), ...Object.values(TAKE).map((t) => t.model)].includes(model)) throw Object.assign(new Error('Unknown video model'), { status: 400 });
   const s = await ai.experimental_getVideoStatus(model, { operation });
   if (s.status === 'pending') return { status: 'pending' };
   if (s.status === 'error') return { status: 'error', error: s.message || s.error || 'The video model could not make this shot' };
@@ -139,4 +144,4 @@ async function videoStatus(ai, { model, operation }) {
   return { status: 'completed', video: v };
 }
 
-module.exports = { TIERS, VOICES, MUSIC_MODEL, tierOf, text, image, speech, music, videoStart, videoStatus, veoSeconds, priceList, textCost, imageCost, videoCost, speechCost, _setPrices: (p) => { prices = p; pricesAt = Date.now(); } };
+module.exports = { TAKE, takeSeconds, TIERS, VOICES, MUSIC_MODEL, tierOf, text, image, speech, music, videoStart, videoStatus, veoSeconds, priceList, textCost, imageCost, videoCost, speechCost, _setPrices: (p) => { prices = p; pricesAt = Date.now(); } };

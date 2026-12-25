@@ -64,27 +64,35 @@ async function smallFrame(blob) {   // a JPEG under ~400 KB, so the job's start 
   const out = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
   return toDataURL(out);
 }
-export async function paygVideo({ prompt, format, dur, frame, onStatus = () => {} }) {
-  onStatus('Starting the shot…');
-  const f = frame ? await smallFrame(await frame()).catch(() => null) : null;
-  const r = await post('video-start', { prompt, format, dur, frame: f });
-  if (!r.ok) await fail(r);
-  const job = await r.json();
+// 25 Dec: take = one unbroken film of up to 30 seconds (Kling 4.0). It costs dollars and takes minutes, so its job is handed to
+// onJob to be saved: after a closed tab or a long wait, passing it back as `job` picks the same film up without paying again.
+export async function paygVideo({ prompt, format, dur, frame, take = false, job = null, onJob = () => {}, onStatus = () => {} }) {
+  if (!job) {
+    onStatus(take ? 'Starting the take…' : 'Starting the shot…');
+    const f = frame ? await smallFrame(await frame()).catch(() => null) : null;
+    if (take && frame && !f) throw new Error('The start frame could not be read; make the frame again');
+    const r = await post('video-start', { prompt, format, dur, frame: f, take });
+    if (!r.ok) await fail(r);
+    job = await r.json();
+    await onJob(job);
+  }
   const t0 = Date.now();
   for (;;) {
-    await sleep(6000);
+    await sleep(take ? 15000 : 6000);
     const s = await post('video-status', { model: job.model, operation: job.operation });
     if (!s.ok) await fail(s);
     if (s.headers.get('X-Status') === 'completed' || /^video\//.test(s.headers.get('content-type') || '')) {
       const blob = await s.blob();
       record('video', job.model, job.cost);
+      await onJob(null);
       return blob;
     }
     const j = await s.json();
+    if (j.status === 'error') await onJob(null);
     if (j.status === 'error') throw new Error(j.error || 'The video model could not make this shot');
     const sec = Math.round((Date.now() - t0) / 1000);
-    onStatus(`Filming the ${job.seconds}-second shot… ${sec} s (usually 1 to 4 minutes)`);
-    if (sec > 900) throw new Error('The shot is taking over 15 minutes; try again later');
+    onStatus(take ? `Filming the ${job.seconds}-second take… ${Math.floor(sec / 60)} min ${sec % 60} s (a long take can need 10 minutes or more)` : `Filming the ${job.seconds}-second shot… ${sec} s (usually 1 to 4 minutes)`);
+    if (sec > (take ? 2700 : 900)) throw new Error(take ? 'The take is still being filmed: press Film again later to pick it up, nothing is charged twice' : 'The shot is taking over 15 minutes; try again later');
   }
 }
 export function noteSpent() {

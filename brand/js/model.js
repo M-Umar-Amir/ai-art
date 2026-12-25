@@ -6,7 +6,7 @@ import { uid } from './util.js';
 // their code stays in git history.
 export const STEPS = [
   { key: 'brief', n: 0, title: 'Brand brief', sub: 'Website or PDF in, one brief out', lead: 'Read the client\'s website or PDF into one brand brief: name, logo, colours, fonts, tone, audience, products. The commercial is built from it.', load: () => import('./intake.js') },
-  { key: 'spot', n: 1, title: 'Commercial', sub: 'Idea, shots, film, sound, finish', lead: 'A filmed commercial: three ideas, a director\'s shot list, key frames, every shot filmed with AI, voice-over and composed music, then the 16:9 master, a 9:16 cutdown and a 6-second bumper.', load: () => import('./spot.js') },
+  { key: 'spot', n: 1, title: 'Commercial', sub: 'Idea, shots, film, sound, finish', lead: 'A filmed commercial: three ideas, a director\'s shot list, key frames, filmed with AI in one take (or shot by shot), voice-over and composed music, then the 16:9 master, a 9:16 cutdown and a 6-second bumper.', load: () => import('./spot.js') },
 ];
 export const stepOf = (key) => STEPS.find((s) => s.key === key);
 export const STATUS = { todo: 'Not started', review: 'In review', approved: 'Approved' };

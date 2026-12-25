@@ -4,7 +4,8 @@
 //   2 The shots    a director's shot list (size, camera move, action, voice-over, on-screen words) plus a continuity
 //                  bible (cast, location, product, look) that goes into every frame and every filmed shot
 //   3 Key frames   one start frame per shot: a matching brand photo, else an AI frame (GPT Image on Best)
-//   4 Filming      every shot filmed from its key frame (Veo 3.1 on Best, pay as you go; or the team's own tool)
+//   4 Filming      the whole film in one unbroken take (Kling 4.0, up to 30 s; 25 Dec), or in two halves where the second
+//                  starts on the last frame of the first, or shot by shot from key frames (Veo 3.1)
 //   5 Sound        voice-over (ElevenLabs) and an instrumental bed composed to the spot's length (ElevenLabs Music)
 //   6 Finish       the 16:9 master, a 9:16 cutdown with captions and a 6-second bumper, plus a treatment PDF
 // Logos and on-screen words are always ours (drawn on top), never generated inside the footage.
@@ -15,7 +16,8 @@ import { paygVideo, paygMusic, paygSpeech, usd } from './payg.js';
 import { handoffVideo } from './handoff.js';
 import { matchPhotos, vetPhotos, canSee } from './photocheck.js';
 import { pagesPDF } from './exporter.js';
-import { renderPiece, sceneStill, extOf, canEncode, pickMime } from './motion.js';
+import { renderPiece, sceneStill, extOf, canEncode, pickMime, clipPoster } from './motion.js';
+import { cutTake } from './votake.js';
 import { assetBlob, assetURL, putAsset, deleteAsset, getSettings, assetImage } from './store.js';
 
 export const SIZES = ['Extreme close-up', 'Close-up', 'Medium close-up', 'Medium', 'Wide', 'Extreme wide', 'Aerial', 'Over the shoulder', 'Macro product'];
@@ -25,6 +27,8 @@ const LENGTHS = [15, 30];
 // pay-as-you-go prices (AI Gateway list, 21 Dec 2026): filming per second at 1080p without sound, one key frame
 const FILM_RATE = { best: 0.2, balanced: 0.1 };
 const FRAME_RATE = { best: 0.17, balanced: 0.04 };
+const TAKE_RATE = { best: 0.235, balanced: 0.157 };   // Kling 4.0, one unbroken take: 1080p on Best, 720p on Balanced (25 Dec 2026)
+const takeSecs = (d, film) => Math.max(3, Math.min(film === 'halves' ? 15 : 30, Math.ceil(d)));   // a half never asks for more than 15 s
 export const billed = (d) => [4, 6, 8].find((s) => s >= (Number(d) || 4)) || 8;
 const tier = () => (getSettings().payTier === 'balanced' ? 'balanced' : 'best');
 const payg = (k) => getSettings()[k] === 'payg';
@@ -34,8 +38,34 @@ export function ensure(p) {
   const S = p.spot || {};
   if (S.v !== 2) p.spot = { v: 2, length: S.length || 30, routes: null, route: null, bible: null, shots: null, end: null, voice: getSettings().payVoice || 'bella', music: null, cuts: {}, voCache: {}, ...(S.script ? { old: S } : {}) };
   const T = p.spot;
+  // how it is filmed: 'take' (one unbroken take), 'halves' (two of up to 15 s, joined on one frame) or 'shots' (the old way)
+  if (!T.film) T.film = T.shots ? 'shots' : getSettings().video === 'handoff' ? 'halves' : 'take';
+  if (!T.voice) T.voice = getSettings().payVoice || 'bella';
+  T.takes = T.takes || [];
   T.cuts = T.cuts || {}; T.voCache = T.voCache || {};
   return T;
+}
+
+// ---------- one unbroken take ----------
+export const isTake = (S) => S.film === 'take' || S.film === 'halves';
+const sumDur = (S, idx) => idx.reduce((a, i) => a + S.shots[i].dur, 0);
+// the filmed parts and the moments in each: one, or two split at the moment nearest the middle
+export function takeParts(S) {
+  const all = S.shots.map((_, i) => i);
+  if (S.film !== 'halves' || sumDur(S, all) <= 15 || all.length < 2) return [{ idx: all, dur: sumDur(S, all) }];
+  let cut = 1, low = Infinity;
+  for (let i = 1; i < all.length; i++) { const m = Math.max(sumDur(S, all.slice(0, i)), sumDur(S, all.slice(i))); if (m < low) { low = m; cut = i; } }
+  return [all.slice(0, cut), all.slice(cut)].map((idx) => ({ idx, dur: sumDur(S, idx) }));
+}
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}${t % 1 ? '.5' : ''}`;
+export function takePrompt(B, S, part, k) {
+  let t = 0;
+  const lines = part.idx.map((i) => { const x = S.shots[i], a = t; t += x.dur; return `${clock(a)} to ${clock(t)}: ${x.action} (${x.size.toLowerCase()} framing, ${x.move === 'Locked off' ? 'camera settles' : x.move.toLowerCase()})`; });
+  return [`One single continuous unbroken take, ${takeSecs(part.dur, S.film)} seconds, no cuts, no edits, no scene changes. One camera moves smoothly from one moment to the next.`,
+    k ? 'Continue seamlessly from the start frame: the same people, clothes, place, light and camera speed.' : 'Begin exactly on the start frame.',
+    ...lines, ...bibleLines(S),
+    'Photorealistic live-action commercial footage, smooth natural motion, real physics, the same faces and clothes all the way through, high production value.',
+    'No on-screen text, captions, logos or watermarks.'].join('\n');
 }
 
 // ---------- writing ----------
@@ -60,13 +90,15 @@ export async function writeRoutes(B, seconds, avoid = []) {
   return [{ by: 'rules', title: `${b.name || 'The brand'}: a day with ${offer}`, logline: `A real customer's moment with ${offer}, ending on ${b.name}.`, hook: `A close-up of ${offer}, in warm morning light.`, beats: ['The everyday moment', `${offer} up close`, 'The customer smiles', 'The end card'], tone: (b.tone || []).slice(0, 3).join(', ') || 'warm, honest', look: 'Natural daylight, soft contrast, 35 mm lens, gentle handheld.', music: 'Warm acoustic guitar and soft piano, 90 BPM, hopeful, builds gently and resolves on the last chord.', cast: b.audience ? String(b.audience).split(/[.,;]/)[0] : 'one customer', why: 'Simple, true and easy to remember.' }];
 }
 
-export async function writeShots(B, seconds, route) {
-  const body = seconds - END_DUR, n = seconds <= 15 ? '4 or 5' : '7 to 9';
+const SHAPE_SHOTS = (seconds) => `Write the director's shot list for the ${seconds}-second commercial.`;
+const SHAPE_TAKE = (seconds) => `This ${seconds}-second commercial is filmed as ONE unbroken take: one camera, no cuts, real time. The "shots" below are the moments of that take, in order; the camera travels from each to the next. Keep it filmable in one go: one place (or places joined by a door, a street, a turn of the camera), the same one to three people throughout, the same time of day and light, nothing that needs a jump in time or place. If the idea has separate scenes, restage it so one camera can pass through it.`;
+export async function writeShots(B, seconds, route, take = false) {
+  const body = seconds - END_DUR, n = take ? (seconds <= 15 ? '3' : '5 or 6') : seconds <= 15 ? '4 or 5' : '7 to 9';
   try {
     const j = await aiText({
       json: true, purpose: 'main', task: `Shot list for "${route.title}"`, maxTokens: 6000,
       system: `${SYSTEM_ECD} You are also the director: you think in shots, lenses and cuts.`,
-      prompt: `BRIEF: ${JSON.stringify(briefFacts(B))}\nBRAND RULES: ${JSON.stringify(styleRules(B))}\nTHE CHOSEN IDEA: ${JSON.stringify(route)}\nWrite the director's shot list for the ${seconds}-second commercial. Return JSON {"bible": {"cast": an exact description of every recurring person (age, look, hair, skin, wardrobe) so every shot shows the same people, or "no people", "location": the places, exactly, "product": what the product or service looks like, only from the brief, "look": grade, lighting, lenses, film stock}, "shots": [${n} shots, each {"dur": seconds from 2 to 8, "size": one of ${JSON.stringify(SIZES)}, "move": one of ${JSON.stringify(MOVES)}, "action": what happens in one continuous take, concrete and visual, 1 or 2 sentences, "vo": the voice-over during this shot, natural and spoken (about 2.4 words a second; "" for a silent beat), "super": on-screen words of at most 5, on only 2 or 3 of the shots, else ""}], "end": {"line": the end-card line (the tagline if there is one), "vo": the closing voice line, which says the brand name}}.\nShot durations add up to ${body} seconds; an end card with the logo takes the last ${END_DUR} seconds. Tell the story in time order: shot 1 is the first moment of the story and is the hook; no flash-forwards, no \"earlier\" or flashback shots, no shot that shows the ending or the product before its reveal, no shot that repeats another. Write the voice-over in the language the audience speaks (Roman Urdu is fine for Pakistan); English brand names and slogans stay as they are. Vary the sizes like a real edit (wide, close, macro). One action per shot, no cuts inside a shot, no on-screen text or logos inside the footage.`,
+      prompt: `BRIEF: ${JSON.stringify(briefFacts(B))}\nBRAND RULES: ${JSON.stringify(styleRules(B))}\nTHE CHOSEN IDEA: ${JSON.stringify(route)}\n${take ? SHAPE_TAKE(seconds) : SHAPE_SHOTS(seconds)} Return JSON {"bible": {"cast": an exact description of every recurring person (age, look, hair, skin, wardrobe) so every shot shows the same people, or "no people", "location": the places, exactly, "product": what the product or service looks like, only from the brief, "look": grade, lighting, lenses, film stock}, "shots": [${n} shots, each {"dur": seconds from 2 to 8, "size": one of ${JSON.stringify(SIZES)}, "move": one of ${JSON.stringify(MOVES)}, "action": what happens in one continuous take, concrete and visual, 1 or 2 sentences, "vo": the voice-over during this shot, natural and spoken (about 2.4 words a second; "" for a silent beat), "super": on-screen words of at most 5, on only 2 or 3 of the shots, else ""}], "end": {"line": the end-card line (the tagline if there is one), "vo": the closing voice line, which says the brand name}}.\nShot durations add up to ${body} seconds; an end card with the logo takes the last ${END_DUR} seconds. Tell the story in time order: shot 1 is the first moment of the story and is the hook; no flash-forwards, no \"earlier\" or flashback shots, no shot that shows the ending or the product before its reveal, no shot that repeats another. Write the voice-over in the language the audience speaks (Roman Urdu is fine for Pakistan); English brand names and slogans stay as they are. ${take ? 'Let the framing change by the camera moving closer or further, never by a cut. One simple action per moment, each leading into the next,' : 'Vary the sizes like a real edit (wide, close, macro). One action per shot, no cuts inside a shot,'} no on-screen text or logos inside the footage.`,
     });
     if (j && Array.isArray(j.shots) && j.shots.length >= 3) {
       const shots = j.shots.slice(0, 12).map(cleanShot);
@@ -121,9 +153,12 @@ export async function render(view, ctx) {
   const route = S.route != null ? S.routes[S.route] : null;
   const st = getSettings(), filmOn = st.video === 'payg' || st.video === 'handoff';
   const shots = S.shots || [];
-  const framesDone = shots.filter((x) => x.still).length, filmed = shots.filter((x) => x.clip).length;
+  const T = isTake(S), parts = T && S.shots ? takeParts(S) : [], takesLeft = parts.filter((_, k) => !(S.takes[k] && S.takes[k].clip));
+  const need = T ? shots.slice(0, 1) : shots;   // a take starts from one frame
+  const framesDone = need.filter((x) => x.still).length, filmed = shots.filter((x) => x.clip).length;
+  const takeCost = (d) => takeSecs(d, S.film) * TAKE_RATE[tier()];
   const filmCost = shots.filter((x) => !x.clip).reduce((a, x) => a + billed(x.dur), 0) * FILM_RATE[tier()];
-  const frameCost = shots.filter((x) => !x.still).length * FRAME_RATE[tier()];
+  const frameCost = need.filter((x) => !x.still).length * FRAME_RATE[tier()];
   const total = shots.reduce((a, x) => a + x.dur, 0) + (S.end ? S.end.dur : END_DUR);
   // a fresh element per render, so the click and input handlers never pile up on the step's container
   const root = document.createElement('div');
@@ -132,6 +167,7 @@ export async function render(view, ctx) {
       <section class="card" aria-labelledby="h1i">
         <div class="card-h"><div><h2 class="h2" id="h1i">1 · The idea</h2><p>Three creative routes from the brief. Pick the one to make.</p></div>
           <div class="row"><div class="seg" role="group" aria-label="Length">${LENGTHS.map((k) => html`<button type="button" data-len="${k}" aria-pressed="${+S.length === k}">${k} s</button>`)}</div>
+            <div class="seg" role="group" aria-label="How it is filmed">${[['take', 'One take'], ['halves', 'Two halves'], ['shots', 'Separate shots']].map(([k, l]) => html`<button type="button" data-film="${k}" aria-pressed="${S.film === k}">${l}</button>`)}</div>
             <button class="btn" type="button" data-act="routes">${raw(ICON.refresh)} Three new ideas</button></div></div>
         <div class="grid" style="--min:260px">${S.routes.map((r, i) => html`
           <article class="card flat route" style="padding:16px;border:2px solid ${S.route === i ? 'var(--accent)' : 'var(--sep)'}">
@@ -149,11 +185,11 @@ export async function render(view, ctx) {
 
       ${route && S.shots ? html`
       <section class="card" aria-labelledby="h2s">
-        <div class="card-h"><div><h2 class="h2" id="h2s">2 · The shots</h2><p>The director's shot list${S.by === 'ai' ? ` by ${toolName('text')}: check every line and claim` : ''}. The bible below goes into every frame and every filmed shot, so the people, place and product stay the same.</p></div>
-          <button class="btn" type="button" data-act="reshoot">${raw(ICON.refresh)} Rewrite the shots</button></div>
+        <div class="card-h"><div><h2 class="h2" id="h2s">2 · ${T ? 'The moments' : 'The shots'}</h2><p>${T ? 'The moments of one unbroken take, in order' : "The director's shot list"}${S.by === 'ai' ? `${T ? '. Written' : ''} by ${payg('text') ? 'Claude' : toolName('text')}: check every line and claim` : ''}. The bible below goes into every frame and every filmed shot, so the people, place and product stay the same.</p></div>
+          <button class="btn" type="button" data-act="reshoot">${raw(ICON.refresh)} Rewrite the ${T ? 'moments' : 'shots'}</button></div>
         <div class="grid" style="--min:240px;margin-bottom:16px">${['cast', 'location', 'product', 'look'].map((k) => html`
           <label class="field"><span>${{ cast: 'Cast', location: 'Location', product: 'Product', look: 'Look (grade, light, lens)' }[k]}</span><textarea rows="3" data-bible="${k}">${(S.bible || {})[k] || ''}</textarea></label>`)}</div>
-        <div class="table-wrap"><table class="t" id="shotlist"><thead><tr><th style="width:44px">Shot</th><th style="width:70px">Secs</th><th style="width:150px">Camera</th><th>Action</th><th>Voice-over</th><th style="width:18%">On screen</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
+        <div class="table-wrap"><table class="t" id="shotlist"><thead><tr><th style="width:44px">${T ? 'Part' : 'Shot'}</th><th style="width:70px">Secs</th><th style="width:150px">Camera</th><th>Action</th><th>Voice-over</th><th style="width:18%">On screen</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
           <tbody>${shots.map((x, i) => html`<tr data-i="${i}">
             <td>${i + 1}</td>
             <td><input type="number" min="2" max="8" step="0.5" value="${x.dur}" data-f="dur" aria-label="Seconds for shot ${i + 1}" style="width:64px;min-height:36px;padding:4px 8px"></td>
@@ -168,13 +204,13 @@ export async function render(view, ctx) {
               <td><input type="text" data-e="line" value="${S.end.line}" aria-label="End-card line" placeholder="End-card line (tagline)"></td>
               <td><textarea rows="2" data-e="vo" aria-label="Closing voice-over">${S.end.vo}</textarea></td>
               <td><input type="text" data-e="cta" value="${S.end.cta || ''}" aria-label="Call to action" placeholder="Website or call to action"></td><td></td></tr></tbody></table></div>
-        <div class="row-between" style="margin-top:12px"><button class="btn sm" type="button" data-act="add">${raw(ICON.plus)} Add a shot</button><span class="small muted" id="tot">Total ${total.toFixed(1)} s (aim for ${S.length} s)</span></div>
+        <div class="row-between" style="margin-top:12px"><button class="btn sm" type="button" data-act="add">${raw(ICON.plus)} Add a ${T ? 'moment' : 'shot'}</button><span class="small muted" id="tot">Total ${total.toFixed(1)} s (aim for ${S.length} s)</span></div>
       </section>
 
       <section class="card" aria-labelledby="h3f">
-        <div class="card-h"><div><h2 class="h2" id="h3f">3 · Key frames</h2><p>The first frame of each shot. A brand photo is used when it really shows the shot; otherwise an AI frame from the shot and the bible. Each shot is filmed from its frame.</p></div>
-          ${framesDone < shots.length ? html`<button class="btn primary" type="button" data-act="frames"${aiImagesOn() ? '' : raw(' disabled')}>${raw(ICON.spark)} Make ${framesDone ? 'the missing' : 'all'} frames${payg('image') ? ` (about ${usd(frameCost)})` : ''}</button>` : html`<span class="tag ai">${raw(ICON.check)} All ${shots.length} frames ready</span>`}</div>
-        <div class="grid" style="--min:230px" id="frames">${shots.map((x, i) => html`<figure style="margin:0" data-fi="${i}">
+        <div class="card-h"><div><h2 class="h2" id="h3f">3 · ${T ? 'The start frame' : 'Key frames'}</h2><p>${T ? 'The frame the take starts on: a brand photo when it really shows the first moment, otherwise an AI frame. Everything after it is filmed in one go.' : 'The first frame of each shot. A brand photo is used when it really shows the shot; otherwise an AI frame from the shot and the bible. Each shot is filmed from its frame.'}</p></div>
+          ${framesDone < need.length ? html`<button class="btn primary" type="button" data-act="frames"${aiImagesOn() ? '' : raw(' disabled')}>${raw(ICON.spark)} Make ${T ? 'the start frame' : framesDone ? 'the missing frames' : 'all frames'}${payg('image') ? ` (about ${usd(frameCost)})` : ''}</button>` : html`<span class="tag ai">${raw(ICON.check)} ${T ? 'Start frame ready' : `All ${shots.length} frames ready`}</span>`}</div>
+        <div class="grid" style="--min:230px" id="frames">${need.map((x, i) => html`<figure style="margin:0" data-fi="${i}">
           <div class="thumb plain" data-fr="${i}" style="aspect-ratio:16/9;padding:0;overflow:hidden;display:grid;place-items:center">${x.still ? '' : html`<span class="small muted">No frame yet</span>`}</div>
           <figcaption class="small" style="margin-top:6px"><b>${i + 1}.</b> ${x.size}, ${x.move.toLowerCase()} · ${x.dur} s${x.stillBy ? html` · <span class="muted">${{ ai: 'AI frame', photo: 'brand photo', upload: 'uploaded' }[x.stillBy] || ''}</span>` : ''}</figcaption>
           <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" data-act="frame"${aiImagesOn() ? '' : raw(' disabled')}>${raw(ICON.spark)} ${x.still ? 'New' : 'Make'} frame</button>
@@ -183,7 +219,22 @@ export async function render(view, ctx) {
         </figure>`)}</div>
       </section>
 
-      <section class="card" aria-labelledby="h4v">
+      ${T ? html`<section class="card" aria-labelledby="h4v">
+        <div class="card-h"><div><h2 class="h2" id="h4v">4 · Filming</h2><p>${filmOn ? html`${parts.length > 1 ? 'Two halves: the second starts on the last frame of the first, so they join without a jump.' : 'The whole film in one unbroken take.'} ${st.video === 'payg' ? `Kling 4.0 at ${tier() === 'best' ? '1080p' : '720p'}, pay as you go. It can need 10 minutes or more; if the tab closes, press Film again and the same take is picked up.` : `You get the prompt and the start frame for your video tool (${toolName('video')}); bring the clip back.`} The logo end card comes after it.` : html`Choose a video tool under <a href="#/settings">Tools &amp; keys</a> to film.`} The 9:16 cutdown is reframed from the same footage.</p></div>
+          ${takesLeft.length ? '' : html`<span class="tag ai">${raw(ICON.check)} Filmed</span>`}</div>
+        <ol style="list-style:none;margin:0;padding:0;display:grid;gap:12px" id="filmrows">${parts.map((q, k) => { const t = S.takes[k] || {}; return html`
+          <li data-part="${k}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:start;padding:12px;border:1px solid var(--sep);border-radius:var(--r-sm)">
+            <div data-take="${k}" style="aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden"></div>
+            <div class="stack" style="gap:8px">
+              <div class="row-between"><b class="small">${parts.length > 1 ? `${k ? 'Second' : 'First'} half` : 'One take'} · ${takeSecs(q.dur, S.film)} s</b>${t.clip ? html`<span class="tag ai">Filmed ${when(t.at)}</span>` : ''}</div>
+              <p class="small muted" style="margin:0">${q.idx.map((i) => shots[i].action).join(' → ')}</p>
+              ${t.clip && t.prompt && t.prompt !== takePrompt(B, S, q, k) ? html`<p class="small" style="margin:0;color:var(--warn,#b7791f)">The moments changed after filming: film it again to match.</p>` : ''}
+              <div class="row" style="gap:6px">${filmOn ? html`<button class="btn ${t.clip ? '' : 'primary'} sm" type="button" data-act="filmtake">${raw(ICON.play)} ${t.job ? 'Pick up the take' : `${t.clip ? 'Film again' : 'Film'}${st.video === 'payg' ? ` (about ${usd(takeCost(q.dur))})` : ''}`}</button>` : ''}
+                <button class="btn sm ghost" type="button" data-act="uptake">${raw(ICON.upload)} Upload a clip</button>
+                ${t.clip ? html`<button class="btn sm ghost" type="button" data-act="untake">Remove the clip</button>` : ''}</div>
+              <span class="small muted" data-ts="${k}"></span>
+            </div></li>`; })}</ol>
+      </section>` : html`<section class="card" aria-labelledby="h4v">
         <div class="card-h"><div><h2 class="h2" id="h4v">4 · Filming</h2><p>${filmOn ? (st.video === 'payg' ? html`Each shot is filmed from its key frame on ${tier() === 'best' ? 'Veo 3.1 (top quality)' : 'Veo 3.1 Fast (draft quality)'}, pay as you go, in 1 to 4 minutes. Shots are billed in 4, 6 or 8-second takes.` : html`Each shot gets a prompt and its start frame for your video tool (${toolName('video')}); bring the clip back.`) : html`Choose a video tool under <a href="#/settings">Tools &amp; keys</a> to film the shots.`} The 9:16 cutdown is reframed from the same footage.</p></div>
           ${filmOn && filmed < shots.length ? html`<button class="btn primary" type="button" data-act="filmall">${raw(ICON.play)} Film ${filmed ? 'the remaining' : 'all'} ${shots.length - filmed} shots${st.video === 'payg' ? ` (about ${usd(filmCost)})` : ''}</button>` : filmed ? html`<span class="tag ai">${raw(ICON.check)} ${filmed} of ${shots.length} filmed</span>` : ''}</div>
         <ol style="list-style:none;margin:0;padding:0;display:grid;gap:12px" id="filmrows">${shots.map((x, i) => html`
@@ -198,15 +249,16 @@ export async function render(view, ctx) {
                 ${x.clip ? html`<button class="btn sm ghost" type="button" data-act="unclip">Remove the clip</button>` : ''}</div>
               <span class="small muted" data-fs="${i}"></span>
             </div></li>`)}</ol>
-      </section>
+      </section>`}
 
       <section class="card" aria-labelledby="h5s">
-        <div class="card-h"><div><h2 class="h2" id="h5s">5 · Sound</h2><p>Voice-over from the shot list, and an instrumental track composed to the spot's length. The music dips under the voice automatically.</p></div></div>
+        <div class="card-h"><div><h2 class="h2" id="h5s">5 · Sound</h2><p>Voice-over from the list above${oneVoice() ? ', read in one go and cut at the pauses so it stays one voice' : ''}, and an instrumental track composed to the spot's length. The music dips under the voice automatically.</p></div></div>
         <div class="grid" style="--min:280px">
           <div class="stack">
             ${payg('voice') ? html`<label class="field"><span>Voice</span><select data-act-change="voice">${PAYG_VOICES.map(([k, l]) => html`<option value="${k}"${S.voice === k ? raw(' selected') : ''}>${l}</option>`)}${PAYG_VOICES.some(([k]) => k === S.voice) ? '' : html`<option value="${S.voice}" selected>Voice ID ${S.voice}</option>`}</select></label>
             <label class="field"><span>Or an ElevenLabs voice ID <span class="muted" style="font-weight:400">(e.g. a native Urdu voice from the ElevenLabs Voice Library)</span></span><input type="text" data-act-change="voiceid" placeholder="Paste the voice ID" value="${PAYG_VOICES.some(([k]) => k === S.voice) ? '' : S.voice}" spellcheck="false"></label>` : html`<p class="small muted">Voice: ${toolName('voice')}</p>`}
             <button class="btn" type="button" data-act="hearvo">${raw(ICON.play)} Hear the voice-over</button>
+            ${oneVoice() && S.voTake ? html`<button class="btn ghost" type="button" data-act="newvo">${raw(ICON.refresh)} Record a new read</button>` : ''}
             <div id="voList" class="stack" style="gap:6px"></div>
           </div>
           <div class="stack">
@@ -222,7 +274,7 @@ export async function render(view, ctx) {
       </section>
 
       <section class="card" aria-labelledby="h6c">
-        <div class="card-h"><div><h2 class="h2" id="h6c">6 · Finish</h2><p>The cuts, built frame by frame into MP4 in this browser${canEncode() ? '' : ' (this browser records in real time: keep the tab in front)'}. Shots not filmed yet show their key frame.</p></div>
+        <div class="card-h"><div><h2 class="h2" id="h6c">6 · Finish</h2><p>The cuts, built frame by frame into MP4 in this browser${canEncode() ? '' : ' (this browser records in real time: keep the tab in front)'}. ${T ? 'Until it is filmed, the start frame stands in.' : 'Shots not filmed yet show their key frame.'}</p></div>
           <button class="btn" type="button" data-act="pdf">${raw(ICON.down)} Treatment PDF</button></div>
         ${canEncode() || pickMime() ? '' : html`<div class="notice bad"><span><b>This browser cannot make video.</b> Open the studio in Chrome or Edge on a computer.</span></div>`}
         <div class="grid" style="--min:280px">${CUTS.map(([k, label, note]) => { const o = S.cuts[k]; return html`
@@ -247,9 +299,11 @@ const CUTS = [['master', 'Master · 16:9', 'The full spot for TV, YouTube and th
   ['vertical', 'Cutdown · 9:16', 'Reels, TikTok and Shorts: the same film reframed, with captions.'],
   ['bumper', 'Bumper · 6 s', 'A 6-second ad: the hero shot and the end card, music only.']];
 
+function dropTakes(S, from = 0) { S.takes.slice(from).forEach((t) => t && t.clip && deleteAsset(t.clip)); S.takes = S.takes.slice(0, from); }
 async function chooseRoute(ctx, B, S, i) {
   S.route = i;
-  const w = await writeShots(B, S.length, S.routes[i]);
+  const w = await writeShots(B, S.length, S.routes[i], isTake(S));
+  dropTakes(S);
   for (const x of S.shots || []) { if (x.clip) deleteAsset(x.clip); if (x.still && x.stillBy !== 'photo') deleteAsset(x.still); }
   Object.assign(S, { by: w.by, bible: w.bible, shots: w.shots, end: w.end, cuts: {} });
   if (!S.music || S.music.by !== 'upload') S.music = { prompt: S.routes[i].music || '' };
@@ -257,16 +311,29 @@ async function chooseRoute(ctx, B, S, i) {
 }
 
 // ---------- drawing the parts that need pictures ----------
-const filmScene = (x) => ({ kind: 'film', dur: x.dur, vo: x.vo, spec: { clip: x.clip || null, still: x.still || null, super: x.super } });
+const filmScene = (S, x) => {
+  if (!isTake(S)) return { kind: 'film', dur: x.dur, vo: x.vo, spec: { clip: x.clip || null, still: x.still || null, super: x.super } };
+  const i = S.shots.indexOf(x), parts = takeParts(S), k = parts.findIndex((q) => q.idx.includes(i)), q = parts[k];
+  return { kind: 'film', dur: x.dur, vo: x.vo, spec: { clip: (S.takes[k] && S.takes[k].clip) || null, takeAt: sumDur(S, q.idx.filter((j) => j < i)), still: x.still || S.shots[0].still || null, super: x.super } };
+};
 async function drawFrames(view, B, S) {
   for (let i = 0; i < S.shots.length; i++) {
     const x = S.shots[i], box = view.querySelector(`[data-fr="${i}"]`);
     if (!box || !x.still) continue;
-    const c = await sceneStill(B, { ...filmScene(x), spec: { still: x.still, super: x.super } }, '16:9', i);
+    const c = await sceneStill(B, { kind: 'film', dur: x.dur, spec: { still: x.still, super: x.super } }, '16:9', i);
     c.style.width = '100%'; c.style.height = 'auto'; c.style.display = 'block'; box.innerHTML = ''; box.append(c);
   }
 }
 async function drawClips(view, S) {
+  if (isTake(S)) {
+    for (const box of view.querySelectorAll('[data-take]')) {
+      const k = +box.dataset.take, t = S.takes[k], still = k ? null : S.shots[0].still;
+      if (t && t.clip) box.innerHTML = `<video src="${esc(await assetURL(t.clip))}" muted loop playsinline controls preload="metadata" style="width:100%;height:100%;object-fit:cover" aria-label="Filmed take ${k + 1}"></video>`;
+      else if (k) box.innerHTML = '<div class="small" style="height:100%;display:grid;place-items:center;padding:16px;text-align:center;color:#c9c9cf">Starts on the last frame of the first half</div>';
+      else if (still) box.innerHTML = `<img alt="Start frame" src="${esc(await assetURL(still))}" style="width:100%;height:100%;object-fit:cover;opacity:.55">`;
+    }
+    return;
+  }
   for (let i = 0; i < S.shots.length; i++) {
     const x = S.shots[i], box = view.querySelector(`[data-clip="${i}"]`);
     if (!box) continue;
@@ -310,7 +377,7 @@ async function photoFrame(ctx, x, photo, i) {
   if (blob) await setStill(ctx, x, blob, 'photo', i);
 }
 async function makeFrames(ctx, B, S, say) {
-  const want = S.shots.map((x, i) => (x.still ? -1 : i)).filter((i) => i >= 0);
+  const want = S.shots.map((x, i) => (x.still || (isTake(S) && i) ? -1 : i)).filter((i) => i >= 0);
   if (!want.length) return;
   const brief = ctx.p.brief;
   let hit = want.map(() => -1);
@@ -340,6 +407,27 @@ async function filmOne(ctx, B, S, i, onStatus) {
   if (x.clip) deleteAsset(x.clip);
   x.clip = await putAsset(ctx.p.id, clip, { kind: 'ai-clip', name: `shot-${i + 1}.${/webm/.test(clip.type) ? 'webm' : 'mp4'}` });
   x.clipAt = new Date().toISOString(); x.clipPrompt = prompt;
+}
+// 25 Dec: one part of a one-take film. The job is saved while it runs, so a closed tab does not lose a paid take.
+async function filmTake(ctx, B, S, k, onStatus) {
+  const part = takeParts(S)[k], t = S.takes[k] || (S.takes[k] = {}), prompt = takePrompt(B, S, part, k), dur = takeSecs(part.dur, S.film);
+  let frame = null;
+  if (k) {
+    if (!(S.takes[k - 1] && S.takes[k - 1].clip)) throw new Error('Film the first half first: the second starts on its last frame');
+    frame = async () => canvasBlob(await clipPoster(S.takes[k - 1].clip, 1e6), 'image/jpeg', 0.92);
+  } else if (S.shots[0].still) frame = () => assetBlob(S.shots[0].still);
+  const live = t.job && Date.now() - Date.parse(t.jobAt) < 24 * 3600e3 ? t.job : null;
+  if (!live) t.jobPrompt = prompt;
+  const clip = getSettings().video === 'payg'
+    ? await paygVideo({ prompt, format: '16:9', dur, frame, take: true, job: live, onStatus, onJob: async (j) => { t.job = j; t.jobAt = j ? new Date().toISOString() : null; await ctx.save(); } })
+    : await handoffVideo({ task: `Commercial · ${S.film === 'halves' ? `${k ? 'second' : 'first'} half` : 'one take'}`, prompt, format: '16:9', dur, frame });
+  await setTake(ctx, S, k, clip, t.jobPrompt);
+}
+async function setTake(ctx, S, k, blob, prompt) {
+  const old = S.takes[k] || {};
+  if (old.clip) deleteAsset(old.clip);
+  dropTakes(S, k + 1);   // a second half filmed from the old first half no longer joins
+  S.takes[k] = { clip: await putAsset(ctx.p.id, blob, { kind: 'ai-clip', name: `take-${k + 1}.${/webm/.test(blob.type) ? 'webm' : 'mp4'}` }), prompt, at: new Date().toISOString() };
 }
 // 22 Dec (Faysal spot: "voice-over first 2 lines were good then it got worse"): Roman Urdu read by the voice as if it
 // were English drifts. Before speaking, one small AI call writes each line in its own script (Urdu in Urdu script; English
@@ -374,15 +462,38 @@ async function voBlob(ctx, S, line, i, sp) {
   S.voCache[key] = await putAsset(ctx.p.id, b, { kind: 'voice', name: `vo-${i + 1}.mp3` });
   return b;
 }
+// 25 Dec: every line in ONE recording, cut at the pauses (votake.js), so the voice stays one person in one mood. Voices that
+// are read by hand or free keep a file per line, and so does a recording whose pauses are not clear.
+const oneVoice = () => ['payg', 'eleven'].includes(getSettings().voice);
+async function voiceOver(ctx, S, lines, say = () => {}) {
+  const sp = await spokenLines(S, lines), has = lines.map((x) => !!String(x || '').trim()), all = sp.lines.join('\n\n');
+  if (oneVoice() && sp.lines.length > 1 && all.length <= 2400) {
+    const key = `${payg('voice') ? S.voice || 'bella' : getSettings().elevenVoice}|${all}`;
+    let blob = S.voTake && S.voTake.key === key ? await assetBlob(S.voTake.asset) : null;
+    if (!blob) {
+      say('Recording the voice-over in one take…');
+      blob = payg('voice') ? await paygSpeech(all, S.voice) : await speak(all, '', 'Voice-over');
+      if (S.voTake) deleteAsset(S.voTake.asset);
+      S.voTake = { key, asset: await putAsset(ctx.p.id, blob, { kind: 'voice', name: 'voice-over.mp3' }), at: new Date().toISOString() };
+      ctx.save();
+    }
+    const cut = await cutTake(blob, sp.lines);
+    if (cut) { let k = 0; return { take: blob, blobs: has.map((h) => (h ? cut[k++] : null)) }; }
+    toast('The pauses in this read are not clear, so the lines are read one by one. Record a new read to try again.');
+  }
+  const blobs = [];
+  for (let i = 0; i < lines.length; i++) { say(`Voice line ${i + 1} of ${lines.length}…`); blobs.push(await voBlob(ctx, S, lines[i], i, sp)); }
+  return { take: null, blobs };
+}
 function pieceOf(B, S, k) {
   const end = { kind: 'end', dur: S.end.dur || END_DUR, vo: S.end.vo, spec: { line: S.end.line, cta: S.end.cta } };
   const music = S.music && S.music.asset ? S.music.asset : 'pad';
   const base = { kind: 'spot', music, mood: personality(B.brief), xf: 0.12, voice: true };
   if (k === 'bumper') {
-    const hero = S.shots.find((x) => x.super && x.clip) || S.shots.find((x) => x.clip) || S.shots[0];
-    return { ...base, format: '16:9', captions: false, voice: false, scenes: [{ ...filmScene(hero), dur: 3, vo: '' }, { ...end, dur: 3, vo: '' }] };
+    const has = (x) => !!filmScene(S, x).spec.clip, hero = S.shots.find((x) => x.super && has(x)) || S.shots.find(has) || S.shots[0];
+    return { ...base, format: '16:9', captions: false, voice: false, scenes: [{ ...filmScene(S, hero), dur: 3, vo: '' }, { ...end, dur: 3, vo: '' }] };
   }
-  return { ...base, format: k === 'vertical' ? '9:16' : '16:9', captions: k === 'vertical', scenes: [...S.shots.map(filmScene), end] };
+  return { ...base, format: k === 'vertical' ? '9:16' : '16:9', captions: k === 'vertical', scenes: [...S.shots.map((x) => filmScene(S, x)), end] };
 }
 async function buildCut(ctx, B, S, k, box) {
   const prog = box.querySelector('[data-prog]'), bar = prog.firstElementChild, cs = box.querySelector('[data-cs]');
@@ -391,8 +502,7 @@ async function buildCut(ctx, B, S, k, box) {
   let voBlobs = [];
   if (piece.voice) {
     cs.textContent = 'Preparing the voice-over…';
-    const sp = await spokenLines(S, piece.scenes.map((x) => x.vo));
-    for (let i = 0; i < piece.scenes.length; i++) { cs.textContent = `Voice line ${i + 1} of ${piece.scenes.length}…`; voBlobs.push(await voBlob(ctx, S, piece.scenes[i].vo, i, sp)); }
+    voBlobs = (await voiceOver(ctx, S, piece.scenes.map((x) => x.vo), (m) => { cs.textContent = m; })).blobs;
     ctx.save();
   }
   cs.textContent = canEncode() ? 'Building the video frame by frame…' : 'Recording: keep this tab in front';
@@ -431,11 +541,20 @@ function wire(root, host, ctx, B, S) {
       if (S.shots && !(await confirmDialog('Change the length?', 'The shot list is written again for the new length. Filmed shots of the old list are removed.', 'Change'))) return;
       S.length = +lenB.dataset.len; S.routes = null; S.route = null; S.shots = null; ctx.touch(); return again();
     }
+    const fb = e.target.closest('[data-film]');
+    if (fb) {
+      const k = fb.dataset.film, rewrite = S.shots && isTake({ film: k }) !== isTake(S), made = S.takes.some((t) => t && (t.clip || t.job)) || (S.shots || []).some((x) => x.clip);
+      if (k === S.film) return;
+      if ((rewrite || made) && !(await confirmDialog('Change how it is filmed?', `${rewrite ? 'The list is written again to suit. ' : ''}${made ? 'What was filmed so far is removed.' : ''}`, 'Change'))) return;
+      S.film = k;
+      if (rewrite) { fb.innerHTML = '<span class="spin"></span> Writing…'; try { await chooseRoute(ctx, B, S, S.route); } catch (err) { toast(err.message, 'bad'); } } else dropTakes(S);
+      ctx.touch(); ctx.save(); return again();
+    }
     const rb = e.target.closest('[data-route]');
     if (rb) {
       const i = +rb.dataset.route;
       if (S.route === i) return;
-      if (S.shots && S.shots.some((x) => x.clip || x.still) && !(await confirmDialog('Make this idea instead?', 'A new shot list is written; the frames and filmed shots of the current one are removed.', 'Make this one'))) return;
+      if (S.shots && (S.shots.some((x) => x.clip || x.still) || S.takes.some((t) => t && (t.clip || t.job))) && !(await confirmDialog('Make this idea instead?', 'A new shot list is written; the frames and filmed shots of the current one are removed.', 'Make this one'))) return;
       rb.disabled = true; rb.innerHTML = '<span class="spin"></span> Writing the shots…';
       try { await chooseRoute(ctx, B, S, i); } catch (err) { toast(err.message, 'bad'); }
       return again();
@@ -448,7 +567,7 @@ function wire(root, host, ctx, B, S) {
     try {
       if (a === 'routes') { busy('Writing…'); S.routes = await writeRoutes(B, S.length, S.routes.map((r) => r.title)); S.route = null; ctx.touch(); return again(); }
       if (a === 'reshoot') {
-        if (S.shots.some((x) => x.clip) && !(await confirmDialog('Rewrite the shots?', 'The filmed shots of this list are removed.', 'Rewrite'))) return;
+        if ((S.shots.some((x) => x.clip) || S.takes.some((t) => t && (t.clip || t.job))) && !(await confirmDialog('Rewrite the shots?', 'The filmed shots of this list are removed.', 'Rewrite'))) return;
         busy('Writing…'); await chooseRoute(ctx, B, S, S.route); return again();
       }
       if (a === 'add') { S.shots.push(cleanShot({ dur: 3, size: 'Close-up', move: 'Slow push in', action: '' })); ctx.touch(); return again(); }
@@ -460,6 +579,18 @@ function wire(root, host, ctx, B, S) {
       if (a === 'frame') { busy('Making…'); await aiFrame(ctx, B, S, i); ctx.touch(); return again(); }
       if (a === 'photo') { const ph = await pickPhoto(B); if (ph) { await photoFrame(ctx, S.shots[i], ph, i); ctx.touch(); return again(); } return; }
       if (a === 'upframe') { const f = await pickFile('image/*'); if (f) { await setStill(ctx, S.shots[i], f, 'upload', i); ctx.touch(); return again(); } return; }
+      if (a === 'filmtake' || a === 'uptake' || a === 'untake') {
+        const k = +b.closest('[data-part]').dataset.part, t = S.takes[k] || {}, part = takeParts(S)[k];
+        if (a === 'untake') { dropTakes(S, k); ctx.touch(); return again(); }
+        if (a === 'uptake') { const f = await pickFile('video/*'); if (!f) return; await setTake(ctx, S, k, f, takePrompt(B, S, part, k)); ctx.touch(); return again(); }
+        const paid = getSettings().video === 'payg';
+        if (!k && !S.shots[0].still) return toast('Make the start frame first (part 3): the take is filmed from it', 'bad');
+        if (paid && !t.job && !(await confirmDialog(S.film === 'halves' ? `Film the ${k ? 'second' : 'first'} half?` : 'Film the whole take?', `About ${usd(takeSecs(part.dur, S.film) * TAKE_RATE[tier()])} on Kling 4.0 for ${takeSecs(part.dur, S.film)} seconds, pay as you go. It is one take, so a change later means filming ${S.film === 'halves' ? 'that half' : 'all of it'} again.`, 'Film'))) return;
+        busy('Filming…');
+        const out = view.querySelector(`[data-ts="${k}"]`);
+        await filmTake(ctx, B, S, k, (m) => { if (out) out.textContent = m; });
+        ctx.touch(); toast('Filmed', 'good'); return again();
+      }
       if (a === 'film') {
         if (getSettings().video === 'payg' && !(await confirmDialog(`Film shot ${i + 1}?`, `About ${usd(billed(S.shots[i].dur) * FILM_RATE[tier()])} on ${tier() === 'best' ? 'Veo 3.1' : 'Veo 3.1 Fast'}, pay as you go.`, 'Film'))) return;
         if (!S.shots[i].still) toast('No key frame: the shot is filmed from the words alone. Make a frame first for better continuity.');
@@ -489,15 +620,15 @@ function wire(root, host, ctx, B, S) {
       }
       if (a === 'upclip') { const f = await pickFile('video/*'); if (f) { const x = S.shots[i]; if (x.clip) deleteAsset(x.clip); x.clip = await putAsset(ctx.p.id, f, { kind: 'clip', name: f.name }); x.clipAt = new Date().toISOString(); x.clipPrompt = shotPrompt(B, S, x); ctx.touch(); return again(); } return; }
       if (a === 'unclip') { const x = S.shots[i]; deleteAsset(x.clip); x.clip = null; x.clipPrompt = null; ctx.touch(); return again(); }
-      if (a === 'hearvo') {
+      if (a === 'newvo' && S.voTake) { deleteAsset(S.voTake.asset); S.voTake = null; }
+      if (a === 'hearvo' || a === 'newvo') {
         busy('Making the voice-over…');
         const lines = [...S.shots.map((x) => x.vo), S.end.vo];
-        const sp = await spokenLines(S, lines);
-        const urls = [];
-        for (let k = 0; k < lines.length; k++) { const bl = await voBlob(ctx, S, lines[k], k, sp); if (bl) urls.push([k, URL.createObjectURL(bl)]); }
+        const v = await voiceOver(ctx, S, lines), urls = v.blobs.map((bl, k) => (bl ? [k, URL.createObjectURL(bl)] : null)).filter(Boolean);
+        if (v.take) urls.unshift([-1, URL.createObjectURL(v.take)]);
         ctx.save();
-        $('#voList').innerHTML = urls.map(([k, u]) => `<div class="row" style="gap:8px"><span class="small" style="width:56px">${k < S.shots.length ? `Shot ${k + 1}` : 'End'}</span><audio controls src="${u}" style="flex:1;height:36px"></audio></div>`).join('');
-        b.disabled = false; b.innerHTML = `${ICON.play} Hear the voice-over`;
+        $('#voList').innerHTML = urls.map(([k, u]) => `<div class="row" style="gap:8px"><span class="small" style="width:56px">${k < 0 ? 'All' : k < S.shots.length ? `${isTake(S) ? 'Part' : 'Shot'} ${k + 1}` : 'End'}</span><audio controls src="${u}" style="flex:1;height:36px"></audio></div>`).join('');
+        b.disabled = false; b.innerHTML = a === 'newvo' ? `${ICON.refresh} Record a new read` : `${ICON.play} Hear the voice-over`;
         return;
       }
       if (a === 'compose') {
@@ -542,7 +673,7 @@ async function pickPhoto(B) {
 async function treatmentPDF(B, S) {
   const r = S.routes[S.route], P = B.P, F = B.F, PT = 0.3528;
   const stills = [];
-  for (let i = 0; i < S.shots.length; i++) stills.push(await sceneStill(B, filmScene(S.shots[i]), '16:9', i));
+  for (let i = 0; i < S.shots.length; i++) stills.push(await sceneStill(B, filmScene(S, S.shots[i]), '16:9', i));
   const endStill = await sceneStill(B, { kind: 'end', dur: 3.5, spec: { line: S.end.line, cta: S.end.cta } }, '16:9');
   const pages = [(c, { w, h }) => {
     c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, w, h);
@@ -573,7 +704,7 @@ async function treatmentPDF(B, S) {
         if (q.x.vo) y += text(c, `VO: ${q.x.vo}`, x0, y, { fam: F.b, size: 7.5 * PT, color: P.muted, maxW: cw, lh: 1.3, maxLines: 3 }).h + 1;
         if (q.x.super) text(c, `On screen: ${q.x.super}`, x0, y, { fam: F.b, size: 7.5 * PT, weight: 700, color: P.ink, maxW: cw, maxLines: 1 });
       });
-      text(c, 'Frames are the key frames each shot is filmed from. Logo and on-screen words are added by Epical, never generated in the footage.', 16, h - 7, { fam: F.b, size: 6.5 * PT, color: P.muted, maxW: w - 32 });
+      text(c, `${isTake(S) ? 'One unbroken take: frames show its moments.' : 'Frames are the key frames each shot is filmed from.'} Logo and on-screen words are added by Epical, never generated in the footage.`, 16, h - 7, { fam: F.b, size: 6.5 * PT, color: P.muted, maxW: w - 32 });
     });
   }
   return pagesPDF(pages, { w: 297, h: 210, dpi: 150, title: `${B.name} ${S.length}s treatment` });
@@ -588,5 +719,6 @@ export async function files(ctx) {
   for (const [k] of CUTS) { const o = S.cuts[k]; if (!o) continue; const bl = await assetBlob(o.asset); if (bl) out.push({ name: `${n}-${S.length}s-${k}.${extOf(o.mime)}`, data: bl }); }
   if (S.music && S.music.asset) { const bl = await assetBlob(S.music.asset); if (bl) out.push({ name: `${n}-music.${/wav/.test(bl.type) ? 'wav' : 'mp3'}`, data: bl }); }
   for (let i = 0; i < S.shots.length; i++) { const x = S.shots[i]; if (!x.clip) continue; const bl = await assetBlob(x.clip); if (bl) out.push({ name: `rushes/shot-${String(i + 1).padStart(2, '0')}.${/webm/.test(bl.type) ? 'webm' : 'mp4'}`, data: bl }); }
+  for (let k = 0; k < S.takes.length; k++) { const t = S.takes[k], bl = t && t.clip && await assetBlob(t.clip); if (bl) out.push({ name: `rushes/take-${k + 1}.${/webm/.test(bl.type) ? 'webm' : 'mp4'}`, data: bl }); }
   return out;
 }

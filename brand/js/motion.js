@@ -35,19 +35,21 @@ export async function clipVideo(id) {
 }
 const posters = new Map();
 // One still frame of a clip, for storyboards and scene thumbnails.
-export function clipPoster(id) {
+// at: seconds into the clip (a moment of a one-take film); without it, near the start.
+export function clipPoster(id, at = null) {
   if (!id) return Promise.resolve(null);
-  if (!posters.has(id)) posters.set(id, (async () => {
+  const key = at == null ? id : `${id}@${at.toFixed(1)}`;
+  if (!posters.has(key)) posters.set(key, (async () => {
     const v = await clipVideo(id);
     if (!v) return null;
     try {
-      await new Promise((ok) => { v.onseeked = ok; v.currentTime = Math.min(0.8, (v.duration || 2) / 2); setTimeout(ok, 4000); });
+      await new Promise((ok) => { v.onseeked = ok; v.currentTime = at == null ? Math.min(0.8, (v.duration || 2) / 2) : Math.max(0, Math.min((v.duration || 2) - 0.1, at)); setTimeout(ok, 4000); });
       const c = newCanvas(v.videoWidth, v.videoHeight);
       c.getContext('2d').drawImage(v, 0, 0);
       return c;
     } finally { URL.revokeObjectURL(v.src); v.removeAttribute('src'); }
   })().catch(() => null));
-  return posters.get(id);
+  return posters.get(key);
 }
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const easeIO = (x) => { x = Math.min(1, Math.max(0, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
@@ -260,8 +262,21 @@ async function prepare(B, piece, ac, voBlobs) {
   const vids = [];
   for (let i = 0; i < scenes.length; i++) {
     const s = scenes[i];
+    if (s.kind === 'film' && s.spec.clip && s.spec.takeAt != null) {   // moments of one unbroken take: one video runs on under them
+      const p = scenes[i - 1];
+      if (p && p.vid && p.kind === 'film' && p.spec.takeAt != null && p.spec.clip === s.spec.clip) { s.vid = p.vid; s.img = p.img; s.vidStart = p.vidStart; s.vidBase = p.vidBase; s.vidRate = p.vidRate; continue; }
+      let j = i; while (scenes[j + 1] && scenes[j + 1].kind === 'film' && scenes[j + 1].spec.takeAt != null && scenes[j + 1].spec.clip === s.spec.clip) j++;
+      s.vid = await clipVideo(s.spec.clip).catch(() => null);
+      if (s.vid) {
+        vids.push(s.vid); s.img = s.vid; s.vidStart = s.start; s.vidBase = s.spec.takeAt;
+        const need = scenes[j].start + scenes[j].dur - s.start;
+        const fit = ((s.vid.duration || need) - s.vidBase) / need;   // a voice line that runs long slows the film a touch; a clip a hair longer than its part is played to its last frame, where the next half begins
+        s.vidRate = Math.max(0.6, fit <= 1.08 ? fit : 1);
+        continue;
+      }
+    }
     if (s.kind === 'film') {
-      if (s.spec.clip) { s.vid = await clipVideo(s.spec.clip).catch(() => null); if (s.vid) { vids.push(s.vid); s.img = s.vid; s.vidRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur)); continue; } }
+      if (s.spec.clip && s.spec.takeAt == null) { s.vid = await clipVideo(s.spec.clip).catch(() => null); if (s.vid) { vids.push(s.vid); s.img = s.vid; s.vidRate = Math.max(0.6, Math.min(1, (s.vid.duration || s.dur) / s.dur)); continue; } }
       s.img = s.spec.still ? await assetImage(s.spec.still) : null;
       continue;
     }
@@ -314,7 +329,7 @@ function framePainter(B, piece, scenes, W, H) {
     for (const s of scenes) {
       const local = time - s.start;
       if (local < 0 || local > s.dur) continue;
-      const a = s.start === 0 ? 1 : Math.min(1, local / xf);
+      const a = s.start === 0 || (s.kind === 'film' && s.spec.takeAt != null) ? 1 : Math.min(1, local / xf);   // no fade inside an unbroken take: it would flicker
       ctx.save(); ctx.globalAlpha = a;
       if (s.kind === 'sting') drawSting(ctx, B, W, SH, local, s.dur);
       else if (s.kind === 'end') drawEnd(ctx, B, W, SH, local, s.spec);
@@ -391,7 +406,7 @@ async function renderEncoded(B, piece, { voBlobs = [], onProgress, signal } = {}
       for (const s of scenes) {
         if (!s.vid) continue;
         const local = time - s.start;
-        if (local >= 0 && local <= s.dur) await seekClip(s.vid, local * s.vidRate);
+        if (local >= 0 && local <= s.dur) await seekClip(s.vid, (s.vidBase || 0) + (time - (s.vidStart ?? s.start)) * s.vidRate);
       }
       paint(ctx, time);
       const vf = new VideoFrame(cv, { timestamp: Math.round(i * us), duration: Math.round(us) });
@@ -437,7 +452,9 @@ async function renderLive(B, piece, { voBlobs = [], onProgress, signal } = {}) {
         if (!s.vid || !live || s.vidOn) continue;
         const local = time - s.start;
         if (local < 0 || local > s.dur) continue;
-        s.vidOn = true; s.vid.currentTime = 0; s.vid.playbackRate = s.vidRate; s.vid.play().catch(() => {});
+        s.vidOn = true;
+        if (s.vidStart != null && s.vidStart !== s.start) continue;   // the take is already running
+        s.vid.currentTime = s.vidBase || 0; s.vid.playbackRate = s.vidRate; s.vid.play().catch(() => {});
       }
       paint(ctx, time);
     };
@@ -472,7 +489,7 @@ export async function sceneStill(B, scene, format, i = 0, at = 99) {
   if (scene.kind === 'sting') drawSting(ctx, B, W, H, 3, 4);
   else if (scene.kind === 'end') drawEnd(ctx, B, W, H, 3, scene.spec);
   else if (scene.kind === 'film') {
-    const img = (scene.spec.clip && await clipPoster(scene.spec.clip)) || (scene.spec.still ? await assetImage(scene.spec.still) : null);
+    const img = (scene.spec.clip && await clipPoster(scene.spec.clip, scene.spec.takeAt == null ? null : scene.spec.takeAt + Math.min(0.8, (scene.dur || 2) / 2))) || (scene.spec.still ? await assetImage(scene.spec.still) : null);
     drawFilm(ctx, B, W, H, at < 99 ? at : 2, { ...scene, img, dur: scene.dur || 4 });
   } else {
     const photo = (scene.spec.clip && await clipPoster(scene.spec.clip)) || (scene.spec.noPhoto ? null : await postPhoto(B, scene.spec, i));

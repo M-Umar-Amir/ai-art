@@ -95,7 +95,8 @@ export function getSettings() {
   try { saved = JSON.parse(localStorage.getItem(SKEY) || '{}') || {}; } catch (e) { saved = {}; }
   // 9 Dec 2026: the studio runs on the team's own subscriptions. Move a device that was on the old free defaults over,
   // once; a device that chose a paid key (Claude, OpenAI, ElevenLabs) keeps it.
-  if (saved.v !== 2) {
+  const v0 = Number(saved.v) || 0;   // 25 Dec: compared as steps; with !== every load undid the team's own choices
+  if (v0 < 2) {
     if (!saved.text || saved.text === 'pollinations') saved.text = 'handoff';
     if (!saved.image || saved.image === 'compositor' || saved.image === 'pollinations') saved.image = 'handoff';
     if (!saved.video || saved.video === 'canvas') saved.video = 'handoff';
@@ -103,13 +104,13 @@ export function getSettings() {
     try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
   }
   // 13 Dec 2026: pay as you go for every job (user: "make it pay as you go for all"), once per device
-  if (saved.v !== 3) {
+  if (v0 < 3) {
     ['text', 'image', 'voice', 'video'].forEach((k) => { saved[k] = 'payg'; });
     saved.v = 3;
     try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
   }
   // 21 Dec 2026: the studio is commercial-only, top quality (user chose Veo 3.1 full): every device moves to Best once
-  if (saved.v !== 4) {
+  if (v0 < 4) {
     saved.payTier = 'best'; ['text', 'image', 'voice', 'video'].forEach((k) => { saved[k] = 'payg'; });
     saved.v = 4;
     try { localStorage.setItem(SKEY, JSON.stringify(saved)); } catch (e) { /* private mode */ }
