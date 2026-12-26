@@ -46,9 +46,9 @@ async function runDesk(trigger, tag = '') {
   }
 }
 
-// the experiment page's bots, the new versions, signal alerts and the Trading Assistant
+// the experiment page's bots, the new versions, signal alerts and the setups taught to the Assistant tab
 async function runExp(trigger, tag = '') {
-  const experiment = require('./experiment'), assistant = require('./assistant'), versions = require('./versions');
+  const experiment = require('./experiment'), versions = require('./versions');
   const market = require('./market'), notify = require('./notify');
   const started = Date.now();
   // XM's live prices for the five main markets (14 Dec, xmlive.js): sampled first, so this run can use them
@@ -63,8 +63,8 @@ async function runExp(trigger, tag = '') {
     catch (e) { console.error('[trade-xv]', e.message); metric('trade.xv.run', 1, { outcome: 'error' }); }
     // signal alerts (13 Dec): a failure there never stops the bots
     try { console.log('[trade-notify]', JSON.stringify(await notify.run())); } catch (e) { console.error('[trade-notify]', e.message); }
-    // the Trading Assistant (9 Dec): a failure there never stops the bots
-    try { console.log('[trade-asst]', JSON.stringify(await assistant.check())); } catch (e) { console.error('[trade-asst]', e.message); metric('trade.asst.check', 1, { outcome: 'error' }); }
+    // the old Trading Assistant (9 Dec) is off since 26 Dec (user: "purana assistant full band kardo"): no checks, alerts or trades; its
+    // records stay in exp:asst:*. assistant.js still serves the news calendar and XM's prices to the bots and the new Assistant tab.
     // setups the user taught the assistant (26 Dec): alerts only; a failure there never stops the bots
     try { console.log('[trade-teach]', JSON.stringify(await require('./teach').check())); } catch (e) { console.error('[trade-teach]', e.message); metric('trade.teach.check', 1, { outcome: 'error' }); }
     metric('trade.exp.run', 1, { trigger, outcome: summary.skipped ? 'busy' : summary.opened || summary.closed ? 'traded' : 'none' });

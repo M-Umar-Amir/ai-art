@@ -3,10 +3,6 @@
 // (api/_lib/experiment.js). The 15-minute job is api/trade-exp-poll.mjs.
 //   TRADE_APPROVER_KEY  GET op=state (everything the page shows), GET op=explain&bot=&id= (one own trade
 //                       redrawn: "Why this trade?"), POST op=run (check now)
-//                       The Trading Assistant (api/_lib/assistant.js, 9 Dec): GET op=asst; POST op=asst-setup (a new setup),
-//                       op=asst-act { id, act: trade | cancel | close | recheck | auto }, op=asst-rule { add | remove },
-//                       op=asst-chat { message }
-//                       GET op=asst-chart&market=&tf= (10 Dec): candles in XM's prices and the swings, for the page's charts
 //                       The new versions (api/_lib/versions.js, 12 Dec): GET op=xv-state; POST op=xv-settings (Chart reader 5 V3's rules)
 //                       15 Dec: GET op=ins (Insights snapshot), POST op=ins-update (rebuild it: the tab's Update button)
 //                       13 Dec: GET op=candles&y=&tf=&from=&to= (or &sym=&uid=): a trade's chart; POST op=xv-manual
@@ -14,7 +10,6 @@
 const crypto = require('crypto');
 const { metric } = require('@vercel/functions');
 const experiment = require('./_lib/experiment');
-const assistant = require('./_lib/assistant');
 const versions = require('./_lib/versions');
 
 function sameSecret(given, expected) {
@@ -92,11 +87,8 @@ module.exports = async (req, res) => {
       metric('trade.xv.manual', 1, { op: `manual-${b.act}`, outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 409 : 200).json(out);
     }
-    if (req.method === 'GET' && op === 'asst') return res.status(200).json(await assistant.state());
-    if (req.method === 'GET' && op === 'asst-chart') {
-      const out = await assistant.chartData({ market: String(req.query.market || ''), tf: String(req.query.tf || '') });
-      return res.status(out.error ? 400 : 200).json(out);
-    }
+    // the old Trading Assistant is off since 26 Dec (user); its records stay in exp:asst:*
+    if (op === 'asst' || op.startsWith('asst-')) return res.status(410).json({ error: 'The old assistant is switched off. Use the Assistant tab.' });
     // Teach the assistant (26 Dec, api/_lib/teach.js): the user's own lines with text on a chart, the rule read from them, its test
     if (op.startsWith('teach')) {
       const teach = require('./_lib/teach');
@@ -109,20 +101,12 @@ module.exports = async (req, res) => {
       metric('trade.teach.op', 1, { op, outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 400 : 200).json(out);
     }
-    if (req.method === 'POST' && op.startsWith('asst-')) {
-      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-      const out = op === 'asst-setup' ? await assistant.addSetup(b) : op === 'asst-act' ? await assistant.act(b)
-        : op === 'asst-rule' ? await assistant.setRules(b) : op === 'asst-chat' ? await assistant.chat(b) : { error: 'unknown operation' };
-      metric('trade.asst.op', 1, { op, outcome: out.error ? 'refused' : 'ok' });
-      return res.status(out.error ? 400 : 200).json(out);
-    }
     if (req.method === 'POST' && op === 'run') {
       const fc = versions.memoChart(require('./_lib/market').fetchChart);
       const run = await experiment.run({ fetchChart: fc, scalpChart: fc });
       let xv = null;
       try { xv = await versions.run({ fetchChart: fc }); } catch (e) { console.error('[trade-exp] versions', e.message); xv = { error: e.message }; }
       try { await require('./_lib/notify').run(); } catch (e) { console.error('[trade-exp] notify', e.message); }
-      try { await assistant.check(); } catch (e) { console.error('[trade-exp] assistant', e.message); }
       metric('trade.exp.run', 1, { trigger: 'page', outcome: run.skipped ? 'busy' : 'ok' });
       return res.status(200).json({ run, xv, state: await experiment.state() });
     }

@@ -602,7 +602,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     <section class="mainonly" id="v3main" aria-label="Chart reader 5 V3"></section>
     <div id="bots" class="mainonly"></div>
 
-    <section class="card asst versonly" id="asst" aria-labelledby="asstTitle">
+    <section class="card asst" hidden id="asst" aria-labelledby="asstTitle">
       <div class="asst-head">
         <div>
           <div class="bot-name"><span class="swatch" style="--c:var(--blue)" aria-hidden="true"></span><h2 id="asstTitle">Trading assistant</h2></div>
@@ -2239,6 +2239,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   }
 
   async function refreshAsst() {
+    return;   // the old assistant is off since 26 Dec (user); the Assistant tab replaced it
     try { AS = await api('asst'); renderAsst(); }
     catch (e) { if (e.message !== 'locked') $('asstAlerts').innerHTML = `<p class="funnel">The assistant could not load: ${esc(e.message)}</p>`; }
   }
