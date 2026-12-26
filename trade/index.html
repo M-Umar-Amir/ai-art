@@ -155,6 +155,8 @@ body.on-signals .layout{max-width:none;padding:0}
 .sig-ctl select,.sig-ctl input{min-height:40px;border-radius:12px;border:1px solid var(--sep);background:var(--surface);color:var(--text);padding:0 12px;font:14px var(--font)}
 .sig-custom{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:-8px}
 .sig-note{font-size:13px;color:var(--text-2)}
+.sig-tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:12px 0 16px}   /* 26 Dec (user): sort + filter of the list */
+@media (max-width:767px){.sig-tools{display:grid;grid-template-columns:1fr 1fr;gap:12px}.sig-tools .sig-ctl{display:grid;gap:4px;min-width:0}.sig-tools select{width:100%;min-width:0;min-height:44px}.sig-tools #msClear{grid-column:1/-1;min-height:44px}}
 .sig-hero{background:var(--hero,linear-gradient(135deg,#0A84FF,#5E5CE6 55%,#BF5AF2));color:#fff;border-radius:24px;padding:24px;display:grid;grid-template-columns:1.1fr 1.4fr;gap:24px;position:relative;overflow:hidden;box-shadow:0 12px 40px rgba(94,92,230,.25)}
 .sig-hero:before{content:"";position:absolute;inset:-40% -10% auto auto;width:60%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%);pointer-events:none}
 .sig-hero .lbl{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.85}
@@ -922,7 +924,14 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         </div>
         <div id="msHero"></div>
         <section class="sig-list-card">
-          <div class="sig-sec"><h3 id="msListTitle">Setups</h3><span id="msListNote"></span></div>
+          <div class="sig-sec"><h3 id="msListTitle">Setups</h3><span id="msListNote" aria-live="polite"></span></div>
+          <div class="sig-tools" role="group" aria-label="Sort and filter the list">
+            <label class="sig-ctl"><span>Sort by</span><select id="msSort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="hi">Profit: highest first</option><option value="lo">Loss: biggest first</option><option value="mkt">Market A to Z</option></select></label>
+            <label class="sig-ctl"><span>Result</span><select id="msRes"><option value="">All results</option><option value="won">Won</option><option value="lost">Lost</option><option value="open">Still open</option></select></label>
+            <label class="sig-ctl"><span>Direction</span><select id="msSide"><option value="">Buy and sell</option><option value="BUY">Buy only</option><option value="SELL">Sell only</option></select></label>
+            <label class="sig-ctl"><span>Chart</span><select id="msTf"><option value="">All charts</option></select></label>
+            <button type="button" class="ms-see" id="msClear" hidden>Clear filters</button>
+          </div>
           <div id="msList" class="ms-list"><p class="empty">Loading your signals…</p></div>
         </section>
       </div>
@@ -2028,9 +2037,9 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
   // ---- My signals (13 Dec): every setup the user's own bots found (api/_lib/signals.js) ----
   // 19 Dec (user): a period (Today, Yesterday, Since Mon 2pm, 7 days, or your own from/to day and time) and four types:
   // Entry (a bot opened a trade), Close (a trade closed in the period), Pending (asked you or held back), Everything.
-  let MS = null, msFilter = 'entry', msRange = 'since', msBusy = false, msFocus = new URLSearchParams(location.search).get('setup') || null;
-  try { const m = JSON.parse(localStorage.getItem('tdSig') || '{}'); if (m.f) msFilter = m.f; if (m.r && m.r !== 'custom') msRange = m.r; } catch (e) { /* private browsing */ }
-  const msSave = () => { try { localStorage.setItem('tdSig', JSON.stringify({ f: msFilter, r: msRange })); } catch (e) { /* private browsing */ } };
+  let MS = null, msFilter = 'entry', msRange = 'since', msSort = 'new', msBusy = false, msFocus = new URLSearchParams(location.search).get('setup') || null;
+  try { const m = JSON.parse(localStorage.getItem('tdSig') || '{}'); if (m.f) msFilter = m.f; if (m.r && m.r !== 'custom') msRange = m.r; if (['new', 'old', 'hi', 'lo', 'mkt'].includes(m.s)) msSort = m.s; } catch (e) { /* private browsing */ }
+  const msSave = () => { try { localStorage.setItem('tdSig', JSON.stringify({ f: msFilter, r: msRange, s: msSort })); } catch (e) { /* private browsing */ } };
   if (msFocus) { msFilter = 'all'; msRange = '7d'; }
   const PKT = 5 * 3600e3, DAYMS = 86400e3;
   const pktMidnight = (ms) => Math.floor((ms + PKT) / DAYMS) * DAYMS - PKT;
@@ -2093,7 +2102,18 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     n.entry = tEntry.length; n.close = tClose.length;
     $('msFilter').innerHTML = [['entry', 'Entry'], ['close', 'Close'], ['pending', 'Pending'], ['all', 'Everything']]
       .map(([k, w]) => `<button type="button" aria-pressed="${msFilter === k}" data-msf="${k}">${w}<span class="n">${n[k]}</span></button>`).join('');
-    const list = base.filter(kind[msFilter] || kind.all);
+    // 26 Dec (user): sort and filter of the list only; the totals above keep the period, bot and market
+    const pendV = msFilter === 'pending', srt = pendV && (msSort === 'hi' || msSort === 'lo') ? 'new' : msSort;   // pending setups have no profit yet
+    $('msSort').value = srt; $('msRes').disabled = pendV; for (const o of $('msSort').options) if (o.value === 'hi' || o.value === 'lo') o.disabled = pendV;
+    const tf0 = $('msTf').value, TFO = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'], tfs = [...new Set([...MS.signals.map((g) => g.tf), ...((MS.since && MS.since.trades) || []).map((x) => x.tf)].filter(Boolean))].sort((a, b) => TFO.indexOf(a) - TFO.indexOf(b));
+    $('msTf').innerHTML = '<option value="">All charts</option>' + tfs.map((t) => `<option${t === tf0 ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    const fRes = pendV ? '' : $('msRes').value, fSide = $('msSide').value, fTf = $('msTf').value, filtered = !!(fRes || fSide || fTf);
+    $('msClear').hidden = !filtered;
+    const resOk = (t) => !fRes || !!t && (fRes === 'open' ? t.status === 'open' : t.status === 'closed' && (fRes === 'won' ? t.pnl > 0 : t.pnl < 0));
+    const keep = (x) => (!fSide || x.side === fSide) && (!fTf || x.tf === fTf);
+    const plOf = (g) => { const v = pick(g).map((x) => x.trade && x.trade.pnl).filter((x) => typeof x === 'number'); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
+    const found = base.filter(kind[msFilter] || kind.all);
+    const list = msSorted(found.filter((g) => keep(g) && (!fRes || pick(g).some((x) => resOk(x.trade)))), srt, (g) => g.at, plOf);
     // the hero: profit of trades CLOSED in the period (by closing time, like Insights), trades open now, a bot leaderboard
     const tr = ((MS.since && MS.since.trades) || []).filter((x) => (!bot || x.b === bot) && (!mkt || x.market === mkt));
     const shutAll = tr.filter((x) => x.status === 'closed' && x.c && inR(x.c));
@@ -2125,16 +2145,19 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const TW = { entry: 'Entries', close: 'Closed trades', pending: 'Pending setups', all: 'Every setup' };
     $('msListTitle').textContent = `${TW[msFilter]} · ${R.t}`;
     const tradeView = msFilter === 'entry' || msFilter === 'close';
-    $('msListNote').textContent = tradeView ? `${n[msFilter]} trade${n[msFilter] === 1 ? '' : 's'}` : `${list.length} setup${list.length === 1 ? '' : 's'} · the list keeps the newest ${MS.signals.length}`;
+    const shown = (msFilter === 'entry' ? tEntry : tClose).filter((x) => keep(x) && resOk(x));
+    $('msListNote').textContent = tradeView ? `${filtered ? `${shown.length} of ` : ''}${n[msFilter]} trade${n[msFilter] === 1 ? '' : 's'}${filtered && msFilter === 'close' && shown.length ? ` · ${sgn(shown.reduce((a, x) => a + x.pnl, 0))}` : ''}`
+      : `${filtered ? `${list.length} of ` : ''}${found.length} setup${found.length === 1 ? '' : 's'} · the list keeps the newest ${MS.signals.length}`;
     const oldest = MS.signals.length ? Date.parse(MS.signals[MS.signals.length - 1].at) : null;
     $('msCustomNote').textContent = oldest ? `Setups go back to ${whenShort(new Date(oldest).toISOString())}; profits to ${whenShort(MS.since.from)}.` : '';
-    if (tradeView) { $('msList').innerHTML = tradeCards(msFilter === 'entry' ? tEntry : tClose, msFilter) || `<p class="empty">No trades ${msFilter === 'entry' ? 'opened' : 'closed'} ${esc(R.sub)}. The bots look every 15 minutes.</p>`; return; }
+    if (filtered && !(tradeView ? shown : list).length && (tradeView ? n[msFilter] : found.length)) { $('msList').innerHTML = '<p class="empty">Nothing matches these filters. Press “Clear filters” to see everything again.</p>'; return; }
+    if (tradeView) { $('msList').innerHTML = tradeCards(shown, msFilter, srt) || `<p class="empty">No trades ${msFilter === 'entry' ? 'opened' : 'closed'} ${esc(R.sub)}. The bots look every 15 minutes.</p>`; return; }
     const short = oldest && R.from < oldest ? `<p class="sig-note">Setups the bots held back or skipped are kept for about a day (back to ${esc(whenShort(new Date(oldest).toISOString()))}). Entry and Close show every trade in the period.</p>` : '';
     if (!list.length) { $('msList').innerHTML = `${short}<p class="empty">Nothing here ${esc(R.sub)}. The bots look every 15 minutes.</p>`; return; }
     let day = '';
     $('msList').innerHTML = short + list.map((g) => {
       const d = new Date(g.at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
-      const head = d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
+      const byDay = srt === 'new' || srt === 'old', head = byDay && d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
       const ctx = g.ta ? [g.ta.d1 && `daily: ${g.ta.d1}`, g.ta.h4 && `4-hour: ${g.ta.h4}`, g.ta.fibz && g.ta.fibz.split(',')[0]].filter(Boolean).join(' · ')
         : g.usd && typeof g.usd.usd24 === 'number' ? `dollar ${g.usd.usd24 >= 0 ? 'up' : 'down'} ${Math.abs(g.usd.usd24).toFixed(2)}% in 24 hours` : '';
       const rows = pick(g).sort((a, b) => MS_RANK[b.act] - MS_RANK[a.act]).map((x) => {
@@ -2152,17 +2175,28 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         return `<div class="ms-bot"><span class="bn">${esc(x.name)}</span><span class="ms-why"><span class="st ${x.act}">${MS_WORD[x.act]}</span>${esc(why || '')}</span><span class="res">${res}${see}${v3}</span></div>`;
       }).join('');
       const tv = window.TradeTV && TradeTV.link('', g.tf, g.market);
-      return `${head}<article class="ms-card${g.key === msFocus ? ' focus' : ''}" data-key="${esc(g.key)}"><div class="ms-top"><span class="side-tag ${esc(g.side)}">${esc(g.side)}</span><span class="sym">${esc(g.market)}</span>${g.tf ? `<span class="tag">${esc(g.tf)}</span>` : ''}<span class="when">${esc(hm(g.at))}</span></div>
+      return `${head}<article class="ms-card${g.key === msFocus ? ' focus' : ''}" data-key="${esc(g.key)}"><div class="ms-top"><span class="side-tag ${esc(g.side)}">${esc(g.side)}</span><span class="sym">${esc(g.market)}</span>${g.tf ? `<span class="tag">${esc(g.tf)}</span>` : ''}<span class="when">${esc(byDay ? hm(g.at) : whenShort(g.at))}</span></div>
         ${ctx ? `<p class="ms-ctx">${esc(ctx)}</p>` : ''}<div class="ms-bots">${rows}</div>${tv ? `<a class="ms-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : ''}</article>`;
     }).join('');
   }
-  // Entry / Close: one card per setup (same market, side and minute), one row per bot's trade, newest first
-  function tradeCards(ts, mode) {
+  // sort: new | old | hi (profit, highest first) | lo (biggest loss first) | mkt; rows without a profit yet go last
+  function msSorted(rows, by, timeOf, plOf) {
+    const T = (x) => Date.parse(timeOf(x)) || 0, newest = (a, b) => T(b) - T(a);
+    return rows.slice().sort((a, b) => {
+      if (by === 'old') return T(a) - T(b);
+      if (by === 'mkt') return String(a.market).localeCompare(String(b.market)) || newest(a, b);
+      if (by === 'hi' || by === 'lo') { const p = plOf(a), q = plOf(b); if (p == null || q == null) return (p == null) - (q == null) || newest(a, b); return (by === 'hi' ? q - p : p - q) || newest(a, b); }
+      return newest(a, b);
+    });
+  }
+  // Entry / Close: one card per setup (same market, side and minute), one row per bot's trade; sorted by profit, one card per trade
+  function tradeCards(ts, mode, by = 'new') {
     const timeOf = (x) => (mode === 'close' ? x.c : x.o);
     const nameOf = (b) => (MS.bots.find((x) => x.b === b) || {}).name || b;
     const groups = new Map();
-    for (const x of ts.slice().sort((a, b) => Date.parse(timeOf(b)) - Date.parse(timeOf(a)))) {
-      const k = `${x.market}|${x.side}|${String(timeOf(x)).slice(0, 16)}`;
+    const money = by === 'hi' || by === 'lo', byDay = by === 'new' || by === 'old';
+    for (const x of msSorted(ts, by, timeOf, (q) => (typeof q.pnl === 'number' ? q.pnl : null))) {
+      const k = money ? `t${groups.size}` : `${x.market}|${x.side}|${String(timeOf(x)).slice(0, 16)}`;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(x);
     }
@@ -2170,7 +2204,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     return [...groups.values()].map((g) => {
       const f = g[0], at = timeOf(f);
       const d = new Date(at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
-      const head = d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
+      const head = byDay && d !== day ? `<h3 class="ms-day">${esc(d)}</h3>` : ''; day = d;
       const rows = g.map((x) => {
         const st = x.status === 'open' ? ['taken', 'Open'] : x.part ? ['asked', 'Part closed'] : x.pnl > 0 ? ['taken', 'Won'] : x.pnl < 0 ? ['lost', 'Lost'] : ['held', 'Flat'];
         const text = x.status === 'open'
@@ -2181,7 +2215,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
         return `<div class="ms-bot"><span class="bn">${esc(nameOf(x.b))}</span><span class="ms-why"><span class="st ${st[0]}">${st[1]}</span>${esc(text)}</span><span class="res">${res}${see}</span></div>`;
       }).join('');
       const tv = window.TradeTV && TradeTV.link('', f.tf, f.market);
-      return `${head}<article class="ms-card"><div class="ms-top"><span class="side-tag ${esc(f.side)}">${esc(f.side)}</span><span class="sym">${esc(f.market)}</span>${f.tf ? `<span class="tag">${esc(f.tf)}</span>` : ''}<span class="when">${mode === 'close' ? 'closed ' : ''}${esc(hm(at))}</span></div>
+      return `${head}<article class="ms-card"><div class="ms-top"><span class="side-tag ${esc(f.side)}">${esc(f.side)}</span><span class="sym">${esc(f.market)}</span>${f.tf ? `<span class="tag">${esc(f.tf)}</span>` : ''}<span class="when">${mode === 'close' ? 'closed ' : ''}${esc(byDay ? hm(at) : whenShort(at))}</span></div>
         <div class="ms-bots">${rows}</div>${tv ? `<a class="ms-tv" href="${esc(tv.url)}" target="_blank" rel="noopener noreferrer">${esc(tv.label)} ↗</a>` : ''}</article>`;
     }).join('');
   }
@@ -2191,7 +2225,7 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const v = e.target.closest('[data-v3do]'); if (v) { v3Do(v); return; }
     const al = e.target.closest('[data-alerturl]');
     if (al) { e.preventDefault(); const q = new URL(al.dataset.alerturl, location.href).searchParams;
-      if (q.get('trade')) openTrade(q.get('trade')); else { msFocus = q.get('setup'); msFilter = 'all'; setTab('signals'); } return; }
+      if (q.get('trade')) openTrade(q.get('trade')); else { msFocus = q.get('setup'); msFilter = 'all'; msNoFilter(); setTab('signals'); } return; }
     const f = e.target.closest('[data-msf]'); if (f) { msFilter = f.dataset.msf; msSave(); renderMine(); return; }
     const rr = e.target.closest('[data-msr]');
     if (rr) {
@@ -2203,7 +2237,10 @@ footer{margin-top:32px;font-size:12px;color:var(--text-2);text-align:center}
     const rf = e.target.closest('#msRefresh');
     if (rf) { rf.disabled = true; rf.classList.add('spin'); loadMine(true).then(() => { rf.disabled = false; rf.classList.remove('spin'); }); }
   });
-  document.addEventListener('change', (e) => { if (['msBot', 'msMkt', 'msFrom', 'msTo'].includes(e.target.id)) renderMine(); });
+  document.addEventListener('change', (e) => { if (e.target.id === 'msSort') { msSort = e.target.value; msSave(); renderMine(); }
+    if (['msBot', 'msMkt', 'msFrom', 'msTo', 'msRes', 'msSide', 'msTf'].includes(e.target.id)) renderMine(); });
+  const msNoFilter = () => { for (const id of ['msRes', 'msSide', 'msTf']) $(id).value = ''; };
+  $('msClear').addEventListener('click', () => { msNoFilter(); renderMine(); $('msSort').focus(); });
 
   // ---- every closed trade: the latest 100 come with the account, older ones with the insights ----
   function closedAll() {

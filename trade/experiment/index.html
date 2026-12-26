@@ -70,7 +70,6 @@ a{color:var(--blue-text)}
 /* the two views (12 Dec): ?view=main = the main bots (shown inside epical.art/trade), default = the new versions */
 /* 16 Dec (client): family tabs. body.fam = view c5 | ap | usd | ewp: every version of one bot in sequence (#fam) */
 body.fam #sbmain,body.fam #ewpmain,body.fam #v3main,body.fam #bots,body.fam:not(.f-usd) #usdSec,body:not(.fam) #fam{display:none!important}
-body.v-main.f-ewp #asst.versonly{display:grid!important}
 #fam{display:grid;gap:24px;min-width:0}
 .step-note{margin:8px 0 0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--c,#0A84FF) 10%,transparent);font-size:13px;line-height:1.45;color:var(--text)}#fam>*{min-width:0}
 body.v-main .versonly,body.v-versions .mainonly,body.v-tp .mainonly,body.v-tp .versonly:not(#versions){display:none!important}
@@ -3129,7 +3128,6 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     $('viewTag').textContent = FAMS[f];
     famSeg(); shown = 25;
     renderFam(); if (S) { drawChart(); renderList(); } lookHero();
-    if (f === 'ewp') refreshAsst();
     window.scrollTo(0, 0);
   }
   window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.fam) setFam(e.data.fam); });
@@ -3190,7 +3188,6 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   async function refresh() {
     if (VIEW === 'versions') { refreshAsst(); return refreshXV(); }
     if (VIEW === 'tp') return refreshXV();
-    if (FAM === 'ewp') refreshAsst();
     refreshXV();
     try { S = await api('state'); render(); tryOpen(); }
     catch (e) { if (e.message !== 'locked') $('status').textContent = `Could not load: ${e.message}`; }
