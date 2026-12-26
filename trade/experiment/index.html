@@ -830,10 +830,10 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // ?view=tp (14 Dec, user: "make a new panel at right of experiments named tradepedia"): Tradepedia V1 (the desk's card) + V2-V4
   // 16 Dec (client: "list them in a sequence, Chart 5 V1-V3, Chart A+ V1-V3, Dollar likewise, each its own tab; all versions look
   // the same, with every detail; a separate tab for EWP"): view=c5 | ap | usd | ewp shows one family; the desk switches family by message
-  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', sb: 'Superbot', ewp: 'EWP · Sir Mudassir trained' };   // 17 Dec (user): the Superbot replaces the $500 wallet's tab   // 16 Dec (user): $500 wallet its own tab, before EWP
+  const FAMS = { c5: 'Chart reader 5', ap: 'Chart reader A+', usd: 'Dollar', sb: 'Superbot', ewp: 'EWP · Sir Mudassir trained', wl: 'Williams' };   // 17 Dec (user): the Superbot replaces the $500 wallet's tab   // 16 Dec (user): $500 wallet its own tab, before EWP
   // 17 Dec (user): each family also shows its inverse accounts (the opposite of every setup the bot's chart rule rejected)
-  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'i_ta41', 'i_apv2'], usd: ['usd', 'i_usd'], sb: ['sb'], ewp: ['ewp'] };   // later 17 Dec: Dollar V2 (usd4) and A+ V3 removed (user)   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
-  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2 (old)', usd4: 'V2', w500: '$500 wallet', sb: 'Superbot', ewp: 'EWP Udemy',
+  const FAM_BOTS = { c5: ['ta', 'i_ta'], ap: ['ta41', 'apv2', 'i_ta41', 'i_apv2'], usd: ['usd', 'i_usd'], sb: ['sb'], ewp: ['ewp'], wl: ['wlb', 'wlm'] };   // later 17 Dec: Dollar V2 (usd4) and A+ V3 removed (user)   // 17 Dec: Chart reader 5 V2/V3 and Dollar V2 removed (profit factor under 1.1); Dollar V3 is now V2
+  const VER = { ta: 'V1', c5v2: 'V2', c5v3: 'V3', ta41: 'V1', apv2: 'V2', apv3: 'V3', usd: 'V1', usd2: 'V2 (old)', usd4: 'V2', w500: '$500 wallet', sb: 'Superbot', ewp: 'EWP Udemy', wlb: 'Breakout', wlm: 'Midpoint',
     i_ta: 'V1 inverse', i_c5v2: 'V2 inverse', i_c5v3: 'V3 inverse', i_ta41: 'V1 inverse', i_apv2: 'V2 inverse', i_apv3: 'V3 inverse', i_usd: 'V1 inverse', i_usd2: 'V2 (old) inverse', i_usd4: 'V2 inverse' };
   let FAM = FAMS[QS.get('view')] ? QS.get('view') : null;
   const famEye = (b, rest) => `${FAMS[FAM]} · ${VER[b]}${rest ? ` · ${rest}` : ''}`;
@@ -867,6 +867,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     w500: ['$500 wallet', 'Dollar move', 'D1', 'quick profit taking + 3.25% day target'],
     sb: ['Superbot', 'Chart reader 5 + A+ + Fibonacci pullback', 'H1/H4 (D1 trend) · 41 markets on H1', 'Wilder + step lock · trailing stop + break-even'],
     ewp: ['Chart reader EWP Udemy', 'Sir Mudassir’s EW Masterclass only', '41 markets · 1h and 4h · wave 3', 'enter on the base-channel break, stop follows the waves'],
+    wlb: ['Williams breakout', 'half of yesterday’s range from the open + Williams %R', 'Nasdaq · New York hours', 'target = stop distance, or New York’s close'],
+    wlm: ['Midpoint test', 'second test of yesterday’s middle', 'Nasdaq · New York hours · M15', 'EMA 9/21 cross, or New York’s close'],
     usd2: ['Dollar V2', 'Dollar move', 'H4', 'half at 1st Fib + Wilder'],
     usd3: ['Dollar V3', 'Dollar move', 'H1', 'half at 1st Fib + Wilder'],
     usd4: ['Dollar V2', 'Dollar move', 'H1', 'trailing stop + break-even · $20 max loss'],   // shown as V2 since 17 Dec
@@ -888,12 +890,12 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the model bot and the learned points bot were removed (user, 8 Dec night); the API no longer sends them
   const BOTS = ['ta', 'ta41', 'usd'];   // the chart readers first; the scalper was removed 14 Dec (user: "remove both scalper bots")
   const OTHERS = [];                   // small cards under them (Tradepedia V1 moved to the Tradepedia tab 14 Dec; Dollar V1 expanded 15 Dec)
-  const NAMES = { ewp: 'Chart reader EWP Udemy', sb: 'Superbot', w500: '$500 wallet test', lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
-  const SHORT = { ewp: 'EWP Udemy', sb: 'Superbot', w500: '$500 wallet', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
+  const NAMES = { wlb: 'Williams breakout', wlm: 'Midpoint test', ewp: 'Chart reader EWP Udemy', sb: 'Superbot', w500: '$500 wallet test', lp: 'Learned points bot', model: 'Model bot', usd: 'Dollar bot', ta: 'Chart reader · 5 markets', ta41: 'Chart reader · A+ markets', sc: 'Scalper' };
+  const SHORT = { wlb: 'Williams breakout', wlm: 'Midpoint test', ewp: 'EWP Udemy', sb: 'Superbot', w500: '$500 wallet', lp: 'Learned points', model: 'Model', usd: 'Dollar', ta: 'Chart reader 5', ta41: 'Chart reader A+', sc: 'Scalper' };
   const FOLLOWS = { lp: 'Follows the learned points on Tradepedia signals', model: 'Finds its own trades: its model picks among wave setups', usd: 'Stopped 21 Dec (lab audit: no edge over random trades); history only', ta: "Finds its own trades: Elliott pullbacks when the daily and 4-hour charts agree; since 9 Dec it exits on Wilder's volatility stop",
     ta41: "The same entries on the 20 markets ChatGPT graded A+: indexes, metals, oil, crypto and big US stocks (currencies read, not traded); trailing stop with a break-even lock since 9 Dec",
     sc: "Your short-candle reversal plan, tuned for about 20 trades a day: a tiny 5-minute candle at a 12-candle extreme, out at the day's average price; since 11 Dec also the colour fade (a tiny candle traded against its colour, out after 30 minutes). Since 14 Dec it pays XM's spread, like the other bots (it paid none before)" };
-  const COLOR = { ewp: '#BF5AF2', sb: '#FF375F', w500: '#FF9F0A', lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)', ta41: 'var(--c-ta41)', sc: 'var(--c-sc)' };
+  const COLOR = { wlb: '#0ECB81', wlm: '#F0A83A', ewp: '#BF5AF2', sb: '#FF375F', w500: '#FF9F0A', lp: 'var(--c-lp)', model: 'var(--c-model)', usd: 'var(--c-usd)', ta: 'var(--c-ta)', ta41: 'var(--c-ta41)', sc: 'var(--c-sc)' };
   const LATE = ['usd', 'ta', 'model', 'ta41', 'sc'];           // own start time (the model bot: its own trades since 7 Dec night)
   const startBal = (b) => ((b === 'sb' || b === 'w500' || b === 'ewp') && XV && XV.bots[b] ? XV.bots[b].start : (S.starts && S.starts[b]) || S.start_balance);
   const ownModel = () => !!(S.meta && S.meta.model_own);
@@ -1504,7 +1506,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   function drawChart() {
     // 19 Dec (user): the bot tabs no longer show the "balance change (%)" chart; each bot's own balance chart is enough
     const card = $('chart') && $('chart').closest('section'); if (card) card.hidden = !!FAM;
-    if (FAM) { const hb = $('howBotsCard'), hf = $('howFairCard'); if (hb) hb.hidden = FAM === 'sb' || FAM === 'ewp'; if (hf) hf.hidden = FAM === 'sb' || FAM === 'ewp'; return; }
+    if (FAM) { const hb = $('howBotsCard'), hf = $('howFairCard'); if (hb) hb.hidden = FAM === 'sb' || FAM === 'ewp' || FAM === 'wl'; if (hf) hf.hidden = FAM === 'sb' || FAM === 'ewp' || FAM === 'wl'; return; }
     const CB = FAM ? FAM_BOTS[FAM].filter((b) => (BOTS.includes(b) ? S.bots[b] : XV && XV.bots[b])) : [...BOTS, ...(XV ? ['sb', 'ewp'].filter((b) => XV.bots[b]) : [])];
     if (FAM) famLegend(CB);   // + the $500 wallet test (14 Dec, a version: XV)
     const box = $('chart');
@@ -3051,8 +3053,8 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       ? `Change since ${FAMS[FAM]} started, in % of its starting balance, after XM's spread. Each step is a closed trade.`
       : `Compare each ${FAMS[FAM]} version since its start, in % of its starting balance, after XM's spread. Each step is a closed trade.`;
     const hb = $('howBotsCard'), hf = $('howFairCard');
-    if (hb) hb.hidden = FAM === 'sb' || FAM === 'ewp';
-    if (hf) hf.hidden = FAM === 'sb' || FAM === 'ewp';
+    if (hb) hb.hidden = FAM === 'sb' || FAM === 'ewp' || FAM === 'wl';
+    if (hf) hf.hidden = FAM === 'sb' || FAM === 'ewp' || FAM === 'wl';
   }
   function famSeg() {
     const seg = document.querySelector('.trades-head .seg'); if (!seg || !FAM) return;

@@ -281,3 +281,5 @@ dialog.sheet,dialog.why-dlg{background:linear-gradient(165deg,#241F4A,#15162A 40
 .sig-ctl{background:none!important;box-shadow:none!important} .sig-ctl::before{display:none!important}
 .px .v3-trade .why-btn{justify-self:start;width:auto}
 .sig-controls{position:static;background:none}
+/* 26 Dec: nine tabs on a phone's bottom bar (Assistant and Williams added) */
+@media (max-width:430px){#tabs [role=tab]{padding-left:0!important;padding-right:0!important;min-width:0}#tabs .tl{font-size:10px;letter-spacing:-.02em}}

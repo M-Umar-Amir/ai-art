@@ -47,6 +47,7 @@ const universe = require('./universe41');
 const quota = require('./quota');
 const ask = require('./ask');
 const ewp = require('./ewp');
+const williams = require('./williams');   // 26 Dec: the two Williams bots (wlb, wlm)
 const evening = require('./evening');
 const news = require('./news');
 const family = require('./family');
@@ -143,6 +144,12 @@ const V = {
     brief: "The Superbot's near misses only, smallest lot, for testing the MT5 copy; not part of the Superbot's record" },
   ewp: { kind: 'ewp', brief: ewp.BRIEF, name: 'Chart reader EWP Udemy', short: 'EWP Udemy', start: ewp.START, risk: ewp.RISK, noExtras: true, exit: 'ewp',
     about: "Sir Mudassir's EW Masterclass only (since 17 Dec; before that it mixed in Chart reader 5 / A+, the Dollar check and KG's levels). It counts the waves of the 1-hour and 4-hour charts of the 41 markets and checks Elliott's three hard rules (wave 2 never past the start of wave 1, wave 4 never into wave 1, wave 3 never the shortest). It trades only wave 3: with waves 1 and 2 in place it waits for the break of wave 1's end and of the base channel (a line from the start of wave 1 to the end of wave 2, drawn again through the end of wave 1: the course's sign that wave 3 has started), for up to 12 candles; cancelled if the stop is reached first (the count was wrong). The stop sits beyond the end of wave 2; once wave 3 is over it moves to wave 1's end (wave 4 cannot overlap wave 1), then under each finished wave 4. 1% risk (2% until 23 Dec); no opening 21:00-23:00 UTC (wide spreads) or within an hour of big news for the market's currency; XM's spread at most 10% of the stop. One trade or order per market. In the 2-year test, wave-5 trades and the daily chart lost money, so they are off. Its own trades only. Trades since 14 Dec 2pm PKT (09:00 UTC) were replayed with the new rules on the candles of that time." },
+  // 26 Dec (user: "dollar bot out, two Williams bots in", then "both ok" to 1B and the midpoint bot on paper): williams.js, Nasdaq only.
+  // Own tested exits: no 10 pm close, no extras, no phone questions, not on MT5.
+  wlb: { kind: 'wl', brief: "Nasdaq in New York hours: trades the break of half of yesterday's range from the open when daily Williams %R agrees; stop and target the same distance", name: 'Williams breakout', short: 'Williams', start: williams.START, risk: williams.RISK, noExtras: true, exit: 'wl',
+    about: "Nasdaq 100 only, at most one trade a day, in New York hours (9:30 to 16:00). It buys when the price rises half of yesterday's range above today's open and sells when it falls that far below it, only if daily Williams %R (14 days) is on the same side of -50. Stop half of yesterday's range away, target the same distance, otherwise it closes at New York's close. 1% risk (at least XM's smallest lot, 0.1). In the lab, 2020 to 2026 after costs: 59% won, profit factor 1.35, about $3 a week or $14 a month on $2,000, largest fall 11%." },
+  wlm: { kind: 'wl', brief: "Nasdaq in New York hours: trades the second 15-minute test of yesterday's middle, out on the EMA 9/21 cross; it lost in the lab, kept to watch", name: 'Midpoint test', short: 'Midpoint', start: williams.START, risk: williams.RISK, noExtras: true, exit: 'wl',
+    about: "Nasdaq 100 only, at most one trade a day, in New York hours (9:30 to 16:00). When a second 15-minute candle touches the middle of yesterday's range and closes back on the side it came from, it enters at the next candle. Stop half of yesterday's range away; out when the 15-minute EMA 9 crosses EMA 21 against it, otherwise at New York's close. 1% risk (at least XM's smallest lot, 0.1). In the lab, 2020 to 2026 after costs, it lost: 41% won, profit factor 0.92, about $0.50 lost a month on $2,000. Paper only, to watch." },
   sc2: { kind: 'm15', brief: "15-minute Elliott wave pullbacks when the 1-hour and 4-hour trends agree; half off at the 2nd Fibonacci level", name: 'Scalper · V2', short: 'Scalper V2', removed: '2026-12-14', start: 5000, risk: 0.5, exit: 'fibC',
     about: 'The Elliott wave rule on 15-minute candles of the 41 markets: the 1-hour and 4-hour trends agree, a wave 2 or 4 pullback with RSI divergence or in the golden zone. Half at the 2nd Fibonacci level (since 14 Dec; it was the 1st, where a win paid half of what a loss cost), the rest on Wilder\'s exit, break-even after. 0.5% risk, like Scalper V1 (back from 1% on 14 Dec after it lost 10 of 12). Pays XM\'s spread (since 14 Dec; before that it paid none).' },
   usd2: { removed: '2026-12-17', kind: 'usd', brief: "Follows the US dollar's move on 4-hour candles of gold, silver, Nasdaq, oil, Bitcoin; double risk: 2% (up to 11% when the 0.01 lot needs it), Wilder + Fibonacci exit", name: 'Dollar · V2', short: 'Dollar V2', start: 1000, risk: 2, maxRisk: 11, tf: 240, exit: 'fibA',
@@ -529,7 +536,7 @@ async function run(opts = {}) {
     for (const b of BOTS) {
       const acct = accts[b];
       for (const p of [...acct.positions]) {
-        if (V[b].kind === 'ewp') continue;   // walked by ewp.step below
+        if (V[b].kind === 'ewp' || V[b].kind === 'wl') continue;   // walked by ewp.step / williams.step below
         if (V[b].kind === 'tp') {
           const d = det.get(p.uid);
           if (!d) continue;
@@ -713,6 +720,26 @@ async function run(opts = {}) {
       } catch (err) { console.error('[versions] ewp', err.message); }
     }
 
+    // 2b2. the Williams bots (26 Dec, williams.js): the same code as the lab check, replayed on the 5-minute candles at every check
+    const WL = BOTS.filter((b) => V[b].kind === 'wl');
+    if (WL.length) {
+      try {
+        const bars = await williams.load(fc, nowMs);
+        await registry.ensure(williams.SYM, { ref: bars.length ? bars[bars.length - 1][4] : undefined });
+        const sp = liveSp(williams.SYM, undefined);
+        for (const b of WL) {
+          try {
+            const r = williams.step(b, accts[b], { bars, nowMs, seen: String(seen[`${b}:day`] || ''), noted: String(seen[`${b}:noted`] || ''), since: Date.parse((meta.bots_started || {})[b]), ...(sp != null ? { spread: sp } : {}) });
+            for (const c of r.closes) writes.closes.push({ b, ...c });
+            for (const p of r.opens) { writes.opens.push({ b, p }); if (quota.dayOf(Date.parse(p.opened_at)) === Q[b].day) Q[b].own++; }
+            writes.logs[b].push(...r.logs); Object.assign(marks, r.marks);
+            if (r.seen) seenW[`${b}:day`] = r.seen;
+            if (r.noted) seenW[`${b}:noted`] = r.noted;
+          } catch (err) { console.error('[versions] williams', b, err.message); }
+        }
+      } catch (err) { console.error('[versions] williams prices', err.message); }
+    }
+
     // 2c. the Superbot's large-candle pullback (17 Dec, pullback.js): each of the 41 markets' newest closed hourly candle, judged
     // once 15-45 minutes after it closed; a large one becomes a waiting limit order at its 50% retracement (61.8% until 21 Dec) (xv:sb:pend) that
     // fills on one of the next 12 hourly candles, or is cancelled. Real XM lots: a trade the 0.01 lot cannot fit is skipped.
@@ -883,7 +910,7 @@ async function run(opts = {}) {
     // current price; losing trades keep their stops. Once a day (xv:eve).
     const eveDay = evening.dayDue(nowMs);
     if (eveDay != null && Number(await db().get(X.eve)) !== eveDay) {
-      for (const b of BOTS.filter((x) => !V[x].removed && accts[x])) {
+      for (const b of BOTS.filter((x) => !V[x].removed && accts[x] && V[x].kind !== 'wl')) {   // the Williams bots keep their lab-tested exits (26 Dec)
         const acct = accts[b];
         const fl = (p) => { const mk = marks[p.id]; if (mk == null) return null; try { return pnl(p.symbol, p.direction, p.volume, p.entry, p.direction === 'BUY' ? mk : mk + (p.spread || 0)); } catch (e) { return null; } };
         const g = evening.greens(acct.positions.filter((p) => !(b === 'sb' && p.sbPart === 'P')), fl);   // the Superbot's pullback part has no 10 pm close
@@ -924,7 +951,7 @@ async function run(opts = {}) {
     // keeps its stop; once clearly in profit its stop goes to break-even + the spread, then trails 1 candle behind the price.
     {
       const gone = new Set(writes.closes.filter((c) => !c.part).map((c) => c.id));
-      for (const b of BOTS.filter((x) => !V[x].removed && accts[x])) {
+      for (const b of BOTS.filter((x) => !V[x].removed && accts[x] && V[x].kind !== 'wl')) {
         for (const p of accts[b].positions) {
           if (gone.has(p.id) || (p.x && p.x.slMan)) continue;
           const sl = hispread.guard(p, marks[p.id], LS[p.symbol]);
