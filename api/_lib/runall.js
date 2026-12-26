@@ -65,6 +65,8 @@ async function runExp(trigger, tag = '') {
     try { console.log('[trade-notify]', JSON.stringify(await notify.run())); } catch (e) { console.error('[trade-notify]', e.message); }
     // the Trading Assistant (9 Dec): a failure there never stops the bots
     try { console.log('[trade-asst]', JSON.stringify(await assistant.check())); } catch (e) { console.error('[trade-asst]', e.message); metric('trade.asst.check', 1, { outcome: 'error' }); }
+    // setups the user taught the assistant (26 Dec): alerts only; a failure there never stops the bots
+    try { console.log('[trade-teach]', JSON.stringify(await require('./teach').check())); } catch (e) { console.error('[trade-teach]', e.message); metric('trade.teach.check', 1, { outcome: 'error' }); }
     metric('trade.exp.run', 1, { trigger, outcome: summary.skipped ? 'busy' : summary.opened || summary.closed ? 'traded' : 'none' });
     return summary;
   } catch (err) {

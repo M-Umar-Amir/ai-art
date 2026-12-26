@@ -1985,7 +1985,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const apx = (v) => (v == null || v === '' ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 6 }));
   const TFW = { M15: '15-minute', H1: '1-hour', H4: '4-hour', D1: 'daily' };
   const STATUS = { watching: ['Watching', ''], ready: ['Entry reached', 'no'], open: ['Trade open', 'ok'], closed: ['Closed', ''], invalidated: ['Invalidated', 'no'], expired: ['Expired', ''], cancelled: ['Cancelled', ''] };
-  const KIND = { invalidated: ['Invalidated', 'bad'], confirmed: ['Confirmed', 'good'], redflag: ['Red flag', 'bad'], entry: ['Entry reached', 'warn'], opened: ['Traded', 'good'], closed: ['Closed', ''], trail: ['Stop moved', ''], reader: ['Chart reader setup', ''], expired: ['Expired', ''], info: ['Note', 'warn'], news: ['Big news', 'warn'] };
+  const KIND = { taught: ['Your setup', 'good'], invalidated: ['Invalidated', 'bad'], confirmed: ['Confirmed', 'good'], redflag: ['Red flag', 'bad'], entry: ['Entry reached', 'warn'], opened: ['Traded', 'good'], closed: ['Closed', ''], trail: ['Stop moved', ''], reader: ['Chart reader setup', ''], expired: ['Expired', ''], info: ['Note', 'warn'], news: ['Big news', 'warn'] };
   const TRAILW = (t) => (!t || t.kind === 'none' ? 'none' : t.kind === 'breakeven' ? 'to break-even at 1:1' : t.kind === 'atr' ? `${apx(t.value)} average candles behind, from 1:1` : `${apx(t.value)} behind the best price, from 1:1`);
   function alertRow(a) {
     const [w, c] = KIND[a.kind] || ['Alert', ''];
@@ -2773,8 +2773,9 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the mirror EA's own MT5 account (20 Dec, SuperbotMirror.mq5 1.04 -> op=sb-mirror -> xv:sb:mt5): shown next to the Superbot,
   // never mixed into its record. Only the EA's trades (magic number), not trades placed by hand.
   const MT5_HOW = { sl: 'stop-loss', tp: 'take-profit', ea: 'closed by the EA', manual: 'closed by hand', stopout: 'margin stop-out' };
-  function mt5HTML(B) {
-    const M = XV.mt5;
+  function mt5HTML(B, M = XV.mt5, ap = false) {   // ap (26 Dec): the A+ V2 EA's own account (APlusV2.mq5 -> xv:apv2:mt5)
+    if (ap && (!M || !M.acct)) return `<section class="v3-sec o5 sb-mt5" aria-labelledby="apmt"><h3 class="mini" id="apmt">MT5 account</h3>
+      <p class="sub" style="margin:0">Nothing reported yet. The APlusV2 EA on MT5 sends its account here once it runs.</p></section>`;
     if (!M || !M.acct) return `<section class="v3-sec o5 sb-mt5" aria-labelledby="sbmt"><div class="v3-head"><h3 class="mini" id="sbmt">MT5 account</h3></div>
       <p class="sub" style="margin:0">Nothing reported yet. SuperbotMirror 1.04 or newer on MT5 sends its account here every few minutes.</p></section>`;
     const A = M.acct, age = (Date.now() - Date.parse(M.at)) / 60000, on = age < 12;
@@ -2782,7 +2783,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
     const plSum = (M.deals || []).reduce((a, d) => a + (d.pl || 0), 0), floating = (M.pos || []).reduce((a, p) => a + (p.pl || 0), 0);
     const posRow = (p) => { const q = sbOf(p.id);
       return `<li class="v3-trade"><div><div class="t1"><span class="${p.side === 'BUY' ? 'pos' : 'neg'}">${side(p.side)}</span> ${esc(p.symbol)}${q && q.sbPart ? ` <span class="pill sb-pill sb-${q.sbPart}">${SB_PART[q.sbPart] || ''}</span>` : ''}${dPill(p.id)}</div>
-        <div class="t2">${p.lots} lots at ${apx(p.open)} · ${p.sl ? `stop ${apx(p.sl)}` : 'no stop'} · ${when(p.opened_at)}${q ? ` · Superbot: ${apx(q.entry)}, stop ${apx(q.sl)}` : p.id ? '' : ' · not on the Superbot now'}</div></div>
+        <div class="t2">${p.lots} lots at ${apx(p.open)} · ${p.sl ? `stop ${apx(p.sl)}` : 'no stop'} · ${when(p.opened_at)}${q ? ` · ${ap ? 'A+ V2' : 'Superbot'}: ${apx(q.entry)}, stop ${apx(q.sl)}` : p.id ? '' : ` · not on ${ap ? 'A+ V2' : 'the Superbot'} now`}</div></div>
         <div class="pl ${tone(p.pl)}">${usd(p.pl, true)}</div></li>`; };
     const ordRow = (o) => `<li class="v3-trade sb-pend"><div><div class="t1"><span class="${o.side === 'BUY' ? 'pos' : 'neg'}">${side(o.side)}</span> ${esc(o.symbol)}${dPill(o.id) || ' <span class="pill sb-pill sb-P">limit</span>'}</div>
         <div class="t2">${o.lots} lots at <span class="lim">${apx(o.limit)}</span> · stop ${apx(o.sl)} · placed ${when(o.placed_at)}</div></div></li>`;
@@ -2805,7 +2806,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
       <h4>Closed on MT5${M.deals.length ? ` (${M.deals.length})` : ''}</h4>
       ${deals.length ? `<ul class="v3-trades">${deals.map(dealRow).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}
       ${skips.length ? `<h4>Not copied</h4><ul class="v3-trades">${skips.map(skipRow).join('')}</ul>` : ''}
-      <p class="sub" style="margin:0;font-size:12.5px">The EA's own trades on ${esc(A.server)} (${esc(A.ccy)}, 1:${A.leverage}), sized from this account's balance. Shown next to the Superbot; its $${Number(B.start).toLocaleString('en-US')} record is not changed by them. Trades placed by hand are not shown.</p>
+      <p class="sub" style="margin:0;font-size:12.5px">The EA's own trades on ${esc(A.server)} (${esc(A.ccy)}, 1:${A.leverage}), sized from this account's balance. Shown next to ${ap ? 'A+ V2' : 'the Superbot'}; its $${Number(B.start).toLocaleString('en-US')} record is not changed by them. Trades placed by hand are not shown.</p>
     </section>`;
   }
   function sbCard() {
@@ -3094,6 +3095,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div class="v3-head"><h3 class="mini" id="ot-${b}">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
           ${B.open.length ? `<ul class="v3-trades">${B.open.slice(0, 6).map(row).join('')}</ul>${B.open.length > 6 ? `<p class="sub" style="margin:0">The 6 newest of ${B.open.length}; all of them: "${esc(VER[b])}" in Trades and decisions below.</p>` : ''}` : '<p class="sub" style="margin:0">No open trades.</p>'}
         </section>
+        ${b === 'apv2' ? mt5HTML(B, XV.mt5_ap, true) : ''}
         <section class="v3-sec o5" aria-labelledby="ld-${b}">
           <div class="v3-head"><h3 class="mini" id="ld-${b}">Latest decisions</h3></div>
           ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.symbol || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${ACT[e.act] || esc(e.act)}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}

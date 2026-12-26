@@ -74,3 +74,15 @@ test('22 Dec: the 50:15:15:20 split', () => {
   const { V } = require('./versions'), pb = require('./pullback');
   assert.deepEqual([V.sb.parts.C.risk, V.sb.parts.A.risk, pb.tierOf(3.2)], [1.25, 0.375, 0.375]);
 });
+
+test('A+ V2 only (26 Dec, APlusV2.mq5): the reply names the bot and holds its trades, indices included; reports are kept apart', async () => {
+  const mem = new Map([['xv:apv2:balance', 2681.41], ['xv:apv2:pos', { a: JSON.stringify({ id: 'apv2-NASDAQ-H1-1-x', direction: 'BUY', entry: 28275.4, sl: 28136.94, volume: 0.05, vol0: 0.05, risk0: 6.92, opened_at: '2026-12-24T19:21:13Z', x: { mk: 'NASDAQ' } }) }]]);
+  const p = require.resolve('./store'), old = require.cache[p].exports;
+  require.cache[p].exports = { ...old, db: () => ({ get: async (k) => mem.get(k) ?? null, hgetall: async (k) => mem.get(k) ?? null, set: async (k, v) => { mem.set(k, v); } }) };
+  delete require.cache[require.resolve('./sbmirror')]; const M = require('./sbmirror');
+  const L = (await M.replyAp(1e12)).trim().split('\n');
+  assert.equal(L[0], 'OK|1000000000|2681.41|apv2'); assert.equal(L.length, 2); assert.match(L[1], /^POS\|apv2-NASDAQ-H1-1-x\|NASDAQ\|BUY\|28275.4\|28136.94\|1\|0.258\|/);
+  await M.store('ACC|A2 1.00|1|XM|USD|2000|2000|2000|100|in sync', 1e12, 'apv2');
+  assert.equal(mem.get('xv:apv2:mt5').acct.balance, 2000); assert.equal(mem.has('xv:sb:mt5'), false);
+  require.cache[p].exports = old;
+});

@@ -1475,7 +1475,7 @@ async function state({ closedN = 200, logN = 80 } = {}) {
       started_at: meta && meta.bots_started ? meta.bots_started[b] || null : null, ...(V[b].parts ? { parts: V[b].parts } : {}) };
   });
   // the Superbot's waiting pullback orders (17 Dec)
-  const [sbPendRaw, mt5] = BOTS.includes('sb') ? await Promise.all([db().get(X.sbPend), db().get('xv:sb:mt5')]) : [null, null];   // mt5: the mirror EA's own account (20 Dec, sbmirror.js)
+  const [sbPendRaw, mt5, mt5Ap] = BOTS.includes('sb') ? await Promise.all([db().get(X.sbPend), db().get('xv:sb:mt5'), db().get('xv:apv2:mt5')]) : [null, null, null];   // mt5: the mirror EA's own account (20 Dec, sbmirror.js)
   const sbPend = BOTS.includes('sb') ? Object.entries(sbPendRaw || {}).map(([id, o]) => ({ id, market: (own.ALL[o.mk] || {}).name || o.mk, mk: o.mk, side: o.side,
     limit: o.limit, stop: o.stop, big: o.big, risk: o.risk, candle_at: isoOf(o.t + HOUR), until: isoOf(o.until) })).sort((a, b) => Date.parse(b.candle_at) - Date.parse(a.candle_at)) : [];
   // live vs lab (17 Dec, drift.js): the Superbot's parts and the main Chart reader 5 V1 / A+ V1 bots (same lab rules)
@@ -1483,7 +1483,7 @@ async function state({ closedN = 200, logN = 80 } = {}) {
   const sbc = bots.sb ? bots.sb.closed : [];
   const drift = { from: isoOf(DRIFT.FROM), lab: DRIFT.LAB, sb: ['C', 'A', 'P'].map((k) => DRIFT.check(sbc.filter((c) => c.sbPart === k), k)) };
   return { meta, snap: snap ? { ...snap, marks: undefined } : null, bots, order: BOTS, exits: EXIT_NAMES, markets5: C5.map((k) => ({ key: k, name: own.MARKETS[k].name })),
-    settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend, drift, mt5: mt5 || null };
+    settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend, drift, mt5: mt5 || null, mt5_ap: mt5Ap || null };
 }
 
 module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

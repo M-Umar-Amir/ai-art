@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#181A20">
+<title>Trade Desk · Teach the assistant</title>
+<script>/* inside the desk's Assistant tab */ if (/[?&]embed\b/.test(location.search) && window.parent !== window) document.documentElement.classList.add('embed');</script>
+<link rel="stylesheet" href="/trade/pro.css">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--text);font:16px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3,p{margin:0}
+h1{font-size:28px;line-height:1.2;font-weight:700}h2{font-size:18px;line-height:1.3;font-weight:600}
+.wrap{max-width:1360px;margin:0 auto;padding:24px 24px 96px;display:grid;gap:24px}
+.sub{color:var(--text-2);font-size:14px;max-width:68ch}
+.panel{background:var(--surface);border:1px solid var(--sep);border-radius:16px;padding:16px}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:stretch}
+.bar1{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.fld{min-height:44px;padding:0 12px;border:1px solid var(--sep);border-radius:8px;background:var(--fill-2)}
+.seg{display:inline-flex;gap:4px;padding:4px;border-radius:10px;background:var(--fill-2)}
+.seg button{min-height:36px;min-width:44px;padding:0 12px;border:0;border-radius:6px;background:transparent;color:var(--text-2);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--fill);color:var(--text);font-weight:600}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--sep);border-radius:8px;background:var(--fill-2);cursor:pointer;font-weight:500}
+.btn:hover{background:var(--fill)}.btn.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}.btn.go:hover{background:var(--accent-hi)}
+.btn:disabled{opacity:.5;cursor:default}.btn.bad{color:var(--red)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.hint{font-size:14px;color:var(--text-2);min-height:21px}
+.chartbox{position:relative;height:min(62vh,560px);min-height:380px;border-radius:8px;overflow:hidden;background:#0E0F1F;touch-action:none}
+#chart{position:absolute;inset:0;z-index:0}
+#ink{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}
+.drawing #ink{pointer-events:auto;cursor:crosshair}
+#ink .h{pointer-events:auto;cursor:grab}
+#ink text{font:600 13px var(--font);paint-order:stroke;stroke:#0E0F1F;stroke-width:4px;stroke-linejoin:round}
+.name{position:absolute;z-index:3;width:min(300px,calc(100% - 16px));padding:12px;border-radius:12px;background:var(--fill-2);border:1px solid #474D57;box-shadow:0 12px 32px rgba(0,0,0,.5);display:grid;gap:8px}
+.name input{width:100%}.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:36px;padding:0 12px;border:1px solid var(--sep);border-radius:999px;background:var(--surface);font-size:14px;cursor:pointer}.chip:hover{border-color:var(--accent-text)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.talk{display:flex;flex-direction:column;gap:12px;min-height:0}
+.log{position:relative;flex:1;display:flex;flex-direction:column;gap:12px;overflow:auto;max-height:560px;min-height:200px}
+.msg{flex:none;padding:12px;border-radius:12px;font-size:15px;max-width:94%;background:var(--fill-2)}
+.msg.me{align-self:flex-end;background:var(--accent-soft)}.msg.err{background:var(--red-soft)}
+.msg ul{margin:8px 0 0;padding-left:20px}.msg li+li{margin-top:4px}.msg .warn{color:var(--amber)}
+.msg .row{margin-top:12px}
+.setups{display:grid;gap:16px}
+.setup{display:grid;gap:16px}
+.setup .top{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center}
+.rule{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;margin:0}
+.cells div{padding:12px;border-radius:8px;background:var(--fill-2)}.cells dt{font-size:13px;color:var(--text-2)}.cells dd{margin:4px 0 0;font-size:18px;font-weight:600}
+.pos{color:var(--green)}.neg{color:var(--red)}.amb{color:var(--amber)}
+.verdict{font-weight:600}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500}
+details summary{list-style:none;gap:8px}summary::-webkit-details-marker{display:none}summary::before{content:"";width:7px;height:7px;border:solid var(--text-2);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}details[open] summary::before{transform:rotate(45deg)}
+.fix{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;align-items:end}
+.fix label{display:grid;gap:4px;font-size:13px;color:var(--text-2)}.fix .fld{color:var(--text);font-size:15px;width:100%}
+.tick{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}.tick input{width:20px;height:20px;accent-color:var(--accent)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid var(--sep);white-space:nowrap}th{color:var(--text-2);font-weight:500}td.n,th.n{text-align:right}
+.ex{display:flex;flex-wrap:wrap;gap:8px}.ex span{display:inline-flex;align-items:center;gap:4px;padding-left:12px;border:1px solid var(--sep);border-radius:8px;font-size:14px}.ex button{min-height:44px;min-width:44px;border:0;background:transparent;color:var(--text-2);cursor:pointer}
+@media (max-width:1000px){.work{grid-template-columns:minmax(0,1fr)}.log{max-height:none;min-height:0}}
+@media (max-width:600px){.wrap{padding:16px 16px 96px}.panel{padding:12px}.chartbox{min-height:340px;height:56vh}h1{font-size:24px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header><h1>Teach the assistant</h1><p class="sub">Draw your setup on the chart and write on each line what it is. The assistant turns your lines into a rule, tests it on past prices and can alert you when it appears again.</p></header>
+  <section class="work" aria-label="Chart and assistant">
+    <div class="panel">
+      <div class="bar1">
+        <label class="sr-only" for="mk" hidden>Market</label><select class="fld" id="mk" aria-label="Market"></select>
+        <div class="seg" role="group" aria-label="Chart" id="tfs"><button type="button" data-tf="M15" aria-pressed="false">15m</button><button type="button" data-tf="H1" aria-pressed="true">1h</button><button type="button" data-tf="H4" aria-pressed="false">4h</button><button type="button" data-tf="D1" aria-pressed="false">1D</button></div>
+        <span class="hint" id="px"></span>
+      </div>
+      <div class="tools" role="toolbar" aria-label="Drawing tools">
+        <div class="seg" id="tools"><button type="button" data-tool="" aria-pressed="true">Move</button><button type="button" data-tool="h" aria-pressed="false">Level</button><button type="button" data-tool="trend" aria-pressed="false">Trend line</button><button type="button" data-tool="zone" aria-pressed="false">Zone</button></div>
+        <button class="btn" type="button" id="undo" disabled>Undo</button><button class="btn" type="button" id="clear" disabled>Clear</button>
+      </div>
+      <div class="chartbox" id="box"><div id="chart"></div><svg id="ink" aria-label="Your lines"></svg>
+        <form class="name" id="name" hidden><label for="txt">What is this line?</label><input class="fld" id="txt" maxlength="80" autocomplete="off" placeholder="e.g. entry: yesterday's middle, 2nd test">
+          <div class="chips" id="chips"></div><div class="row"><button class="btn go" type="submit">Save text</button><button class="btn bad" type="button" id="del">Delete line</button></div></form></div>
+      <p class="hint" id="hint" style="margin-top:8px" aria-live="polite"></p>
+    </div>
+    <div class="panel talk"><h2>Assistant</h2><div class="log" id="log" role="log" aria-live="polite"></div>
+      <form class="row" id="saveF"><input class="fld" id="setup" list="names" maxlength="40" placeholder="Setup name" aria-label="Setup name" style="flex:1;min-width:140px"><datalist id="names"></datalist><button class="btn go" type="submit" id="saveB">Learn this chart</button></form></div>
+  </section>
+  <section aria-labelledby="hs"><h2 id="hs" style="margin-bottom:12px">What it has learned</h2><div class="setups" id="setups"></div></section>
+</main>
+<script src="/trade/experiment/lightweight-charts.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id), API = '/api/trade-exp', esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MK = [['GOLD', 'Gold'], ['SILVER', 'Silver'], ['NASDAQ', 'Nasdaq 100'], ['SPX', 'S&P 500'], ['DJI', 'Dow Jones'], ['DAX', 'DAX'], ['OIL', 'WTI oil'], ['BTC', 'Bitcoin'], ['ETH', 'Ethereum'], ['EURUSD', 'EUR/USD'], ['GBPUSD', 'GBP/USD'], ['USDJPY', 'USD/JPY']];
+  const LV = { pdh: "Yesterday's high", pdl: "Yesterday's low", pdm: "Yesterday's middle", dopen: "Today's open", dhi: "Today's high so far", dlo: "Today's low so far", shi: 'Last swing high', slo: 'Last swing low', f38: '38.2% retracement', f50: '50% retracement', f62: '61.8% retracement', e21: 'EMA 21', e50: 'EMA 50', e200: 'EMA 200', hi20: '20-candle high', lo20: '20-candle low' };
+  const hk = new URLSearchParams(location.hash.slice(1)).get('key'); if (hk) { localStorage.setItem('tradeKey', hk); history.replaceState(null, '', location.pathname + location.search); }
+  async function call(op, body, q = '') {
+    const r = await fetch(`${API}?op=${op}${q}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${localStorage.getItem('tradeKey') || ''}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const j = await r.json().catch(() => ({ error: `The server answered ${r.status}.` }));
+    if (r.status === 401) throw new Error('Open the Trade Desk and enter your key first.'); if (!r.ok || j.error) throw new Error(j.error || 'Something went wrong.'); return j;
+  }
+  let mk = 'GOLD', tf = 'H1', D = null, lines = [], tool = '', draft = null, edit = -1, drag = null, SET = [], loadN = 0;
+  try { const s = JSON.parse(localStorage.getItem('teachAt') || '{}'); if (MK.some((m) => m[0] === s.mk)) mk = s.mk; if (['M15', 'H1', 'H4', 'D1'].includes(s.tf)) tf = s.tf; } catch (e) { /* first visit */ }
+  $('mk').innerHTML = MK.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+
+  // ---- chart ----
+  const loc = (t, o) => new Date(t * 1000).toLocaleString([], o);
+  const chart = LightweightCharts.createChart($('chart'), { autoSize: true, layout: { background: { color: '#0E0F1F' }, textColor: '#A3A6C2', fontSize: 12 }, grid: { vertLines: { color: 'rgba(167,155,255,.06)' }, horzLines: { color: 'rgba(167,155,255,.06)' } },
+    crosshair: { mode: 0 }, rightPriceScale: { borderColor: 'rgba(167,155,255,.15)' }, localization: { timeFormatter: (t) => loc(t, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) },
+    timeScale: { borderColor: 'rgba(167,155,255,.15)', timeVisible: true, rightOffset: 12, tickMarkFormatter: (t, type) => (type <= 1 ? loc(t, { month: 'short', year: '2-digit' }) : type === 2 ? loc(t, { day: 'numeric', month: 'short' }) : loc(t, { hour: '2-digit', minute: '2-digit' })) } });
+  const cs = chart.addCandlestickSeries({ upColor: '#0ECB81', downColor: '#F6465D', borderVisible: false, wickUpColor: '#0ECB81', wickDownColor: '#F6465D' }), ts = chart.timeScale();
+  const idx = (t) => { const r = D.rows; let a = 0, b = r.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r[m][0] <= t) a = m; else b = m - 1; } return a; };
+  const X = (t) => ts.logicalToCoordinate(idx(t)), Y = (p) => cs.priceToCoordinate(p);
+  const at = (e) => { const r = $('box').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, l = Math.round(ts.coordinateToLogical(x)), i = Math.max(0, Math.min(D.rows.length - 1, l)); return { x, y, t: D.rows[i][0], p: Number(cs.coordinateToPrice(y).toFixed(D.digits)) }; };
+  const ROLE = [['stop', /\b(sl|stop|stop ?loss|s\/l)\b/i, '#F6465D'], ['target', /\b(tp\d?|target|take ?profit|exit|profit)\b/i, '#0ECB81'], ['entry', /\b(entry|enter|buy|sell|long|short|kharid|bech)\b/i, '#A78BFA']];
+  const color = (d) => (ROLE.find(([, re]) => re.test(d.text || '')) || [0, 0, '#F0A83A'])[2];
+  function paint() {
+    if (!D) return; const W = $('box').clientWidth - chart.priceScale('right').width(), out = [];
+    [...lines, ...(draft ? [draft] : [])].forEach((d, i) => {
+      const x1 = X(d.t1), y1 = Y(d.p1); if (x1 == null || y1 == null) return; const c = color(d), g = `<circle class="h" data-i="${i}" data-e="1" cx="${x1}" cy="${y1}" r="7" fill="${c}"/>`; let tx = x1 + 12, ty = y1 - 10, s = '';
+      if (d.kind === 'h') s = `<line x1="${x1}" y1="${y1}" x2="${W}" y2="${y1}" stroke="${c}" stroke-width="2"/>${g}`;
+      else { const x2 = X(d.t2), y2 = Y(d.p2); if (x2 == null || y2 == null) return; const h2 = `<circle class="h" data-i="${i}" data-e="2" cx="${x2}" cy="${y2}" r="7" fill="${c}"/>`;
+        if (d.kind === 'trend') s = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="2"/>${g}${h2}`;
+        else { s = `<rect x="${Math.min(x1, x2)}" y="${Math.min(y1, y2)}" width="${Math.abs(x2 - x1)}" height="${Math.abs(y2 - y1)}" fill="${c}" fill-opacity=".16" stroke="${c}"/>${g}${h2}`; tx = Math.min(x1, x2) + 8; ty = Math.min(y1, y2) - 8; } }
+      const words = d.text || (d === draft ? '' : 'Write what this is'); if (tx > W - 80) tx = Math.max(4, W - 160);
+      out.push(`<g style="${''}">${s}<text class="h" data-i="${i}" data-e="t" x="${tx}" y="${ty}" fill="${c}" clip-path="inset(0)">${esc(words)}</text></g>`);
+    });
+    $('ink').innerHTML = out.join(''); $('undo').disabled = $('clear').disabled = !lines.length;
+  }
+  ts.subscribeVisibleLogicalRangeChange(paint); chart.subscribeCrosshairMove(() => { if (!drag) requestAnimationFrame(paint); }); new ResizeObserver(() => requestAnimationFrame(paint)).observe($('box'));
+  $('box').addEventListener('wheel', () => requestAnimationFrame(paint), { passive: true });
+  const HINT = { '': 'Pick Level, Trend line or Zone to draw. Drag a dot to adjust a line, click its text to change it.', h: 'Click the candle and price where the level matters. For the entry, click the candle where you get in.', trend: 'Click the start, then the end of the line.', zone: 'Click one corner, then the opposite corner.' };
+  function setTool(t) { tool = t; draft = null; document.querySelectorAll('#tools button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t))); $('box').classList.toggle('drawing', !!t); $('hint').textContent = HINT[t]; paint(); }
+  $('tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) { closeName(); setTool(b.dataset.tool); } });
+  $('ink').addEventListener('pointerdown', (e) => {
+    if (!D) return; const h = e.target.closest('.h');
+    if (h && !draft) { const i = +h.dataset.i; e.preventDefault(); if (h.dataset.e === 't') return openName(i); drag = { i, e: h.dataset.e, x: e.clientX, y: e.clientY }; $('ink').setPointerCapture(e.pointerId); return; }
+    if (!tool) return; e.preventDefault(); const p = at(e);
+    if (tool === 'h') add({ kind: 'h', t1: p.t, p1: p.p, text: '' });
+    else if (!draft) { draft = { kind: tool, t1: p.t, p1: p.p, t2: p.t, p2: p.p, text: '' }; paint(); }
+    else { const d = { ...draft, t2: p.t, p2: p.p }; draft = null; if (d.t1 !== d.t2) add(d); else { $('hint').textContent = 'Both ends are on the same candle: click a different candle.'; paint(); } }
+  });
+  $('ink').addEventListener('pointermove', (e) => { if (drag) { const p = at(e), d = lines[drag.i]; d[`t${drag.e}`] = p.t; d[`p${drag.e}`] = p.p; paint(); } else if (draft) { const p = at(e); draft.t2 = p.t; draft.p2 = p.p; paint(); } });
+  $('ink').addEventListener('pointerup', (e) => { if (!drag) return; const g = drag; drag = null; if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 4) openName(g.i); });
+  function add(d) { if (lines.length >= 12) { $('hint').textContent = 'A chart holds 12 lines at most.'; return; } lines.push(d); setTool(''); openName(lines.length - 1); }
+  // ---- the text on a line ----
+  function openName(i) {
+    edit = i; const d = lines[i], n = $('name'); $('txt').value = d.text; const has = (r) => lines.some((x, j) => j !== i && ROLE.find((q) => q[0] === r)[1].test(x.text));
+    $('chips').innerHTML = [has('entry') ? '' : 'Entry', has('stop') ? '' : 'Stop', has('target') ? '' : 'Target', "Yesterday's high", "Yesterday's low", "Yesterday's middle", '2nd test'].filter(Boolean).map((t) => `<button class="chip" type="button">${t}</button>`).join('');
+    n.hidden = false; const W = $('box').clientWidth, H = $('box').clientHeight; n.style.left = `${Math.max(8, Math.min(W - n.offsetWidth - 8, (X(d.t1) || 0) + 16))}px`; n.style.top = `${Math.max(8, Math.min(H - n.offsetHeight - 8, (Y(d.p1) || 0) + 16))}px`; paint(); $('txt').focus();
+  }
+  function closeName() { $('name').hidden = true; edit = -1; }
+  $('chips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; const v = $('txt').value.trim(); $('txt').value = v ? `${v}${/^(entry|stop|target)$/i.test(v) ? ': ' : ', '}${c.textContent.toLowerCase()}` : c.textContent; $('txt').focus(); });
+  $('name').addEventListener('submit', (e) => { e.preventDefault(); if (lines[edit]) lines[edit].text = $('txt').value.trim(); closeName(); paint(); });
+  $('del').addEventListener('click', () => { lines.splice(edit, 1); closeName(); paint(); });
+  $('undo').addEventListener('click', () => { lines.pop(); closeName(); paint(); }); $('clear').addEventListener('click', () => { lines = []; closeName(); paint(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeName(); setTool(''); } });
+
+  async function load(after) {
+    const n = ++loadN; $('px').textContent = 'Loading prices…'; localStorage.setItem('teachAt', JSON.stringify({ mk, tf })); $('mk').value = mk; document.querySelectorAll('#tfs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tf === tf)));
+    try {
+      const j = await call('teach-chart', null, `&market=${mk}&tf=${tf}`); if (n !== loadN) return; D = j;
+      cs.applyOptions({ priceFormat: { type: 'price', precision: j.digits, minMove: 10 ** -j.digits } }); cs.setData(j.rows.map(([t, o, h, l, c]) => ({ time: t / 1000, open: o, high: h, low: l, close: c })));
+      ts.setVisibleLogicalRange({ from: j.rows.length - ($('box').clientWidth < 600 ? 60 : 130), to: j.rows.length + 10 }); $('px').textContent = `${j.name} ${j.rows[j.rows.length - 1][4].toLocaleString('en-US')}${j.xm ? ' · XM prices' : ' · Yahoo prices'}`;
+      if (after) after(); requestAnimationFrame(paint);
+    } catch (e) { if (n === loadN) { $('px').textContent = ''; say(esc(e.message), 'err'); } }
+  }
+  const change = () => { if (lines.length) say('New chart, so I cleared your lines.'); lines = []; closeName(); load(); };
+  $('mk').addEventListener('change', () => { mk = $('mk').value; change(); }); $('tfs').addEventListener('click', (e) => { const b = e.target.closest('[data-tf]'); if (b && b.dataset.tf !== tf) { tf = b.dataset.tf; change(); } });
+
+  // ---- the assistant's side ----
+  function say(html, cls = '') { const m = document.createElement('div'); m.className = `msg ${cls}`; m.innerHTML = html; const L = $('log'); L.append(m); L.scrollTop = L.scrollHeight; return m; }
+  function understood(r, S) {
+    const L = r.lines.map((l) => `<li><b>${esc(l.text || 'No text')}</b>${l.means ? `: I read it as ${esc(l.means)}` : ''}${l.warn ? ` <span class="warn">${esc(l.warn)}</span>` : ''}</li>`).join('');
+    say(`${r.side === 'BUY' ? 'A buy' : 'A sell'}, entered on a ${r.how}${r.tests > 1 ? ` after ${r.tests} tests` : ''}.<ul>${L}</ul>${r.warn ? `<p class="warn" style="margin-top:8px">${esc(r.warn)}</p>` : ''}`);
+    if (S && S.words) say(`My rule for <b>${esc(S.name)}</b> after ${S.examples.length} chart${S.examples.length > 1 ? 's' : ''}:<ul>${S.words.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>${S.examples.length < 3 ? '<p class="sub" style="margin-top:8px">Show me at least 3 charts, losing ones too, so I learn the pattern and not one lucky day.</p>' : ''}<div class="row"><button class="btn go" type="button" data-test="${esc(S.name)}">Test it</button><button class="btn" type="button" data-fix="${esc(S.name)}">Correct it</button></div>`);
+  }
+  $('saveF').addEventListener('submit', async (e) => {
+    e.preventDefault(); const setup = $('setup').value.trim(); if (!D) return; if (!lines.length) return say('Draw at least an entry and a stop line first.', 'err'); if (!setup) { say('Give the setup a name, for example "Midpoint second test".', 'err'); return $('setup').focus(); }
+    if (lines.some((l) => !l.text)) return say('Some lines have no text. Click them and write what they are.', 'err');
+    const b = $('saveB'); b.disabled = true; say(`${esc(setup)}: ${lines.map((l) => esc(l.text)).join(' · ')}`, 'me');
+    try { const j = await call('teach-save', { market: mk, tf, setup, lines, rows: D.rows }); SET = j.setups; draw(); understood(j.read, SET.find((s) => s.name === setup) || SET[SET.length - 1]); } catch (x) { say(esc(x.message), 'err'); } b.disabled = false;
+  });
+  const sg = (v, d = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`, tone = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+  const usd = (r) => `${r > 0 ? '+' : r < 0 ? '−' : ''}$${Math.abs(r * 20).toFixed(0)}`, day = (t, y) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) });
+  const VERD = { good: ['pos', 'It held up in both halves of the test. Paper trade it before using real money.'], weak: ['amb', 'It made a little, but this could be luck. Do not trust it with money yet.'], loses: ['neg', 'It loses money after the spread. Teach a stricter version, or drop it.'], few: ['amb', 'Fewer than 30 trades: too few to judge. Try another chart or a faster one.'] };
+  const say2 = (t) => `It took ${t.n} trades on ${esc(t.market)} ${t.tf}, won ${t.won}% and made <b class="${tone(t.totalR)}">${usd(t.totalR)}</b> at $20 a trade. ${VERD[t.verdict][1]}`;
+  function draw() {
+    $('names').innerHTML = SET.map((s) => `<option value="${esc(s.name)}">`).join('');
+    $('setups').innerHTML = SET.length ? SET.map((s) => { const t = s.test, R = s.rule, last = s.examples[s.examples.length - 1];
+      const o = (v, w, c) => `<option value="${v}"${v === c ? ' selected' : ''}>${w}</option>`, mkT = (t && t.mk) || last.mk, tfT = (t && t.tf) || last.tf;
+      return `<article class="panel setup" data-s="${esc(s.name)}"><div class="top"><h3 style="font-size:18px">${esc(s.name)}</h3><label class="tick"><input type="checkbox" data-alert${s.alert ? ' checked' : ''}${t ? '' : ' disabled'}> ${t ? 'Alert me when it appears' : 'Test it to switch alerts on'}</label></div>
+        ${R ? `<ul class="rule">${s.words.map((w) => `<li>${esc(w)}</li>`).join('')}</ul><p class="sub">From ${s.examples.length} chart${s.examples.length > 1 ? 's' : ''}${s.examples.length > 1 ? `; they agree ${R.agree}%` : ''}${s.edited ? '; corrected by you' : ''}.</p>` : '<p class="sub">No rule yet: the entry line matches no level I know. Add a chart with the entry on a clear level.</p>'}
+        ${t ? `<dl class="cells"><div><dt>Trades</dt><dd>${t.n} <span class="sub">(${t.perWeek} a week)</span></dd></div><div><dt>Won</dt><dd>${t.won}%</dd></div><div><dt>Profit factor</dt><dd class="${t.pf >= 1 ? 'pos' : 'neg'}">${t.pf == null ? '–' : t.pf.toFixed(2)}</dd></div><div><dt>Per week</dt><dd class="${tone(t.weekR)}">${usd(t.weekR)}</dd></div><div><dt>Per month</dt><dd class="${tone(t.monthR)}">${usd(t.monthR)}</dd></div><div><dt>Largest fall</dt><dd>$${(t.fall * 20).toFixed(0)}</dd></div></dl>
+          <p><span class="verdict ${VERD[t.verdict][0]}">${VERD[t.verdict][1]}</span> <span class="sub">${esc(t.market)} ${t.tf}, ${day(t.from, 1)} to ${day(t.to, 1)}, XM's spread paid, $20 risked a trade (1% of $2,000). First half ${usd(t.first)}, second half ${usd(t.second)}.</span></p>
+          <details><summary>Its last ${t.last.length} test trades</summary><div class="scroll"><table><thead><tr><th>Opened</th><th>Side</th><th class="n">Entry</th><th class="n">Stop</th><th class="n">Exit</th><th>Ended by</th><th class="n">Result</th></tr></thead><tbody>${[...t.last].reverse().map((x) => `<tr><td>${day(x.t)}</td><td>${x.side === 'BUY' ? 'Buy' : 'Sell'}</td><td class="n">${x.e}</td><td class="n">${x.stop}</td><td class="n">${x.x}</td><td>${x.why === 'time' ? 'time limit' : x.why}</td><td class="n ${tone(x.r)}">${usd(x.r)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+        ${R ? `<div class="row"><select class="fld" data-tmk aria-label="Market to test on">${MK.map(([k, n]) => o(k, esc(n), mkT)).join('')}</select><select class="fld" data-ttf aria-label="Chart to test on">${['M15', 'H1', 'H4', 'D1'].map((k) => o(k, k, tfT)).join('')}</select><button class="btn go" type="button" data-test="${esc(s.name)}">${t ? 'Test again' : 'Test it'}</button></div>
+        <details data-fixbox><summary>Correct the rule</summary><form class="fix" data-fixf><label>Entry level<select class="fld" name="level">${Object.entries(LV).map(([k, w]) => o(k, w, R.entry.lvl)).join('')}</select></label><label>Entered on a<select class="fld" name="how">${o('bounce', 'Bounce off it', R.how)}${o('break', 'Break through it', R.how)}</select></label><label>Direction<select class="fld" name="side">${o('BUY', 'Buys only', R.side)}${o('SELL', 'Sells only', R.side)}${o('BOTH', 'Both', R.side)}</select></label><label>Tests needed<select class="fld" name="tests">${[1, 2, 3, 4].map((n) => o(n, n, R.tests)).join('')}</select></label>
+          <label>Stop, in average candles<input class="fld" name="stopAtr" type="number" min="0.2" max="8" step="0.1" placeholder="${R.stop.atr != null ? R.stop.atr : 'as drawn'}"></label><label>Target, times the stop<input class="fld" name="targetR" type="number" min="0.3" max="10" step="0.1" placeholder="${R.target.r != null ? R.target.r : 'as drawn'}"></label><label class="tick" style="display:flex"><input type="checkbox" name="trend"${R.trend ? ' checked' : ''}> Only with the 50-candle average</label><button class="btn" type="submit">Save corrections</button></form></details>` : ''}
+        <div class="ex">${s.examples.map((x) => `<span>${esc(x.market)} ${x.tf}, ${day(x.read.at)}<button type="button" data-show="${x.id}" aria-label="Show this chart">Show</button><button type="button" data-del="${x.id}" aria-label="Forget this chart">✕</button></span>`).join('')}</div></article>`; }).join('')
+      : '<div class="panel"><p class="sub">Nothing yet. Draw an entry, a stop and a target on the chart above, name the setup and press “Learn this chart”.</p></div>';
+    if (window.parent !== window) parent.postMessage({ frameHeight: document.querySelector('.wrap').offsetHeight, frameId: 'teachFrame' }, location.origin);
+  }
+  async function act(b, op, body, done) { if (b) b.disabled = true; try { const j = await call(op, body); SET = j.setups; draw(); if (done) done(); } catch (e) { say(esc(e.message), 'err'); draw(); } if (b) b.disabled = false; }
+  document.addEventListener('click', (e) => {
+    const T = e.target.closest('[data-test]'), F = e.target.closest('[data-fix]'), X1 = e.target.closest('[data-del]'), S = e.target.closest('[data-show]');
+    if (T) { const n = T.dataset.test, c = [...document.querySelectorAll('.setup')].find((x) => x.dataset.s === n), q = (k) => (c && c.querySelector(k) ? c.querySelector(k).value : undefined); T.textContent = 'Testing…'; act(T, 'teach-test', { setup: n, market: q('[data-tmk]'), tf: q('[data-ttf]') }, () => { say(say2(SET.find((s) => s.name === n).test)); if (T.isConnected) T.textContent = 'Test it'; }); }
+    if (F) { const c = [...document.querySelectorAll('.setup')].find((x) => x.dataset.s === F.dataset.fix), d = c && c.querySelector('[data-fixbox]'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }
+    if (X1) { if (X1.dataset.sure) act(X1, 'teach-del', { id: X1.dataset.del }); else { X1.dataset.sure = 1; X1.textContent = 'Forget?'; } }
+    if (S) { const x = SET.flatMap((s) => s.examples).find((q) => q.id === S.dataset.show); mk = x.mk; tf = x.tf; closeName(); load(() => { if (x.read.at < D.rows[0][0]) return say('That chart is older than the candles I can show now.', 'err'); lines = x.lines.map((l) => ({ ...l })); const i = idx(x.read.at); ts.setVisibleLogicalRange({ from: i - 80, to: i + 40 }); $('box').scrollIntoView({ block: 'center' }); }); }
+  });
+  document.addEventListener('change', (e) => { if (e.target.matches('[data-alert]')) act(null, 'teach-set', { setup: e.target.closest('.setup').dataset.s, alert: e.target.checked }); });
+  document.addEventListener('submit', (e) => { const f = e.target.closest('[data-fixf]'); if (!f) return; e.preventDefault(); const v = new FormData(f), n = f.closest('.setup').dataset.s; act(null, 'teach-set', { setup: n, patch: { level: v.get('level'), how: v.get('how'), side: v.get('side'), tests: v.get('tests'), ...(v.get('stopAtr') ? { stopAtr: v.get('stopAtr') } : {}), ...(v.get('targetR') ? { targetR: v.get('targetR') } : {}), trend: v.has('trend') } }, () => say(`Corrected. <b>${esc(n)}</b> needs a new test.<div class="row"><button class="btn go" type="button" data-test="${esc(n)}">Test it</button></div>`)); });
+  say('Draw one of your setups: a level for the <b>entry</b>, one for the <b>stop</b>, one for the <b>target</b>. Write on each line what it is, for example “entry: yesterday’s middle, 2nd test”.');
+  setTool(''); draw(); load(); call('teach').then((j) => { SET = j.setups; draw(); }).catch(() => {});
+})();
+</script>
+</body>
+</html>

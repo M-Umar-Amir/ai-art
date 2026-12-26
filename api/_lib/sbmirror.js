@@ -30,12 +30,12 @@ const clean = (s) => String(s == null ? '' : s).replace(/[|\r\n]/g, ' ');
 const { ALL } = require('./ownsignals');
 const noMt5 = (mk) => !!ALL[mk] && ALL[mk].group === 'index' && mk !== 'DXY';
 
-function lines(balance, posHash, pend, nowMs) {
+function lines(balance, posHash, pend, nowMs, indices = false) {
   const bal = n(balance);
   const out = [`OK|${Math.floor(nowMs / 1000)}|${bal}`];
   for (const raw of Object.values(posHash || {})) {
     let p; try { p = parse(raw); } catch (e) { continue; }
-    if (!p || !p.id || !p.x || !p.x.mk || noMt5(p.x.mk)) continue;
+    if (!p || !p.id || !p.x || !p.x.mk || (!indices && noMt5(p.x.mk))) continue;
     const left = p.vol0 > 0 ? Math.min(1, Math.max(0, n(p.volume) / n(p.vol0))) : 1;
     // the risk it was opened with, as a share of the balance then (closed trades since change the balance only a little)
     const riskPct = bal > 0 ? (n(p.risk0 || p.risk_amount) / bal) * 100 : 0;
@@ -83,6 +83,16 @@ function newsLines(events, nowMs) {
   return [...k].slice(0, 80);
 }
 
+// 26 Dec 2026 (user: "ea sirf a+ v2 based on 2000 wallet"): APlusV2.mq5 asks with body {"bot":"apv2"} and gets only Chart reader
+// A+ V2's open trades, stock indices included (the EA has its own CopyIndices switch and smallest-lot limit). The first line
+// names the bot (OK|unix|balance|apv2), so the EA never takes another bot's list. Its report is kept apart, under MT5AP.
+const MT5AP = 'xv:apv2:mt5';
+async function replyAp(nowMs = Date.now()) {
+  const [balance, posHash] = await Promise.all([db().get('xv:apv2:balance'), db().hgetall('xv:apv2:pos')]);
+  const L = lines(balance, posHash, {}, nowMs, true);
+  return [`${L[0]}|apv2`, ...L.slice(1)].join('\n') + '\n';
+}
+
 async function reply(nowMs = Date.now()) {
   const r = db();
   const events = await require('./assistant').calendar(nowMs).catch(() => []);
@@ -109,10 +119,10 @@ function parseReport(rep, nowMs = Date.now()) {
   out.skips.sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
   return out.acct ? out : null;
 }
-async function store(rep, nowMs = Date.now()) {
+async function store(rep, nowMs = Date.now(), bot = 'sb') {
   const r = parseReport(rep, nowMs);
-  if (r) await db().set(MT5, r);
+  if (r) await db().set(bot === 'apv2' ? MT5AP : MT5, r);
   return !!r;
 }
 
-module.exports = { newsLines, noMt5, lines, nearLines, reply, parseReport, store, mkOf, MT5 };
+module.exports = { newsLines, noMt5, lines, nearLines, reply, replyAp, MT5AP, parseReport, store, mkOf, MT5 };

@@ -869,4 +869,4 @@ async function eaAlerts(nowMs = Date.now()) {
 }
 
 module.exports = { A, START_BALANCE, TFS, io, resolveMarket, marketsIn, reading, record, opinion, addSetup, act, check, walk, state, setRules, chat, eaAlerts, imgOf,
-  gapFor, calendar, newsFor, structure, chartData, chartLine, readLink, waveLevels };
+  alert, spreadOf, dgOf, shift, gapFor, calendar, newsFor, structure, chartData, chartLine, readLink, waveLevels };

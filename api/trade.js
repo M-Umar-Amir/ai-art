@@ -612,8 +612,8 @@ module.exports = async (req, res) => {
       if (op === 'ea-report') return await eaReport(res, b);
       // the Superbot mirror EA (19 Dec, SuperbotMirror.mq5): read-only copy of the Superbot's trades and pullback orders
       // 20 Dec: the EA (1.04+) may send what it holds on MT5 (b.rep), shown on the Superbot tab; it never changes the Superbot
-      if (op === 'sb-mirror') { const M = require('./_lib/sbmirror'); if (typeof b.rep === 'string' && b.rep) await M.store(b.rep);
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.status(200).send(await M.reply()); }
+      if (op === 'sb-mirror') { const M = require('./_lib/sbmirror'); if (typeof b.rep === 'string' && b.rep) await M.store(b.rep, Date.now(), b.bot === 'apv2' ? 'apv2' : 'sb');
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.status(200).send(await (b.bot === 'apv2' ? M.replyAp() : M.reply())); }
       if (op === 'sync') return await sync(res, b);
       if (op === 'report') return await report(res, b);
     }

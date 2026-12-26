@@ -97,6 +97,18 @@ module.exports = async (req, res) => {
       const out = await assistant.chartData({ market: String(req.query.market || ''), tf: String(req.query.tf || '') });
       return res.status(out.error ? 400 : 200).json(out);
     }
+    // Teach the assistant (26 Dec, api/_lib/teach.js): the user's own lines with text on a chart, the rule read from them, its test
+    if (op.startsWith('teach')) {
+      const teach = require('./_lib/teach');
+      if (req.method === 'GET') {
+        const out = op === 'teach-chart' ? await teach.chart({ market: String(req.query.market || ''), tf: String(req.query.tf || '') }) : op === 'teach' ? await teach.list() : { error: 'unknown operation' };
+        return res.status(out.error ? 400 : 200).json(out);
+      }
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const out = op === 'teach-save' ? await teach.save(b) : op === 'teach-test' ? await teach.test(b) : op === 'teach-set' ? await teach.set(b) : op === 'teach-del' ? await teach.remove(b) : { error: 'unknown operation' };
+      metric('trade.teach.op', 1, { op, outcome: out.error ? 'refused' : 'ok' });
+      return res.status(out.error ? 400 : 200).json(out);
+    }
     if (req.method === 'POST' && op.startsWith('asst-')) {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
       const out = op === 'asst-setup' ? await assistant.addSetup(b) : op === 'asst-act' ? await assistant.act(b)
