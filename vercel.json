@@ -39,6 +39,14 @@
       ],
       "maxDuration": 300
     },
+    "api/tv-watch.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ],
+      "maxDuration": 300
+    },
     "api/trade-exp.js": {
       "maxDuration": 300
     },
@@ -47,6 +55,10 @@
     }
   },
   "schedules": {
+    "tv-watch": {
+      "schedule": "* * * * *",
+      "function": "api/tv-watch"
+    },
     "trade-poll": {
       "schedule": "20 * * * *",
       "function": "api/trade-poll"

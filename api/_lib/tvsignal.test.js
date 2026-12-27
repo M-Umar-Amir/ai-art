@@ -135,3 +135,18 @@ test('a line\'s link: signed, works once, note = phone only, a temporary problem
   assert.deepEqual(did, ['sell btc-key2', 'sell btc-key2', 'flip btc-key3', 'buy btc-key3']);
   assert.equal((await tv.planLinks(SECRET)).every((p) => p.state === 'used'), true);
 });
+
+test('the site watches lines: touch, 15-minute close, order, once only', async () => {
+  const t0 = Date.now() - 3600000, M = 60000, W = (o) => tv.cleanPlan({ mk: 'BTC', basis: 21, watch: true, until: new Date(Date.now() + 86400000).toISOString(), ...o }, t0);
+  const up = W({ id: 'w-high', kind: 'sell', line: 49823, stop: 49900, target: 49490, risk: 0.25, dir: 'up' }), k2 = W({ id: 'w-key2', kind: 'sell', line: 49402, stop: 49500, target: 49144, risk: 0.25, dir: 'down', when: 'close' });
+  const b = (t, l, h, c) => ({ t, o: c, h, l, c }), n = t0 + 30 * M;
+  assert.equal(tv.crossed(up, [b(n - M, 49800, 49843, 49810)], n), false); assert.equal(tv.crossed(up, [b(n - M, 49800, 49844, 49810)], n), true);
+  assert.equal(tv.crossed(up, [b(t0 - M, 49800, 49900, 49810)], t0 + M), false, 'a touch before it was set does not count');
+  const q = (a, c) => [b(n - 32 * M, 0, 0, a), b(n - 17 * M, 0, 0, c), b(n - 2 * M, 0, 0, 1)];
+  assert.equal(tv.crossed(k2, q(49450, 49420), n), true); assert.equal(tv.crossed(k2, q(49450, 49424), n), false); assert.equal(tv.crossed(k2, q(49420, 49400), n), false, 'was already below'); 
+  assert.match(tv.cleanPlan({ id: 'w-gold', mk: 'GOLD', kind: 'note', line: 1, watch: true, dir: 'up', until: new Date(Date.now() + 1e7).toISOString() }).error, /only watch/);
+  mem.clear(); await tv.savePlans([['w-k1', 'note', 49490], ['w-k3', 'buy', 49144]].map(([id, kind, line]) => ({ id, kind, line, mk: 'BTC', basis: 21, stop: 49060, target: 49490, risk: 0.5, flip: true, watch: true, dir: 'down', until: new Date(Date.now() + 86400000).toISOString() })));
+  const did = [], deps = { db: () => redis, metric() {}, notify: async () => {}, send: async () => did.push('phone'), flip: async () => { did.push('flip'); return {}; }, open: async (m, s, o) => { did.push(o.plan.id); return { ok: true }; }, candles: async () => [b(Date.now() + 1, 49100, 49600, 49150)] };
+  const r = await tv.watch(deps, Date.now() + 2); assert.equal(r.hit.length, 2); assert.deepEqual(did, ['phone', 'flip', 'w-k3']);
+  assert.equal((await tv.watch(deps, Date.now() + 5)).watching, 0);
+});

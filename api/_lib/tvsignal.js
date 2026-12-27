@@ -27,6 +27,7 @@ const xmspread = require('./xmspread');
 const { INSTRUMENTS } = require('./instruments');
 
 const BOT = 'apv2', RISK = 0.5, MAX_RISK = 1, HOUR = 3600000, AGAIN_S = 600;
+const FEED = { BTC: 'BTC-USD', ETH: 'ETH-USD' };   // Coinbase candles for lines the site watches itself
 const PLANS = 'tv:plans', MAX_STOP = 0.05;
 const round = (x, n) => Number(Number(x).toFixed(n));
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -71,6 +72,12 @@ function cleanPlan(b, nowMs = Date.now()) {
   if (!(line > 0)) return { error: 'line price missing' };
   if (!(until > nowMs && until < nowMs + 31 * 86400000)) return { error: 'until must be within the next 31 days' };
   const p = { id, name: String(b.name || id).replace(/[<>]/g, '').slice(0, 60), mk, kind, line, basis, when: b.when === 'close' ? 'close' : 'touch', until: new Date(until).toISOString(), saved_at: new Date(nowMs).toISOString() };
+  // watch (27 Dec, user cannot set TradingView alerts now): the site looks at the price itself every minute (api/tv-watch.mjs)
+  if (b.watch === true) {
+    if (!FEED[mk]) return { error: 'the site can only watch Bitcoin and Ethereum by itself' };
+    if (!['up', 'down'].includes(b.dir)) return { error: 'dir must be up or down (which way the price crosses the line)' };
+    Object.assign(p, { watch: true, dir: b.dir, watch_from: nowMs });
+  }
   if (kind === 'note') return p;
   const s = kind === 'buy' ? 1 : -1, risk = num(b.risk);
   if (!(s * (line - stop) > 0) || !(s * (target - line) > 0)) return { error: 'the stop and the target must be on opposite sides of the line' };
@@ -166,8 +173,13 @@ async function planHit(deps, req, res) {
   const plan = (await loadPlans()).find((p) => p.id === id);
   if (!plan) return no(200, 'this line was removed', 'gone');
   if (Date.parse(plan.until) <= Date.now()) return no(200, 'this line has ended', 'ended');
-  if (!(await deps.db().set(`tv:plan:${id}`, 1, { nx: true, ex: 32 * 86400 }))) return no(200, 'this line was already used', 'repeat');
-  deps.later((async () => {
+  if (!(await claim(deps, id))) return no(200, 'this line was already used', 'repeat');
+  deps.later(fire(deps, plan));
+  return res.status(200).json({ ok: true, ran: true });
+}
+const claim = (deps, id) => deps.db().set(`tv:plan:${id}`, 1, { nx: true, ex: 32 * 86400 });
+async function fire(deps, plan) {
+    const id = plan.id;
     let r;
     try {
       if (plan.kind === 'note') r = { note: true };
@@ -184,8 +196,34 @@ async function planHit(deps, req, res) {
       else await deps.send(r.note ? { title: `${own.ALL[plan.mk].name} · ${plan.name}`, body: `The price reached your line at ${plan.line}. No trade: this line only warns you.`, url: '/trade' }
         : { title: `${own.ALL[plan.mk].name} · ${plan.name} · no trade`, body: `Your alert arrived, but A+ V2 did not open it: ${r.error}.`, url: '/trade' });
     } catch (err) { console.error('[tv-signal] phone', err.message); }
-  })());
-  return res.status(200).json({ ok: true, ran: true });
+    return r;
+}
+
+// ---- lines the site watches itself, every minute ----
+// 1-minute (touch) or 15-minute (close) Coinbase candles since the line was set, the last 10 minutes; candle price - basis = the user's chart
+async function feedCandles(mk, step, nowMs) {
+  const res = await fetch(`https://api.exchange.coinbase.com/products/${FEED[mk]}/candles?granularity=${step}`, { headers: { 'User-Agent': 'trade-desk' }, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`candles HTTP ${res.status}`);
+  return (await res.json()).map(([t, l, h, o, c]) => ({ t: t * 1000, o, h, l, c })).filter((q) => q.t <= nowMs).sort((a, b) => a.t - b.t);
+}
+function crossed(plan, bars, nowMs) {
+  const s = plan.dir === 'up' ? 1 : -1, line = plan.line + plan.basis;
+  if (plan.when === 'close') {           // a finished 15-minute candle closes past the line, the one before it did not
+    const M = 15 * 60000, done = bars.filter((b) => b.t + M <= nowMs), i = done.length - 1;
+    if (i < 1 || done[i].t + M <= plan.watch_from || nowMs - (done[i].t + M) > 10 * 60000 || done[i].t - done[i - 1].t !== M) return false;
+    return s * (done[i].c - line) > 0 && s * (done[i - 1].c - line) <= 0;
+  }
+  return bars.some((b) => b.t >= plan.watch_from && nowMs - b.t <= 10 * 60000 && s * ((s > 0 ? b.h : b.l) - line) >= 0);
+}
+async function watch(deps, nowMs = Date.now()) {
+  const list = (await loadPlans()).filter((p) => p.watch && !p.used && Date.parse(p.until) > nowMs && FEED[p.mk]);
+  if (!list.length) return { watching: 0 };
+  const memo = {}, get = (mk, step) => (memo[`${mk}${step}`] = memo[`${mk}${step}`] || deps.candles(mk, step, nowMs)), hit = [];
+  for (const p of list) if (crossed(p, await get(p.mk, p.when === 'close' ? 900 : 60), nowMs)) hit.push(p);
+  hit.sort((a, b) => (a.dir === 'up' ? a.line - b.line : b.line - a.line));       // in the order the price met them
+  const out = [];
+  for (const p of hit) if (await claim(deps, p.id)) { const r = await fire(deps, p); out.push({ id: p.id, result: r.ok ? 'opened' : r.note ? 'note' : r.error }); }
+  return { watching: list.length, hit: out };
 }
 
 // the webhook: answers at once (TradingView waits about 3 seconds), the trade is opened right after
@@ -210,4 +248,4 @@ function handler(deps) {
     return res.status(200).json({ ok: true, ran: true });
   };
 }
-module.exports = { cleanPlan, savePlans, planLinks, planSign, flip, PLANS, BOT, RISK, markets, sign, valid, links, stopOf, open, handler };
+module.exports = { watch, crossed, feedCandles, cleanPlan, savePlans, planLinks, planSign, flip, PLANS, BOT, RISK, markets, sign, valid, links, stopOf, open, handler };
