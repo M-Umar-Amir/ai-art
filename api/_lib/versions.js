@@ -1345,6 +1345,26 @@ async function labelTrade(b, id, text) {
     return { ok: true, id: p.id, label };
   });
 }
+// Take an open trade from the user's own chart line off the record (27 Dec: "i didnt mean to take it only alert, remove it from website
+// completely and dont count it in trades"): nothing is booked, the balance does not change, its log lines go and the line becomes
+// a phone-only one. A copy stays for 30 days. A closed trade is already in the balance: not possible here.
+async function removeTrade(b, id, { nowMs = Date.now() } = {}) {
+  if (b !== 'apv2') return { error: 'only trades from your own chart lines can be removed' };
+  return withLock(async () => {
+    const p = await readPos(b, String(id || ''));
+    if (!p) return { error: 'That trade is no longer open.' };
+    if (!p.tv || !p.plan) return { error: 'only trades from your own chart lines can be removed' };
+    if (p.vol0 != null && p.volume !== p.vol0) return { error: 'part of this trade is already booked' };
+    const lines = ((await db().lrange(X.log(b), 0, KEEP_LOG - 1)) || []).filter((e) => parse(e).id === p.id);
+    await db().set(`xv:${b}:removed:${p.id}`, { at: isoOf(nowMs), position: p, log: lines }, { ex: 30 * DAY / 1000 });
+    if (!(await db().hdel(X.pos(b), p.id))) return { error: 'That trade is no longer open.' };
+    let logs = 0;
+    for (const e of lines) logs += await db().lrem(X.log(b), 0, e);
+    const plan = parse(await db().hget('tv:plans', p.plan));
+    if (plan) await db().hset('tv:plans', { [p.plan]: { ...plan, kind: 'note', used: { ...(plan.used || { at: p.opened_at }), result: 'alert only' } } });
+    return { ok: true, id: p.id, logs };
+  });
+}
 // Remove profit taking (user 13 Dec): its Fibonacci take levels and any fixed target go; Wilder's exit still ends it on a turn.
 async function removeTakes(b, id, { nowMs = Date.now() } = {}) {
   if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
@@ -1529,4 +1549,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend, drift, mt5: mt5 || null, mt5_ap: mt5Ap || null };
 }
 
-module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, labelTrade, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, labelTrade, removeTrade, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };

@@ -83,6 +83,7 @@ module.exports = async (req, res) => {
         : b.act === 'half' || b.act === 'full' ? await versions.takeProfit(bot, b.id, { fetchChart: fc, share: b.act === 'full' ? 1 : 0.5 })
         : b.act === 'activate' ? await versions.activate(bot, String(b.id || ''), { fetchChart: fc })
         : b.act === 'label' ? await versions.labelTrade(bot, b.id, b.label)
+        : b.act === 'remove' ? await versions.removeTrade(bot, b.id)
         : b.act === 'nostop' ? await versions.removeStop(bot, b.id, { fromStart: b.fromStart === true })
         : b.act === 'notakes' ? await versions.removeTakes(bot, b.id)
         // reset V3's account (13 Dec): needs the typed word, like the desk's reset

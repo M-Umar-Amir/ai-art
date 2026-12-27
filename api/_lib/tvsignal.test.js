@@ -19,6 +19,7 @@ const redis = {
   hdel: async (k, f) => { const h = mem.get(k) || {}; const had = f in h; delete h[f]; return had ? 1 : 0; },
   lpush: async (k, ...vs) => { const l = mem.get(k) || []; for (const v of vs) l.unshift(clone(v)); mem.set(k, l); return l.length; },
   lrange: async (k, a, b) => clone((mem.get(k) || []).slice(a, b < 0 ? undefined : b + 1)),
+  lrem: async (k, n, v) => { const l = mem.get(k) || [], s = JSON.stringify(v), left = l.filter((x) => JSON.stringify(x) !== s); mem.set(k, left); return l.length - left.length; },
   ltrim: async (k, a, b) => { mem.set(k, (mem.get(k) || []).slice(a, b + 1)); return 'OK'; },
   zadd: async (k, ...ms) => { const z = zget(k).filter((x) => !ms.some((m) => m.member === x.member)); z.push(...ms); mem.set(k, z); return ms.length; },
   zrange: async (k, min, max, o = {}) => {
@@ -186,4 +187,19 @@ test('a line without a stop: opens with none, a price past the sizing level does
   const more = [...bars, { t: U(11, 15), o: last, h: last + 20, l: last - 1, c: last + 5 }];
   await versions.run({ dollarLoad: async () => null, noAsk: true, now: new Date(U(11, 16, 20)), fetchChart: async (y) => { if (y !== 'GC=F') throw new Error('offline'); return { price: last + 5, candles: more }; } });
   assert.ok((mem.get('xv:apv2:pos') || {})[p.id], 'still open');
+});
+
+test('a trade the user never wanted: removed without booking, its log lines go, the line is phone only; other trades stay', async () => {
+  mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+  await tv.savePlans([L({ until: new Date(Date.now() + 86400000).toISOString() })]);
+  const plan = (await redis.hgetall('tv:plans'))[L().id];
+  const p = (await tv.open('GOLD', 'sell', { plan, fetchChart, nowMs: now })).position, other = (await tv.open('GOLD', 'buy', { fetchChart, nowMs: now + 1 })).position;
+  assert.ok((await versions.removeTrade('apv2', other.id)).error);
+  const r = await versions.removeTrade('apv2', p.id);
+  assert.equal(r.ok, true); assert.equal(r.logs, 1);
+  assert.deepEqual(Object.keys(mem.get('xv:apv2:pos')), [other.id]);
+  assert.equal(mem.get('xv:apv2:balance'), 2681.41); assert.equal((mem.get('xv:apv2:closed') || []).length, 0);
+  assert.ok(mem.get('xv:apv2:log').every((e) => e.id !== p.id) && mem.get('xv:apv2:log').some((e) => e.id === other.id));
+  assert.equal(mem.get('tv:plans')[plan.id].kind, 'note'); assert.equal(mem.get(`xv:apv2:removed:${p.id}`).position.id, p.id);
+  assert.ok((await versions.removeTrade('apv2', p.id)).error);
 });
