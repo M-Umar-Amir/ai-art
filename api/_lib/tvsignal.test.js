@@ -150,3 +150,16 @@ test('the site watches lines: touch, 15-minute close, order, once only', async (
   const r = await tv.watch(deps, Date.now() + 2); assert.equal(r.hit.length, 2); assert.deepEqual(did, ['phone', 'flip', 'w-k3']);
   assert.equal((await tv.watch(deps, Date.now() + 5)).watching, 0);
 });
+
+test('far from the lines: one look and one database read; near: every 30 seconds, still one read', async () => {
+  let t = Date.now(), reads = 0, price = 49650; const db0 = redis.hgetall;
+  await (mem.clear(), tv.savePlans([{ id: 'w-high', kind: 'note', line: 49823, mk: 'BTC', basis: 21, watch: true, dir: 'up', until: new Date(t + 86400000).toISOString() }]));
+  redis.hgetall = async (k) => { reads++; return db0(k); };
+  const deps = { db: () => redis, metric() {}, notify: async () => {}, send: async () => {}, candles: async () => [{ t, o: price, h: price, l: price, c: price }] };
+  const o = { clock: () => t, sleep: async (ms) => { t += ms; } };
+  try {
+    let r = await tv.watchNear(deps, o); assert.equal(r.looks, 1); assert.equal(reads, 1);
+    price = 49780; reads = 0; r = await tv.watchNear(deps, o); assert.equal(reads, 1); assert.ok(r.looks >= 9 && r.looks <= 10, String(r.looks)); assert.equal(r.waiting, 1);
+    reads = 0; o.sleep = async (ms) => { t += ms; price = 49850; }; price = 49800; r = await tv.watchNear(deps, o); assert.equal(r.looks, 2); assert.equal(r.hit.length, 1); assert.equal(r.waiting, 0);
+  } finally { redis.hgetall = db0; }
+});

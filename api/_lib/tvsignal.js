@@ -221,15 +221,34 @@ function crossed(plan, bars, nowMs) {
   }
   return bars.some((b) => b.t >= plan.watch_from && nowMs - b.t <= 10 * 60000 && s * ((s > 0 ? b.h : b.l) - line) >= 0);
 }
-async function watch(deps, nowMs = Date.now()) {
-  const list = (await loadPlans()).filter((p) => p.watch && !p.used && Date.parse(p.until) > nowMs && FEED[p.mk]);
-  if (!list.length) return { watching: 0 };
+// the waiting lines; the one database read of a check (about 2 KB)
+const waiting = async (nowMs) => (await loadPlans()).filter((p) => p.watch && !p.used && Date.parse(p.until) > nowMs && FEED[p.mk]);
+// 27 Dec (user: "sirf jab alert qareeb ho toh check jaldi rakhlo ... bandwidth"): the job runs every 5 minutes. While the price is within
+// NEAR of a waiting line it stays and looks again every 30 seconds until the next run, with the lines kept in memory: no database reads.
+const NEAR = 0.002, EVERY = 30000, STAY = 280000;
+async function watchNear(deps, { clock = Date.now, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
+  const t0 = clock(), hit = [];
+  let list = await waiting(t0), looks = 0;
+  while (list.length) {
+    let r = null;
+    try { r = await watch(deps, clock(), list); looks++; } catch (err) { console.error('[tv-watch]', err.message); }
+    if (r) { hit.push(...r.hit); const done = new Set(r.hit.map((h) => h.id)); list = list.filter((p) => !done.has(p.id)); }
+    if ((r && !list.some((p) => r.price[p.mk] && Math.abs(r.price[p.mk] - p.line - p.basis) <= NEAR * p.line)) || clock() - t0 + EVERY > STAY) break;
+    await sleep(EVERY);
+  }
+  return { looks, waiting: list.length, hit };
+}
+async function watch(deps, nowMs = Date.now(), given = null) {
+  const list = given || (await waiting(nowMs));
+  if (!list.length) return { watching: 0, hit: [], price: {} };
   const memo = {}, get = (mk, step) => (memo[`${mk}${step}`] = memo[`${mk}${step}`] || deps.candles(mk, step, nowMs)), hit = [];
   for (const p of list) if (crossed(p, await get(p.mk, p.when === 'close' ? 900 : 60), nowMs)) hit.push(p);
   hit.sort((a, b) => (a.dir === 'up' ? a.line - b.line : b.line - a.line));       // in the order the price met them
   const out = [];
   for (const p of hit) if (await claim(deps, p.id)) { const r = await fire(deps, p); out.push({ id: p.id, result: r.ok ? 'opened' : r.note ? 'note' : r.error }); }
-  return { watching: list.length, hit: out };
+  const price = {};
+  for (const mk of new Set(list.map((p) => p.mk))) { const b = await get(mk, 60); if (b.length) price[mk] = b[b.length - 1].c; }
+  return { watching: list.length, hit: out, price };
 }
 
 // the webhook: answers at once (TradingView waits about 3 seconds), the trade is opened right after
@@ -254,4 +273,4 @@ function handler(deps) {
     return res.status(200).json({ ok: true, ran: true });
   };
 }
-module.exports = { watch, crossed, feedCandles, cleanPlan, savePlans, planLinks, planSign, flip, PLANS, BOT, RISK, markets, sign, valid, links, stopOf, open, handler };
+module.exports = { watch, watchNear, crossed, feedCandles, cleanPlan, savePlans, planLinks, planSign, flip, PLANS, BOT, RISK, markets, sign, valid, links, stopOf, open, handler };
