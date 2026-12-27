@@ -202,9 +202,15 @@ async function fire(deps, plan) {
 // ---- lines the site watches itself, every minute ----
 // 1-minute (touch) or 15-minute (close) Coinbase candles since the line was set, the last 10 minutes; candle price - basis = the user's chart
 async function feedCandles(mk, step, nowMs) {
-  const res = await fetch(`https://api.exchange.coinbase.com/products/${FEED[mk]}/candles?granularity=${step}`, { headers: { 'User-Agent': 'trade-desk' }, signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error(`candles HTTP ${res.status}`);
-  return (await res.json()).map(([t, l, h, o, c]) => ({ t: t * 1000, o, h, l, c })).filter((q) => q.t <= nowMs).sort((a, b) => a.t - b.t);
+  const get = async (what) => {
+    const res = await fetch(`https://api.exchange.coinbase.com/products/${FEED[mk]}/${what}`, { headers: { 'User-Agent': 'trade-desk' }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`${what.split('?')[0]} HTTP ${res.status}`);
+    return res.json();
+  };
+  // the 1-minute candles arrive 2-3 minutes late: the price right now is added as the newest point (the candles still catch short touches)
+  const [list, now] = await Promise.all([get(`candles?granularity=${step}`), step === 60 ? get('ticker').catch(() => null) : null]);
+  const bars = list.map(([t, l, h, o, c]) => ({ t: t * 1000, o, h, l, c })).filter((q) => q.t <= nowMs).sort((a, b) => a.t - b.t), px = Number(now && now.price);
+  return px > 0 ? [...bars, { t: nowMs, o: px, h: px, l: px, c: px }] : bars;
 }
 function crossed(plan, bars, nowMs) {
   const s = plan.dir === 'up' ? 1 : -1, line = plan.line + plan.basis;
