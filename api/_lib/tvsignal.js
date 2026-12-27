@@ -83,7 +83,7 @@ function cleanPlan(b, nowMs = Date.now()) {
   if (!(s * (line - stop) > 0) || !(s * (target - line) > 0)) return { error: 'the stop and the target must be on opposite sides of the line' };
   if (Math.abs(line - stop) > MAX_STOP * line || Math.abs(basis) > 0.01 * line) return { error: 'the stop or the price gap is too far from the line' };
   if (!(risk > 0 && risk <= MAX_RISK)) return { error: `risk must be up to ${MAX_RISK}%` };
-  return { ...p, stop, target, risk, flip: b.flip === true };
+  return { ...p, stop, target, risk, flip: b.flip === true, ...(b.nostop === true ? { nostop: true } : {}) };   // nostop (27 Dec, user): the stop price only sets the lot size
 }
 async function savePlans(list) {
   if (!Array.isArray(list) || !list.length || list.length > 12) return { error: 'send 1 to 12 lines' };
@@ -139,7 +139,7 @@ async function open(mk, s, { plan = null, fetchChart = versions.memoChart(requir
     const lv = plan ? { stop: plan.stop + plan.basis - gap, target: plan.target + plan.basis - gap } : null;
     if (lv && !(sg * (price - lv.stop) > 0)) return no('the price is already past your stop');
     if (lv && !(sg * (lv.target - price) >= 0.5 * sg * (price - lv.stop))) return no('the price has moved too far: the target is closer than half the stop distance');
-    const { stop, how } = lv ? { stop: lv.stop, how: `at your ${plan.stop}, target ${plan.target}` } : stopOf(cand.window, side, price, atr);
+    const { stop, how } = lv ? { stop: lv.stop, how: plan.nostop ? `none (you asked; lot size from ${plan.stop}), target ${plan.target}` : `at your ${plan.stop}, target ${plan.target}` } : stopOf(cand.window, side, price, atr);
     await registry.ready([m.symbol]);
     let sym = m.symbol;
     try { const r = await registry.ensure(m.symbol, { ref: price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
@@ -148,12 +148,13 @@ async function open(mk, s, { plan = null, fetchChart = versions.memoChart(requir
     spread = round(spread, dg);
     const bal = await db().get(versions.X.bal(BOT)), snap = (await db().get(versions.X.snap)) || {};
     const size = experiment.sizeCore({ balance: bal == null ? versions.V[BOT].start : Number(bal), positions }, snap.marks || {}, { sym, label: m.name, direction: side, en: price, sl: stop, tp: null,
-      spread, sellSpreadInRisk: false, rules: plan ? versions.rulesFor(plan.risk, Math.min(MAX_RISK, 2 * plan.risk)) : versions.rulesFor(RISK, MAX_RISK) }, new Date(nowMs));
+      spread, sellSpreadInRisk: !!plan,   // 27 Dec: a line's sell counts the spread it pays at the close (a buy's fill always has it)
+      rules: plan ? versions.rulesFor(plan.risk, Math.min(MAX_RISK, 2 * plan.risk)) : versions.rulesFor(RISK, MAX_RISK) }, new Date(nowMs));
     if (!size.ok) return no(size.why);
     const F = versions.fibSwing(cand.window, side === 'BUY' ? 1 : -1, atr, price), ex = plan ? 'plan' : versions.V[BOT].exit, pl = plan ? { runner: 'none', be: null, takes: [] } : versions.planOf(ex, F);
-    const p = { id, symbol: sym, market: m.name, direction: side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
-      target: plan ? `your target ${plan.target}, your stop ${plan.stop} (on your chart)` : versions.EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: at, tf: 'H1', spread, tv: true, ...(plan ? { plan: plan.id } : {}),
-      x: { mk, yahoo: m.yahoo, tf: 60, off: 0, candle: at, exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
+    const p = { id, symbol: sym, market: m.name, direction: side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: plan && plan.nostop ? null : round(stop, dg), tp: null,
+      target: plan ? `your target ${plan.target}, ${plan.nostop ? 'no stop' : `your stop ${plan.stop}`} (on your chart)` : versions.EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: at, tf: 'H1', spread, tv: true, ...(plan ? { plan: plan.id } : {}),
+      x: { mk, yahoo: m.yahoo, tf: 60, off: 0, candle: at, exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(stop, dg), ...(plan && plan.nostop ? { slMan: { none: true, px: null, at: nowMs, from: null } } : {}), atr: Number(atr.toPrecision(8)),
         takes: lv ? [{ px: round(lv.target, dg), share: 1, label: 'your target' }] : pl.takes.map(([l, share]) => ({ px: round(l, dg), share: round(share, 4) })), deadline: nowMs + own.HOLD * HOUR, fib: F.map((v) => round(v, dg)) },
       why: `your TradingView alert (${plan ? `"${plan.name}"` : s}); stop ${how}; ${src} price` };
     await db().hset(versions.X.pos(BOT), { [id]: p });

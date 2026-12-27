@@ -177,3 +177,13 @@ test('a line\'s trade without a stop from the start: a price past the old stop d
   assert.match((mem.get('xv:apv2:closed') || []).find((x) => String(x.id).startsWith(id)).reason, /your target/);
   assert.equal(mem.get('xv:apv2:closed').find((x) => String(x.id).startsWith(id)).label, 'Setup by bUmar');
 });
+
+test('a line without a stop: opens with none, a price past the sizing level does not close it; a sell counts the spread in its lot size', async () => {
+  mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+  const p = (await tv.open('GOLD', 'sell', { plan: tv.cleanPlan(L({ nostop: true })), fetchChart, nowMs: now })).position;
+  assert.equal(p.sl, null); assert.equal(p.x.slMan.none, true);
+  const { pnl } = require('./instruments'), loss = -pnl(p.symbol, 'SELL', p.volume, p.entry, last + 10 + p.spread); assert.ok(p.spread > 0); assert.ok(Math.abs(loss - p.risk_amount) < 0.02 && loss <= 0.0051 * 2681.41, `loss ${loss} risk ${p.risk_amount}`);
+  const more = [...bars, { t: U(11, 15), o: last, h: last + 20, l: last - 1, c: last + 5 }];
+  await versions.run({ dollarLoad: async () => null, noAsk: true, now: new Date(U(11, 16, 20)), fetchChart: async (y) => { if (y !== 'GC=F') throw new Error('offline'); return { price: last + 5, candles: more }; } });
+  assert.ok((mem.get('xv:apv2:pos') || {})[p.id], 'still open');
+});
