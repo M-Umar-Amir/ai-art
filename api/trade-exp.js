@@ -82,7 +82,7 @@ module.exports = async (req, res) => {
       const out = b.act === 'stop' ? await versions.moveStop(bot, b.id, b.price, { fetchChart: fc })
         : b.act === 'half' || b.act === 'full' ? await versions.takeProfit(bot, b.id, { fetchChart: fc, share: b.act === 'full' ? 1 : 0.5 })
         : b.act === 'activate' ? await versions.activate(bot, String(b.id || ''), { fetchChart: fc })
-        : b.act === 'nostop' ? await versions.removeStop(bot, b.id)
+        : b.act === 'nostop' ? await versions.removeStop(bot, b.id, { fromStart: b.fromStart === true })
         : b.act === 'notakes' ? await versions.removeTakes(bot, b.id)
         // reset V3's account (13 Dec): needs the typed word, like the desk's reset
         : b.act === 'reset' ? (b.confirm === 'RESET' && bot === 'c5v3' ? await versions.resetBot(bot) : { error: 'type RESET to reset Chart reader 5 V3' })

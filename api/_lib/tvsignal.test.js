@@ -163,3 +163,15 @@ test('far from the lines: one look and one database read; near: every 30 seconds
     reads = 0; o.sleep = async (ms) => { t += ms; price = 49850; }; price = 49800; r = await tv.watchNear(deps, o); assert.equal(r.looks, 2); assert.equal(r.hit.length, 1); assert.equal(r.waiting, 0);
   } finally { redis.hgetall = db0; }
 });
+
+test('a line\'s trade without a stop from the start: a price past the old stop does not close it, the target still does', async () => {
+  mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+  const r = await tv.open('GOLD', 'sell', { plan: tv.cleanPlan(L()), fetchChart, nowMs: now }), id = r.position.id;
+  assert.equal((await versions.removeStop('apv2', id, { nowMs: U(11, 16), fromStart: true })).ok, true);
+  const feed = (more) => async (y) => { if (y !== 'GC=F') throw new Error('offline'); return { price: more.at(-1).c, candles: [...bars, ...more] }; };
+  const a = { t: U(11, 15), o: last, h: last + 20, l: last - 1, c: last + 5 };
+  await versions.run({ dollarLoad: async () => null, noAsk: true, now: new Date(U(11, 16, 20)), fetchChart: feed([a]) });
+  const p = (mem.get('xv:apv2:pos') || {})[id]; assert.ok(p, 'still open'); assert.equal(p.sl, null);
+  await versions.run({ dollarLoad: async () => null, noAsk: true, now: new Date(U(11, 17, 20)), fetchChart: feed([a, { t: U(11, 16), o: last, h: last, l: last - 30, c: last - 20 }]) });
+  assert.match((mem.get('xv:apv2:closed') || []).find((x) => String(x.id).startsWith(id)).reason, /your target/);
+});

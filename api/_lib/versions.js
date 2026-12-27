@@ -1316,16 +1316,19 @@ async function moveStop(b, id, price, { fetchChart = require('./market').fetchCh
 
 // Remove the stop-loss (user 13 Dec): the trade runs with no stop; only Wilder's exit, the time limit or you can end it.
 // Move stop sets one again. Its open risk counts what it risked at the start.
-async function removeStop(b, id, { nowMs = Date.now() } = {}) {
-  if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
+// 27 Dec: also the A+ V2 trades from the user's own chart lines (p.plan). fromStart: the user never wanted a stop on that line,
+// so it does not count from the entry on, also when the price has already been past it (the log says so).
+async function removeStop(b, id, { nowMs = Date.now(), fromStart = false } = {}) {
+  if (!MANUAL_BOTS.includes(b) && b !== 'apv2') return { error: 'only Chart reader 5 V3 and your own lines can be changed by hand' };
   return withLock(async () => {
     const p = await readPos(b, String(id || ''));
     if (!p) return { error: 'That trade is no longer open.' };
+    if (b === 'apv2' && !p.plan) return { error: 'only trades from your own chart lines can be changed by hand here' };
     if (p.sl == null) return { ok: true, id: p.id, already: true };
-    const before = p.sl;
-    p.sl = null; p.x = { ...p.x, slMan: { none: true, px: null, at: nowMs, from: before } };
+    const before = p.sl, start = !!(fromStart && p.plan);
+    p.sl = null; p.x = { ...p.x, slMan: { none: true, px: null, at: start ? Date.parse(p.opened_at) : nowMs, from: before, ...(start ? { set_at: nowMs } : {}) } };
     await db().hset(X.pos(b), { [p.id]: p });
-    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: 'stop-removed', why: `stop-loss removed by you (was ${before}): no stop now` });
+    await logIt(b, { id: p.id, at: isoOf(nowMs), market: p.market, side: p.direction, tf: p.tf, act: 'stop-removed', why: `stop-loss removed by you (was ${before})${start ? ', counted from the entry on, also if the price was already past it' : ''}: no stop now` });
     return { ok: true, id: p.id, from: before };
   });
 }
