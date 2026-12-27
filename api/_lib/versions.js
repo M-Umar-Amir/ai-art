@@ -1332,6 +1332,19 @@ async function removeStop(b, id, { nowMs = Date.now(), fromStart = false } = {})
     return { ok: true, id: p.id, from: before };
   });
 }
+// A name on a trade from the user's own chart line (27 Dec, "setup by umar"); it stays on the closed trade too.
+async function labelTrade(b, id, text) {
+  const label = String(text || '').replace(/[<>]/g, '').trim().slice(0, 40);
+  if (!label) return { error: 'type the label' };
+  if (b !== 'apv2') return { error: 'only trades from your own chart lines can be labelled' };
+  return withLock(async () => {
+    const p = await readPos(b, String(id || ''));
+    if (!p) return { error: 'That trade is no longer open.' };
+    if (!p.tv) return { error: 'only trades from your own chart lines can be labelled' };
+    p.label = label; await db().hset(X.pos(b), { [p.id]: p });
+    return { ok: true, id: p.id, label };
+  });
+}
 // Remove profit taking (user 13 Dec): its Fibonacci take levels and any fixed target go; Wilder's exit still ends it on a turn.
 async function removeTakes(b, id, { nowMs = Date.now() } = {}) {
   if (!MANUAL_BOTS.includes(b)) return { error: 'only Chart reader 5 V3 can be changed by hand' };
@@ -1516,4 +1529,4 @@ async function state({ closedN = 200, logN = 80 } = {}) {
     settings: cleanSettings(settings), settings_at: settings && settings.at, pick, profile: P2, main_brief: MAIN_BRIEF, sb_pend: sbPend, drift, mt5: mt5 || null, mt5_ap: mt5Ap || null };
 }
 
-module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
+module.exports = { seedEwp, HOOKS, xmQuote, closePrice, quoteClose, REMOVED_V, labelTrade, removeStop, removeTakes, resetBot, moveStop, takeHalf, takeProfit, activate, MANUAL_BOTS, closeManual, setView, cleanViews, againstView, VIEW_HOURS, withLock, V, BOTS, MAIN_BRIEF, X, TESTS, EXIT_NAMES, rulesFor, capUsd, cleanSettings, setSettings, fibElliott, fibSwing, planOf, walkX, chartOf, barsOf, lotSplit, memoChart, topPick, run, state };
