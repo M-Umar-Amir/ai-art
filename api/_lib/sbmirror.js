@@ -89,7 +89,8 @@ function newsLines(events, nowMs) {
 const MT5AP = 'xv:apv2:mt5';
 async function replyAp(nowMs = Date.now()) {
   const [balance, posHash] = await Promise.all([db().get('xv:apv2:balance'), db().hgetall('xv:apv2:pos')]);
-  const L = lines(balance, posHash, {}, nowMs, true);
+  // 27 Dec: trades from the user's TradingView alerts (tv: true) stay on the website
+  const L = lines(balance, Object.fromEntries(Object.entries(posHash || {}).filter(([, v]) => !(parse(v) || {}).tv)), {}, nowMs, true);
   return [`${L[0]}|apv2`, ...L.slice(1)].join('\n') + '\n';
 }
 

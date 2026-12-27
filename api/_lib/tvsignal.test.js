@@ -1,0 +1,99 @@
+// node --test api/_lib/tvsignal.test.js — TradingView signals for Chart reader A+ V2 (27 Dec 2026): links, stop, trade, MT5 kept out
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const mem = new Map();
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const zget = (k) => mem.get(k) || [];
+const redis = {
+  get: async (k) => clone(mem.get(k)) ?? null,
+  mget: async (...ks) => ks.flat().map((k) => clone(mem.get(k)) ?? null),
+  set: async (k, v, o = {}) => { if (o.nx && mem.has(k)) return null; mem.set(k, clone(v)); return 'OK'; },
+  del: async (...ks) => { let n = 0; for (const k of ks.flat()) n += mem.delete(k) ? 1 : 0; return n; },
+  incrbyfloat: async (k, by) => { const v = Number(mem.get(k) || 0) + Number(by); mem.set(k, v); return v; },
+  hset: async (k, obj) => { const h = mem.get(k) || {}; Object.assign(h, clone(obj)); mem.set(k, h); return 1; },
+  hget: async (k, f) => { const h = mem.get(k); return h && f in h ? clone(h[f]) : null; },
+  hincrby: async (k, f, by) => { const h = mem.get(k) || {}; h[f] = Number(h[f] || 0) + by; mem.set(k, h); return h[f]; },
+  expire: async () => 1,
+  hgetall: async (k) => { const h = mem.get(k); return h && Object.keys(h).length ? clone(h) : null; },
+  hdel: async (k, f) => { const h = mem.get(k) || {}; const had = f in h; delete h[f]; return had ? 1 : 0; },
+  lpush: async (k, ...vs) => { const l = mem.get(k) || []; for (const v of vs) l.unshift(clone(v)); mem.set(k, l); return l.length; },
+  lrange: async (k, a, b) => clone((mem.get(k) || []).slice(a, b < 0 ? undefined : b + 1)),
+  ltrim: async (k, a, b) => { mem.set(k, (mem.get(k) || []).slice(a, b + 1)); return 'OK'; },
+  zadd: async (k, ...ms) => { const z = zget(k).filter((x) => !ms.some((m) => m.member === x.member)); z.push(...ms); mem.set(k, z); return ms.length; },
+  zrange: async (k, min, max, o = {}) => {
+    const z = [...zget(k)].sort((a, b) => a.score - b.score);
+    if (!o.byScore) return z.map((x) => x.member);
+    const hi = max === '+inf' ? Infinity : Number(max);
+    return z.filter((x) => x.score >= Number(min) && x.score <= hi).map((x) => x.member);
+  },
+  zmscore: async (k, ms) => ms.map((m) => { const x = zget(k).find((y) => y.member === m); return x ? x.score : null; }),
+  zremrangebyscore: async (k, a, b) => { const z = zget(k); mem.set(k, z.filter((x) => x.score < a || x.score > b)); return 0; },
+};
+const store = require('./store');
+require.cache[require.resolve('./store')].exports = { ...store, db: () => redis };
+const versions = require('./versions');
+const { K } = store;
+const HOUR = 3600000;
+const U = (d, h, m = 0) => Date.UTC(2026, 11, d, h, m);
+const T = (d, h, m = 0) => `2026.12.${String(d).padStart(2, '0')} ${String(h + 2).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;   // Tradepedia server time (+2)
+const offline = async () => { throw new Error('offline'); };
+
+const tv = require('./tvsignal'), sbmirror = require('./sbmirror'), brake = require('./brake');
+const now = U(11, 15, 20), SECRET = 'test-secret';
+// a zigzag of 1-hour candles: rises 12, falls 8, so there is always a recent swing low and high
+const bars = []; let px = 3700;
+for (let i = 200; i >= 1; i--) { const up = (200 - i) % 20 < 12, c = px + (up ? 4 : -4); bars.push({ t: U(11, 15) - i * HOUR, o: px, h: Math.max(px, c) + 1, l: Math.min(px, c) - 1, c }); px = c; }
+const last = px, fetchChart = async () => ({ price: last, candles: bars });
+
+test('links: one per market and side, no currencies; a signature works only for its own market and side', () => {
+  const L = tv.links(SECRET).markets, btc = L.find((x) => x.mk === 'BTC');
+  assert.ok(btc && L.some((x) => x.mk === 'GOLD') && !L.some((x) => /EURUSD|GBPUSD|USDJPY/.test(x.mk)));
+  const k = new URL(btc.buy).searchParams.get('k');
+  assert.equal(tv.valid('BTC', 'buy', k, SECRET), true);
+  assert.equal(tv.valid('BTC', 'sell', k, SECRET), false); assert.equal(tv.valid('GOLD', 'buy', k, SECRET), false);
+  assert.equal(tv.valid('BTC', 'buy', '', SECRET), false); assert.equal(tv.valid('BTC', 'buy', k, ''), false);
+  assert.ok(tv.links('').error);
+});
+
+test('a buy and a sell open on A+ V2 at small risk with the stop on the losing side; the same side is not opened twice', async () => {
+  for (const [s, side, sg] of [['buy', 'BUY', 1], ['sell', 'SELL', -1]]) {
+    mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+    const r = await tv.open('GOLD', s, { fetchChart, nowMs: now }); assert.equal(r.ok, true, r.error);
+    const p = r.position; assert.equal(p.direction, side); assert.equal(p.tv, true); assert.equal(p.extra, undefined);
+    assert.ok(sg * (last - p.sl) > 0, `stop ${p.sl} at ${last}`); assert.ok(p.risk0 > 0 && p.risk0 <= 26.9, `risk ${p.risk0}`);
+    assert.equal(p.x.exit, 'volbes'); assert.equal(p.x.be, '1R'); assert.equal(p.x.step, true);
+    assert.match(mem.get('xv:apv2:log')[0].why, /your TradingView alert/); assert.equal(mem.get('xv:apv2:log')[0].act, 'took');
+    assert.match((await tv.open('GOLD', s, { fetchChart, nowMs: now + 60000 })).error, /already open/);
+    assert.equal(Object.keys(mem.get('xv:apv2:pos')).length, 1); assert.equal(mem.get('xv:apv2:log')[0].act, 'blocked');
+    // the MT5 feed never carries it, and the losing-streak brake does not count it
+    assert.equal((await sbmirror.replyAp(now)).split('\n').filter((l) => /^POS/.test(l)).length, 0);
+    assert.equal(brake.step(0, [{ tv: true, pnl: -5, closed_at: '2026-12-11T00:00:00Z' }]), 0);
+  }
+});
+
+test('the hourly run manages it like any A+ V2 trade: a stop hit closes it and books the loss', async () => {
+  mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+  const p = (await tv.open('GOLD', 'buy', { fetchChart, nowMs: now })).position;
+  const more = [...bars, { t: U(11, 15), o: last, h: last + 1, l: last - 1, c: last }, { t: U(11, 16), o: last, h: last, l: last - 90, c: last - 80 }];
+  await versions.run({ dollarLoad: async () => null, noAsk: true, nowMs: U(11, 17, 20), fetchChart: async (y) => { if (y !== 'GC=F') throw new Error('offline'); return { price: last - 80, candles: more }; } });
+  const c = (mem.get('xv:apv2:closed') || []).find((x) => x.id === p.id);
+  assert.ok(c, 'closed'); assert.ok(c.pnl < 0); assert.equal(c.tv, true); assert.ok(!(mem.get('xv:apv2:pos') || {})[p.id]);
+});
+
+test('no price: nothing opens, the reason is logged', async () => {
+  mem.clear(); const r = await tv.open('BTC', 'buy', { fetchChart: offline, nowMs: now });
+  assert.match(r.error, /no prices/); assert.equal(mem.get('xv:apv2:pos'), undefined); assert.equal(mem.get('xv:apv2:log')[0].act, 'blocked');
+});
+
+test('webhook: wrong key refused, text body does not matter, a repeat within 10 minutes is dropped, a refusal reaches the phone', async () => {
+  mem.clear(); const opened = [], sent = [], jobs = []; let fail = false;
+  const h = tv.handler({ secret: SECRET, db: () => redis, metric: () => {}, later: (p) => jobs.push(p), notify: async () => sent.push('notify'), send: async (m) => sent.push(m.body),
+    open: async (m, s) => { opened.push(m + s); return fail ? { error: 'market closed' } : { ok: true }; } });
+  const hit = async (query, method = 'POST') => { let code, out; await h({ method, query, body: 'BTCUSD Crossing 48,000' }, { setHeader() {}, status(c) { code = c; return this; }, json(o) { out = o; return this; } }); await Promise.all(jobs); return [code, out]; };
+  const k = (m, s) => tv.sign(m, s, SECRET);
+  assert.equal((await hit({ m: 'BTC', s: 'buy', k: 'nope' }))[0], 401); assert.equal((await hit({ m: 'BTC', s: 'buy', k: k('BTC', 'buy') }, 'GET'))[0], 405);
+  assert.equal((await hit({ m: 'BTC', s: 'buy', k: k('BTC', 'buy') }))[1].ran, true); assert.equal((await hit({ m: 'BTC', s: 'buy', k: k('BTC', 'buy') }))[1].ran, false);
+  fail = true; await hit({ m: 'BTC', s: 'sell', k: k('BTC', 'sell') });
+  assert.deepEqual(opened, ['BTCbuy', 'BTCsell']); assert.equal(sent[0], 'notify'); assert.match(sent[1], /market closed/);
+});

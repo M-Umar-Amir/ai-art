@@ -2633,7 +2633,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   const xvWhy = (p) => `<button class="why-btn sm" type="button" data-td="${esc(`xv:${xvBot}:${p.id}`)}" aria-label="See why: ${esc(p.market || p.symbol)} ${side(p.direction)}">See why</button>`;
   function xvRows() {
     if (xvBot === 'tp1') return v1Rows();
-    const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '') + (x.sbPart ? ` <span class="pill sb-pill sb-${x.sbPart}">${SB_PART[x.sbPart]}</span>` : '');
+    const B = XV.bots[xvBot], mk = (x) => esc(x.market || x.sym || x.symbol || '') + (x.extra ? ' <span class="pill">extra</span>' : '') + (x.tv ? ' <span class="pill">your alert</span>' : '') + (x.sbPart ? ` <span class="pill sb-pill sb-${x.sbPart}">${SB_PART[x.sbPart]}</span>` : '');
     if (xvTab === 'open') {
       if (!B.open.length) return '<p class="funnel">No open trades.</p>';
       return `<div class="xv-scroll"><table class="xv"><thead><tr><th>Opened</th><th>Market</th><th>Side</th><th>Chart</th><th class="n">Entry</th><th class="n">Stop now</th><th>Profit taking</th><th class="n">Lots</th><th class="n">Open profit</th><th><span class="sr">Details</span></th></tr></thead><tbody>${B.open.map((p) => `<tr><td>${when(p.opened_at)}</td><td>${mk(p)}</td><td>${side(p.direction)}</td><td>${esc(p.tf || '')}</td><td class="n">${apx(p.entry)}</td><td class="n">${p.sl == null ? 'none' : apx(p.sl)}</td><td>${p.x && p.x.takesOff ? 'removed by you' : p.x && p.x.takes && p.x.takes.length ? p.x.takes.map((t) => `${Math.round(t.share * 100)}% at ${apx(t.px)}${t.done ? (t.skipped ? ' (lot too small)' : ' ✓') : ''}`).join(', ') : p.tp != null ? `target ${apx(p.tp)}` : esc(p.target || '')}</td><td class="n">${p.volume}</td><td class="n ${tone(p.floating)}">${p.floating == null ? '–' : usd(p.floating, true)}</td><td>${xvBot === 'c5v3' ? v3Btns(p) : xvWhy(p)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -2775,6 +2775,25 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
   // the mirror EA's own MT5 account (20 Dec, SuperbotMirror.mq5 1.04 -> op=sb-mirror -> xv:sb:mt5): shown next to the Superbot,
   // never mixed into its record. Only the EA's trades (magic number), not trades placed by hand.
   const MT5_HOW = { sl: 'stop-loss', tp: 'take-profit', ea: 'closed by the EA', manual: 'closed by hand', stopout: 'margin stop-out' };
+  // 27 Dec: the user's own TradingView alerts open trades on A+ V2 (api/_lib/tvsignal.js). The links are loaded when its tab is opened.
+  let TVL = null, tvMk = 'BTC';
+  const tvHTML = () => `<section class="v3-sec o5" aria-labelledby="tvsg"><div class="v3-head"><h3 class="mini" id="tvsg">TradingView alerts</h3></div><div id="tvBody" style="display:grid;gap:12px">${tvBody()}</div></section>`;
+  const tvBody = () => !TVL ? '<p class="sub" style="margin:0">Loading the links…</p>' : TVL.error ? `<p class="sub" style="margin:0">The links could not be loaded: ${esc(TVL.error)}. Press the TradingView alerts tab to try again.</p>` : `
+    <p class="sub" style="margin:0">Your alert opens a paper trade on A+ V2 at ${TVL.risk}% risk, with the stop behind the last 1-hour swing. A+ V2 then manages it. It does not go to MT5.</p>
+    <label class="sub">Market <select id="tvMk" style="min-height:44px;font-size:16px">${TVL.markets.map((m) => `<option value="${esc(m.mk)}"${m.mk === tvMk ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+    <div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn" type="button" data-tvcopy="buy" style="min-height:44px">Copy buy link</button><button class="btn" type="button" data-tvcopy="sell" style="min-height:44px">Copy sell link</button></div>
+    <p class="sub" style="margin:0">On TradingView: create the alert, set Trigger to "Only once", open Notifications, tick Webhook URL and paste the link. Leave the message as it is. Keep the links private.</p>`;
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-px]'); if (!t || t.dataset.px !== 'TradingView alerts' || (TVL && !TVL.error)) return;
+    try { TVL = await api('tv-links'); } catch (err) { TVL = { error: err.message }; }
+    if ($('tvBody')) $('tvBody').innerHTML = tvBody();
+  });
+  document.addEventListener('change', (e) => { if (e.target.id === 'tvMk') tvMk = e.target.value; });
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-tvcopy]'); if (!b || !TVL || TVL.error) return;
+    const m = TVL.markets.find((x) => x.mk === tvMk) || TVL.markets[0], s = b.dataset.tvcopy;
+    try { await navigator.clipboard.writeText(m[s]); toast(`${m.name}: ${s} link copied`); } catch (err) { window.prompt('Copy this link:', m[s]); }
+  });
   function mt5HTML(B, M = XV.mt5, ap = false) {   // ap (26 Dec): the A+ V2 EA's own account (APlusV2.mq5 -> xv:apv2:mt5)
     if (ap && (!M || !M.acct)) return `<section class="v3-sec o5 sb-mt5" aria-labelledby="apmt"><h3 class="mini" id="apmt">MT5 account</h3>
       <p class="sub" style="margin:0">Nothing reported yet. The APlusV2 EA on MT5 sends its account here once it runs.</p></section>`;
@@ -3097,7 +3116,7 @@ details.how ul.rules{padding-left:0;max-width:none;grid-template-columns:repeat(
           <div class="v3-head"><h3 class="mini" id="ot-${b}">Open trades${B.open.length ? ` (${B.open.length})` : ''}</h3></div>
           ${B.open.length ? `<ul class="v3-trades">${B.open.slice(0, 6).map(row).join('')}</ul>${B.open.length > 6 ? `<p class="sub" style="margin:0">The 6 newest of ${B.open.length}; all of them: "${esc(VER[b])}" in Trades and decisions below.</p>` : ''}` : '<p class="sub" style="margin:0">No open trades.</p>'}
         </section>
-        ${b === 'apv2' ? mt5HTML(B, XV.mt5_ap, true) : ''}
+        ${b === 'apv2' ? tvHTML() + mt5HTML(B, XV.mt5_ap, true) : ''}
         <section class="v3-sec o5" aria-labelledby="ld-${b}">
           <div class="v3-head"><h3 class="mini" id="ld-${b}">Latest decisions</h3></div>
           ${recent.length ? `<ul class="v3-trades">${recent.map((e) => `<li class="v3-trade"><div><div class="t1">${esc(e.market || e.symbol || e.sym || '')} ${esc(e.tf || '')} <span class="pill">${ACT[e.act] || esc(e.act)}</span></div><div class="t2">${when(e.at)} · ${esc(plainWhy(e.why || ''))}</div></div></li>`).join('')}</ul>` : '<p class="sub" style="margin:0">None yet.</p>'}

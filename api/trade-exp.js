@@ -41,6 +41,8 @@ module.exports = async (req, res) => {
       metric('trade.insights.update', 1, { outcome: out.busy ? 'busy' : 'ok' });
       return res.status(200).json(out);
     }
+    // 27 Dec: the user's TradingView webhook links for A+ V2 (tvsignal.js)
+    if (req.method === 'GET' && op === 'tv-links') { const out = require('./_lib/tvsignal').links(process.env.TV_HOOK_KEY); return res.status(out.error ? 503 : 200).json(out); }
     if (req.method === 'GET' && op === 'my-signals') return res.status(200).json(await require('./_lib/signals').mine({ fresh: req.query.fresh === '1' }));
     if (req.method === 'POST' && op === 'xv-settings') {
       const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};

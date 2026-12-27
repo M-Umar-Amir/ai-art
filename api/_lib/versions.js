@@ -677,7 +677,7 @@ async function run(opts = {}) {
           let why = jd.take ? null : jd.why;
           if (!why && apOf(b, mk)) why = own.skip41(m.group);
           if (!why && b === 'c5v3' && againstView(manual, mk, jd.side, nowMs)) { pass(b, e, `${viewWord(cleanViews(manual.views, nowMs)[mk])} on ${m.name}`); continue; }
-          if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra && (b !== 'sb' || p.sbPart === sbPartOf(mk)))) why = `a trade on the ${m.name} ${tfName} chart is still open`;
+          if (!why && accts[b].positions.some((p) => p.x.mk === mk && p.x.tf === tf && !p.extra && !p.tv && (b !== 'sb' || p.sbPart === sbPartOf(mk)))) why = `a trade on the ${m.name} ${tfName} chart is still open`;
           if (!why && b === 'sb' && !SB_A_ON && sbPartOf(mk) === 'A') why = "the Superbot's Chart reader A+ part is off since 23 Dec (it lost money in the 2-year test after XM's costs)";
           if (!why && b === 'sb' && sbPartOf(mk) === 'A' && accts.sb.positions.some((p) => p.x.mk === mk && p.direction === jd.side)) why = `the Superbot already holds a ${side1(jd.side)} on ${m.name}`;
           if (!why) why = own.recheck(jd, d.price);
