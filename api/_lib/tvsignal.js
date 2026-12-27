@@ -8,6 +8,14 @@
 // 1-hour swing (0.8 to 4 average candles away, else 1.5), and then manages it as its own trades: Wilder's exit, break-even at
 // +1R, step lock, 10 pm close. Marked tv: true: it never goes to MT5 (sbmirror.js), and the losing-streak brake and the
 // bot's own setups ignore it. One trade per market and side; the same link again within 10 minutes is dropped.
+//
+// The user's own lines (27 Dec, from their BTC chart: "sell risk high", "key1 - pre-confirmation", "key2 - sell scalp quick",
+// "key3 - buy now"): each line is saved in Redis (hash tv:plans, POST op=tv-plan) with its own link, ?p=<id>&k=<signature>:
+//   { id, name, mk, kind: sell | buy | note, line, stop, target, basis, risk, flip, when, until }
+// line, stop and target are prices on the user's chart; basis is added to put them on XM's price (their chart is a perpetual
+// future). A line works once and until its end date. note = phone alert only. flip = first check the open trades, then close the
+// opposite trades from the user's alerts on this market. These trades keep a fixed stop and target (no Wilder's exit, no
+// break-even); the 10 pm close and the 48-hour limit still apply.
 const crypto = require('crypto');
 const { db } = require('./store');
 const versions = require('./versions');
@@ -19,6 +27,7 @@ const xmspread = require('./xmspread');
 const { INSTRUMENTS } = require('./instruments');
 
 const BOT = 'apv2', RISK = 0.5, MAX_RISK = 1, HOUR = 3600000, AGAIN_S = 600;
+const PLANS = 'tv:plans', MAX_STOP = 0.05;
 const round = (x, n) => Number(Number(x).toFixed(n));
 const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const SIDES = { buy: 'BUY', sell: 'SELL' };
@@ -50,7 +59,53 @@ function stopOf(window, side, price, atr) {
   return { stop: price - s * 1.5 * atr, how: '1.5 average candles away (no usable swing near)' };
 }
 
-async function open(mk, s, { fetchChart = versions.memoChart(require('./market').fetchChart), nowMs = Date.now() } = {}) {
+// ---- the user's lines ----
+const loadPlans = async () => Object.values((await db().hgetall(PLANS)) || {}).map(parse);
+const planSign = (id, secret) => sign('plan', id, secret);
+function cleanPlan(b, nowMs = Date.now()) {
+  const id = String(b.id || ''), kind = String(b.kind || ''), mk = String(b.mk || '').toUpperCase(), num = (v) => (v == null || v === '' ? null : Number(v));
+  if (!/^[a-z0-9-]{4,40}$/.test(id)) return { error: 'id: small letters, digits and dashes' };
+  if (!['buy', 'sell', 'note'].includes(kind)) return { error: 'kind must be buy, sell or note' };
+  if (!markets().includes(mk)) return { error: 'A+ V2 does not trade this market' };
+  const line = num(b.line), stop = num(b.stop), target = num(b.target), basis = num(b.basis) || 0, until = Date.parse(b.until);
+  if (!(line > 0)) return { error: 'line price missing' };
+  if (!(until > nowMs && until < nowMs + 31 * 86400000)) return { error: 'until must be within the next 31 days' };
+  const p = { id, name: String(b.name || id).replace(/[<>]/g, '').slice(0, 60), mk, kind, line, basis, when: b.when === 'close' ? 'close' : 'touch', until: new Date(until).toISOString(), saved_at: new Date(nowMs).toISOString() };
+  if (kind === 'note') return p;
+  const s = kind === 'buy' ? 1 : -1, risk = num(b.risk);
+  if (!(s * (line - stop) > 0) || !(s * (target - line) > 0)) return { error: 'the stop and the target must be on opposite sides of the line' };
+  if (Math.abs(line - stop) > MAX_STOP * line || Math.abs(basis) > 0.01 * line) return { error: 'the stop or the price gap is too far from the line' };
+  if (!(risk > 0 && risk <= MAX_RISK)) return { error: `risk must be up to ${MAX_RISK}%` };
+  return { ...p, stop, target, risk, flip: b.flip === true };
+}
+async function savePlans(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 12) return { error: 'send 1 to 12 lines' };
+  const out = list.map((b) => cleanPlan(b || {})), bad = out.find((p) => p.error);
+  if (bad) return bad;
+  await db().hset(PLANS, Object.fromEntries(out.map((p) => [p.id, p])));
+  await Promise.all(out.map((p) => db().del(`tv:plan:${p.id}`)));     // a saved line can be used (again)
+  return { ok: true, saved: out.map((p) => p.id) };
+}
+async function planLinks(secret, nowMs = Date.now(), base = 'https://www.epical.art') {
+  const list = (await loadPlans()).filter((p) => Date.parse(p.until) > nowMs - 3 * 86400000);
+  return list.sort((a, b) => b.line - a.line).map((p) => ({ ...p, state: p.used ? 'used' : Date.parse(p.until) <= nowMs ? 'ended' : 'waiting', link: `${base}/api/tv-signal?p=${p.id}&k=${planSign(p.id, secret)}` }));
+}
+// before a flip: the bots' check books stops and targets that were already hit, then what is still open the other way is closed
+async function flip(plan, { fetchChart, nowMs = Date.now(), check = (o) => versions.run(o), waitMs = 5000 } = {}) {
+  const other = plan.kind === 'buy' ? 'SELL' : 'BUY';
+  const list = async () => Object.values((await db().hgetall(versions.X.pos(BOT))) || {}).map(parse).filter((p) => p.tv && p.x && p.x.mk === plan.mk && p.direction === other);
+  if (!(await list()).length) return { closed: 0 };
+  for (let i = 0; i < 6; i++) {
+    const r = await check({ fetchChart, nowMs: undefined }).catch((e) => ({ error: e.message }));
+    if (!(r && r.skipped)) break;
+    await new Promise((ok) => setTimeout(ok, waitMs));
+  }
+  let closed = 0;
+  for (const p of await list()) { const r = await versions.closeManual(BOT, { id: p.id }, { fetchChart, nowMs }); if (r.error || (r.failed && r.failed.length)) return { error: `the open ${other.toLowerCase()} could not be closed first` }; closed++; }
+  return { closed };
+}
+
+async function open(mk, s, { plan = null, fetchChart = versions.memoChart(require('./market').fetchChart), nowMs = Date.now() } = {}) {
   const side = SIDES[s], m = own.ALL[mk];
   if (!side || !m || !markets().includes(mk)) return { error: 'unknown market or side' };
   const id = `${BOT}-${mk}-H1-${nowMs}-tv`, at = new Date(nowMs).toISOString();
@@ -59,20 +114,25 @@ async function open(mk, s, { fetchChart = versions.memoChart(require('./market')
   const out = await versions.withLock(async () => {
     const no = async (why) => { await log({ act: 'blocked', why: `your TradingView alert: ${why}` }); return { error: why, market: m.name, side }; };
     const positions = Object.values((await db().hgetall(versions.X.pos(BOT))) || {}).map(parse);
-    if (positions.some((p) => p.tv && p.x && p.x.mk === mk && p.direction === side)) return no('a trade from your alerts is already open on this market and side');
-    let hourly, price, spread = null, src = 'XM';
+    if (positions.some((p) => p.tv && p.x && p.x.mk === mk && p.direction === side && (p.plan || null) === (plan ? plan.id : null))) return no('a trade from your alerts is already open on this market and side');
+    let hourly, price, spread = null, src = 'XM', gap = 0;
     try {
       const h = await fetchChart(m.yahoo, '60m', '3mo');
       hourly = h.candles.filter((q) => q.t + HOUR <= nowMs && q.h >= q.l).map((q) => [q.t, q.o, q.h, q.l, q.c]);
       const q = await versions.xmQuote({ x: { mk, yahoo: m.yahoo, off: 0 } }, fetchChart, nowMs);
-      if (q) { price = q.bid; spread = q.spread; } else { price = (await fetchChart(m.yahoo, '60m', '1d')).price; src = 'Yahoo'; }
+      if (q) { price = q.bid; spread = q.spread; gap = q.gap; } else { price = (await fetchChart(m.yahoo, '60m', '1d')).price; src = 'Yahoo'; }
     } catch (err) { return no(`no prices right now (${err.message})`); }
     if (!(price > 0)) return no('no price right now');
     const cand = own.latestCandle(hourly, 60, nowMs, 0);
     if (!cand || cand.none) return no('not enough candles to set a stop');
     const atr = chartread.atr(cand.window);
     if (!(atr > 0)) return no('the candles have no range');
-    const { stop, how } = stopOf(cand.window, side, price, atr);
+    const sg = side === 'BUY' ? 1 : -1;
+    // a line's stop and target: chart price + basis = XM's price; minus the XM gap = the bots' price scale
+    const lv = plan ? { stop: plan.stop + plan.basis - gap, target: plan.target + plan.basis - gap } : null;
+    if (lv && !(sg * (price - lv.stop) > 0)) return no('the price is already past your stop');
+    if (lv && !(sg * (lv.target - price) >= 0.5 * sg * (price - lv.stop))) return no('the price has moved too far: the target is closer than half the stop distance');
+    const { stop, how } = lv ? { stop: lv.stop, how: `at your ${plan.stop}, target ${plan.target}` } : stopOf(cand.window, side, price, atr);
     await registry.ready([m.symbol]);
     let sym = m.symbol;
     try { const r = await registry.ensure(m.symbol, { ref: price }); if (r && r.symbol) sym = r.symbol; } catch (err) { /* sizeCore says so */ }
@@ -81,14 +141,14 @@ async function open(mk, s, { fetchChart = versions.memoChart(require('./market')
     spread = round(spread, dg);
     const bal = await db().get(versions.X.bal(BOT)), snap = (await db().get(versions.X.snap)) || {};
     const size = experiment.sizeCore({ balance: bal == null ? versions.V[BOT].start : Number(bal), positions }, snap.marks || {}, { sym, label: m.name, direction: side, en: price, sl: stop, tp: null,
-      spread, sellSpreadInRisk: false, rules: versions.rulesFor(RISK, MAX_RISK) }, new Date(nowMs));
+      spread, sellSpreadInRisk: false, rules: plan ? versions.rulesFor(plan.risk, Math.min(MAX_RISK, 2 * plan.risk)) : versions.rulesFor(RISK, MAX_RISK) }, new Date(nowMs));
     if (!size.ok) return no(size.why);
-    const F = versions.fibSwing(cand.window, side === 'BUY' ? 1 : -1, atr, price), ex = versions.V[BOT].exit, pl = versions.planOf(ex, F);
+    const F = versions.fibSwing(cand.window, side === 'BUY' ? 1 : -1, atr, price), ex = plan ? 'plan' : versions.V[BOT].exit, pl = plan ? { runner: 'none', be: null, takes: [] } : versions.planOf(ex, F);
     const p = { id, symbol: sym, market: m.name, direction: side, volume: size.volume, vol0: size.volume, entry: round(size.fill, dg), sl: round(stop, dg), tp: null,
-      target: versions.EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: at, tf: 'H1', spread, tv: true,
+      target: plan ? `your target ${plan.target}, your stop ${plan.stop} (on your chart)` : versions.EXIT_NAMES[ex], risk_amount: round(size.riskAmount, 2), risk0: round(size.riskAmount, 2), opened_at: at, tf: 'H1', spread, tv: true, ...(plan ? { plan: plan.id } : {}),
       x: { mk, yahoo: m.yahoo, tf: 60, off: 0, candle: at, exit: ex, runner: pl.runner, be: pl.be, ...(pl.step ? { step: true } : {}), sl0: round(stop, dg), atr: Number(atr.toPrecision(8)),
-        takes: pl.takes.map(([lv, share]) => ({ px: round(lv, dg), share: round(share, 4) })), deadline: nowMs + own.HOLD * HOUR, fib: F.map((v) => round(v, dg)) },
-      why: `your TradingView alert (${s}); stop ${how}; ${src} price` };
+        takes: lv ? [{ px: round(lv.target, dg), share: 1, label: 'your target' }] : pl.takes.map(([l, share]) => ({ px: round(l, dg), share: round(share, 4) })), deadline: nowMs + own.HOLD * HOUR, fib: F.map((v) => round(v, dg)) },
+      why: `your TradingView alert (${plan ? `"${plan.name}"` : s}); stop ${how}; ${src} price` };
     await db().hset(versions.X.pos(BOT), { [id]: p });
     await log({ act: 'took', risk_usd: p.risk_amount, stop: p.sl, entry: p.entry, why: p.why });
     return { ok: true, position: p };
@@ -97,12 +157,44 @@ async function open(mk, s, { fetchChart = versions.memoChart(require('./market')
   return out;
 }
 
+// one line's alert: it works once and until its end date; a temporary problem (no prices, bots busy) leaves the line usable
+async function planHit(deps, req, res) {
+  const id = String(req.query.p).slice(0, 40);
+  const no = (code, why, outcome) => { deps.metric('trade.tvsignal', 1, { outcome }); return res.status(code).json(code === 200 ? { ok: true, ran: false, why } : { error: why }); };
+  const a = Buffer.from(String(req.query.k || '')), b = Buffer.from(deps.secret ? planSign(id, deps.secret) : '');
+  if (!b.length || a.length !== b.length || !crypto.timingSafeEqual(a, b)) return no(401, 'not authorised', 'denied');
+  const plan = (await loadPlans()).find((p) => p.id === id);
+  if (!plan) return no(200, 'this line was removed', 'gone');
+  if (Date.parse(plan.until) <= Date.now()) return no(200, 'this line has ended', 'ended');
+  if (!(await deps.db().set(`tv:plan:${id}`, 1, { nx: true, ex: 32 * 86400 }))) return no(200, 'this line was already used', 'repeat');
+  deps.later((async () => {
+    let r;
+    try {
+      if (plan.kind === 'note') r = { note: true };
+      else {
+        const f = plan.flip ? await deps.flip(plan) : {};
+        r = f.error ? { error: f.error } : await deps.open(plan.mk, plan.kind, { plan });
+      }
+    } catch (err) { console.error('[tv-signal]', err.message); r = { error: 'something went wrong on the server' }; }
+    const again = r.error && /no prices right now|no price right now|checking the markets|could not be closed|went wrong/.test(r.error);
+    try { if (again) await deps.db().del(`tv:plan:${id}`); else await deps.db().hset(PLANS, { [id]: { ...plan, used: { at: new Date().toISOString(), result: r.ok ? 'trade opened' : r.note ? 'phone alert sent' : r.error } } }); } catch (err) { console.error('[tv-signal] plan', err.message); }
+    deps.metric('trade.tvsignal', 1, { outcome: r.ok ? 'opened' : r.note ? 'note' : 'refused' });
+    try {
+      if (r.ok) await deps.notify();
+      else await deps.send(r.note ? { title: `${own.ALL[plan.mk].name} · ${plan.name}`, body: `The price reached your line at ${plan.line}. No trade: this line only warns you.`, url: '/trade' }
+        : { title: `${own.ALL[plan.mk].name} · ${plan.name} · no trade`, body: `Your alert arrived, but A+ V2 did not open it: ${r.error}.`, url: '/trade' });
+    } catch (err) { console.error('[tv-signal] phone', err.message); }
+  })());
+  return res.status(200).json({ ok: true, ran: true });
+}
+
 // the webhook: answers at once (TradingView waits about 3 seconds), the trade is opened right after
 function handler(deps) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex');
     if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+    if (req.query && req.query.p) return planHit(deps, req, res);
     const q = req.query || {}, mk = String(q.m || '').toUpperCase().slice(0, 12), s = String(q.s || '').toLowerCase().slice(0, 5);
     if (!valid(mk, s, q.k, deps.secret) || !markets().includes(mk)) { deps.metric('trade.tvsignal', 1, { outcome: 'denied' }); return res.status(401).json({ error: 'not authorised' }); }
     if (!(await deps.db().set(`tv:sig:${mk}:${s}`, 1, { nx: true, ex: AGAIN_S }))) { deps.metric('trade.tvsignal', 1, { outcome: 'repeat' }); return res.status(200).json({ ok: true, ran: false, why: 'the same signal came less than 10 minutes ago' }); }
@@ -118,4 +210,4 @@ function handler(deps) {
     return res.status(200).json({ ok: true, ran: true });
   };
 }
-module.exports = { BOT, RISK, markets, sign, valid, links, stopOf, open, handler };
+module.exports = { cleanPlan, savePlans, planLinks, planSign, flip, PLANS, BOT, RISK, markets, sign, valid, links, stopOf, open, handler };

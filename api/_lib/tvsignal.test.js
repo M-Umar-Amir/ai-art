@@ -97,3 +97,41 @@ test('webhook: wrong key refused, text body does not matter, a repeat within 10 
   fail = true; await hit({ m: 'BTC', s: 'sell', k: k('BTC', 'sell') });
   assert.deepEqual(opened, ['BTCbuy', 'BTCsell']); assert.equal(sent[0], 'notify'); assert.match(sent[1], /market closed/);
 });
+
+const L = (o) => ({ id: 'btc-key2', name: 'key2', mk: 'GOLD', kind: 'sell', line: last, stop: last + 10, target: last - 26, basis: 0, risk: 0.25, until: new Date(Date.now() + 86400000).toISOString(), ...o });
+test('lines: checked when saved; stop and target must be on the right sides', async () => {
+  mem.clear();
+  assert.match((await tv.savePlans([L({ stop: last - 1 })])).error, /opposite sides/); assert.match((await tv.savePlans([L({ risk: 5 })])).error, /risk/);
+  assert.match((await tv.savePlans([L({ until: '2020-01-01' })])).error, /until/); assert.match((await tv.savePlans([L({ mk: 'EURUSD' })])).error, /does not trade/);
+  assert.equal((await tv.savePlans([L(), L({ id: 'btc-key1', kind: 'note' })])).ok, true);
+  const P = await tv.planLinks(SECRET); assert.equal(P.length, 2); assert.equal(P[0].state, 'waiting'); assert.match(P[0].link, /p=btc-key\d&k=[0-9a-f]{32}$/);
+});
+test('a line opens with its own stop, target (+ basis) and risk; the target closes it; a price past the stop opens nothing', async () => {
+  mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+  const plan = tv.cleanPlan(L({ basis: 2 })), r = await tv.open('GOLD', 'sell', { plan, fetchChart, nowMs: now }); assert.equal(r.ok, true, r.error);
+  const p = r.position; assert.equal(p.sl, last + 12); assert.equal(p.x.takes[0].px, last - 24); assert.equal(p.x.runner, 'none'); assert.equal(p.x.be, null); assert.ok(p.risk0 <= 13.5, `risk ${p.risk0}`);
+  const bad = tv.cleanPlan(L({ id: 'btc-x1', line: last + 50, stop: last + 60, target: last + 40 }));   // target above the price now
+  assert.match((await tv.open('GOLD', 'sell', { plan: bad, fetchChart, nowMs: now })).error, /too far/);
+  assert.match((await tv.open('GOLD', 'sell', { plan: { ...plan, id: 'btc-x2', stop: last - 5, target: last - 50 }, fetchChart, nowMs: now })).error, /past your stop/);
+  const more = [...bars, { t: U(11, 15), o: last, h: last + 1, l: last - 1, c: last }, { t: U(11, 16), o: last, h: last, l: last - 30, c: last - 20 }];
+  await versions.run({ dollarLoad: async () => null, noAsk: true, nowMs: U(11, 17, 20), fetchChart: async (y) => { if (y !== 'GC=F') throw new Error('offline'); return { price: last - 20, candles: more }; } });
+  const c = (mem.get('xv:apv2:closed') || []).find((x) => String(x.id).startsWith(p.id)); assert.ok(c); assert.match(c.reason, /your target/); assert.ok(c.pnl > 0); assert.ok(!(mem.get('xv:apv2:pos') || {})[p.id]);
+});
+test('flip: the check runs first, then the opposite alert trades of that market close, others stay', async () => {
+  mem.clear(); mem.set('xv:apv2:balance', 2681.41);
+  await tv.open('GOLD', 'sell', { fetchChart, nowMs: now }); const own1 = { ...(Object.values(mem.get('xv:apv2:pos'))[0]), id: 'apv2-GOLD-H1-9', tv: undefined }; mem.get('xv:apv2:pos')['apv2-GOLD-H1-9'] = own1;
+  let checks = 0; const r = await tv.flip(tv.cleanPlan(L({ kind: 'buy', stop: last - 10, target: last + 26 })), { fetchChart, nowMs: now, waitMs: 1, check: async () => ({ skipped: ++checks < 3 }) });
+  assert.equal(r.closed, 1); assert.equal(checks, 3); assert.deepEqual(Object.keys(mem.get('xv:apv2:pos')), ['apv2-GOLD-H1-9']);
+});
+test('a line\'s link: signed, works once, note = phone only, a temporary problem leaves it usable', async () => {
+  mem.clear(); await tv.savePlans([L(), L({ id: 'btc-key1', kind: 'note' }), L({ id: 'btc-key3', kind: 'buy', stop: last - 10, target: last + 26, flip: true })]);
+  const jobs = [], sent = [], did = []; let res0 = { ok: true };
+  const h = tv.handler({ secret: SECRET, db: () => redis, metric: () => {}, later: (p) => jobs.push(p), notify: async () => sent.push('n'), send: async (m) => sent.push(m.body), flip: async (p) => { did.push(`flip ${p.id}`); return {}; }, open: async (m, s, o) => { did.push(`${s} ${o.plan.id}`); return res0; } });
+  const hit = async (p, k = tv.planSign(p, SECRET)) => { let code, out; await h({ method: 'POST', query: { p, k } }, { setHeader() {}, status(c) { code = c; return this; }, json(o) { out = o; return this; } }); await Promise.all(jobs); return [code, out]; };
+  assert.equal((await hit('btc-key2', 'x'))[0], 401); assert.equal((await hit('btc-key2', tv.planSign('btc-key1', SECRET)))[0], 401);
+  res0 = { error: 'no prices right now (offline)' }; assert.equal((await hit('btc-key2'))[1].ran, true); res0 = { ok: true };
+  assert.equal((await hit('btc-key2'))[1].ran, true); assert.equal((await hit('btc-key2'))[1].ran, false);
+  await hit('btc-key1'); assert.match(sent.at(-1), /only warns/); await hit('btc-key3');
+  assert.deepEqual(did, ['sell btc-key2', 'sell btc-key2', 'flip btc-key3', 'buy btc-key3']);
+  assert.equal((await tv.planLinks(SECRET)).every((p) => p.state === 'used'), true);
+});
