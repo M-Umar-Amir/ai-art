@@ -1,0 +1,142 @@
+// The library chart plus: order book heatmap behind the cells, labels, live price, local time.
+import { FootprintChart } from "./lib/chart.js";
+import { fitPrice, visibleRange, xOf, yOf, clamp } from "./lib/view.js";
+import { rowKey } from "./lib/footprint.js";
+
+// One hue, dark to light: more resting size = lighter.
+const STOPS = [[24, 26, 32], [59, 32, 120], [124, 58, 237], [237, 233, 254]];
+const RAMP = Array.from({ length: 256 }, (_, i) => {
+  const x = (i / 255) * 3, k = Math.min(2, Math.floor(x)), f = x - k;
+  return STOPS[k].map((v, j) => v + (STOPS[k + 1][j] - v) * f);
+});
+
+export class FlowChart extends FootprintChart {
+  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, price: null, tf: 60000 };
+  off = document.createElement("canvas");
+
+  update(candles, row, { decimals, reset = false }) {
+    const n = this.candles.length, old = this.candles[0]?.openTime, atEnd = this.view.offset + this.plotWidth() / this.view.candleWidth >= n - 0.5;
+    this.opts.priceDecimals = decimals;
+    this.setData(candles, row, true);
+    if (reset) this.autoFit = true;
+    if (reset || (atEnd && candles.length !== n)) return this.toEnd();
+    // Older candles were added or dropped on the left: keep the same candles on screen.
+    const shift = candles[0].openTime <= old ? candles.findIndex((c) => c.openTime >= old) : 0;
+    if (shift > 0) this.view = { ...this.view, offset: this.view.offset + shift };
+  }
+  zoomTo(w) { this.view = { ...this.view, candleWidth: w }; this.autoFit = true; this.toEnd(); }
+  toEnd() { this.view = { ...this.view, offset: this.candles.length - this.plotWidth() / this.view.candleWidth + 0.25 }; this.request(); }
+
+  draw() {
+    this.heatDone = false;
+    const fit = this.autoFit;
+    if (fit && this.d && this.candles.length) {
+      const { from, to } = visibleRange(this.view, this.candles.length, this.plotWidth());
+      const v = this.candles.slice(from, to + 1);
+      if (v.length) {
+        const f = fitPrice(v.map((c) => c.low), v.map((c) => c.high + this.opts.rowSize), 0.22);
+        const gap = Math.max(0, 12 * this.opts.rowSize - (f.top - f.bottom)) / 2;
+        this.view = { ...this.view, top: f.top + gap, bottom: f.bottom - gap }; this.autoFit = false;
+      }
+    }
+    super.draw();
+    this.autoFit = fit;
+  }
+  drawCandle(i, mode, rowPx, maxRow, plotH) {
+    if (!this.heatDone) { this.heatDone = true; if (this.extra.showHeat) this.drawHeat(plotH); }
+    super.drawCandle(i, mode, rowPx, maxRow, plotH);
+  }
+  drawHeat(plotH) {
+    const { heat, heatRow, tf } = this.extra, v = this.view, W = Math.ceil(this.plotWidth() / 2);
+    if (!heat.length) return;
+    const k0 = rowKey(v.bottom, heatRow), rows = rowKey(v.top, heatRow) - k0 + 1;
+    if (rows < 1 || rows > 2000) return;
+    const cols = new Array(W).fill(null), vals = [];
+    let j = 0;
+    for (let x = 0; x < W; x++) {
+      const pos = v.offset + (x * 2 + 1) / v.candleWidth, c = this.candles[Math.floor(pos)];
+      if (!c) continue;
+      const t = c.openTime + (pos - Math.floor(pos)) * tf;
+      while (j + 1 < heat.length && heat[j + 1].t <= t) j++;
+      const s = heat[j];
+      if (s.t > t || t - s.t > 4000) continue;
+      cols[x] = s;
+      if (x % 8 === 0) for (let r = 0; r < rows; r++) { const n = s.v[k0 + r - s.k0]; if (n > 0) vals.push(n); }
+    }
+    if (!vals.length) for (const s of cols) if (s) { for (const n of s.v) if (n > 0) vals.push(n); break; }
+    if (!vals.length) return;
+    vals.sort((a, b) => a - b);
+    const top = vals[Math.floor(vals.length * 0.98)] || 1;
+    this.off.width = W; this.off.height = rows;
+    const o = this.off.getContext("2d"), img = o.createImageData(W, rows);
+    for (let x = 0; x < W; x++) {
+      const s = cols[x]; if (!s) continue;
+      for (let r = 0; r < rows; r++) {
+        const n = s.v[k0 + r - s.k0]; if (!(n > 0)) continue;
+        const q = clamp(n / top, 0, 1), c = RAMP[Math.round(q * 255)], p = ((rows - 1 - r) * W + x) * 4;
+        img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 40 + q * 170;
+      }
+    }
+    o.putImageData(img, 0, 0);
+    const y0 = yOf(v, (k0 + rows) * heatRow, plotH), y1 = yOf(v, k0 * heatRow, plotH);
+    this.ctx.imageSmoothingEnabled = false;
+    this.ctx.drawImage(this.off, 0, y0, W * 2, y1 - y0);
+  }
+  drawProfile(plotW, plotH) {
+    super.drawProfile(plotW, plotH);
+    this.drawLevels(plotW, plotH);
+    if (this.extra.showLabels) this.drawLabels(plotW, plotH);
+  }
+  /** Option walls as named lines, only when they are inside the visible prices. */
+  drawLevels(plotW, plotH) {
+    const { ctx } = this, th = this.opts.theme;
+    for (const l of this.extra.levels ?? []) {
+      const y = yOf(this.view, l.price, plotH); if (!(y > 8 && y < plotH - 8)) continue;
+      ctx.strokeStyle = th.text; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke(); ctx.lineWidth = 1;
+      ctx.font = "600 11px Plex, sans-serif"; const s = `${l.name} ${l.price.toLocaleString("en-US", { maximumFractionDigits: 0 })}`, w = ctx.measureText(s).width + 12;
+      ctx.fillStyle = th.text; ctx.fillRect(4, y - 9, w, 18); ctx.fillStyle = th.background; ctx.textAlign = "left"; ctx.fillText(s, 10, y + 0.5); ctx.font = th.font;
+    }
+  }
+  drawLabels(plotW, plotH) {
+    const { ctx, view: v } = this, th = this.opts.theme, byTime = new Map(this.extra.labels.map((l) => [l.time, l]));
+    const { from, to } = visibleRange(v, this.candles.length, plotW);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
+    for (let i = from; i <= to; i++) {
+      const c = this.candles[i], l = byTime.get(c.openTime); if (!l) continue;
+      const cx = xOf(v, i) + v.candleWidth / 2, up = l.dir > 0, color = up ? th.up : th.down;
+      const y = up ? Math.min(plotH - 26, yOf(v, c.levels.length ? c.levels[0].price : c.low, plotH) + 8) : Math.max(26, yOf(v, c.high + this.opts.rowSize, plotH) - 8), s = up ? 1 : -1;
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.moveTo(cx, y - s * 5); ctx.lineTo(cx + 5, y + s * 3); ctx.lineTo(cx - 5, y + s * 3); ctx.fill();
+      ctx.font = `600 11px Plex, sans-serif`;
+      const w = ctx.measureText(l.text).width + 12;
+      if (w > v.candleWidth + 4) continue;
+      const by = up ? y + 3 : y - 21;
+      ctx.fillStyle = th.background; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(cx - w / 2, by, w, 18, 4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = th.text; ctx.textAlign = "center"; ctx.fillText(l.text, cx, by + 9.5);
+    }
+    ctx.restore(); ctx.font = th.font; ctx.lineWidth = 1;
+  }
+  drawTimeAxis(from, to, plotW) {
+    const { ctx, view: v } = this, every = Math.max(1, Math.ceil(84 / v.candleWidth));
+    ctx.fillStyle = this.opts.theme.muted; ctx.textAlign = "center";
+    for (let i = from; i <= to; i++) {
+      const x = xOf(v, i) + v.candleWidth / 2;
+      if (i % every || x < 20 || x > plotW - 20) continue;
+      ctx.fillText(new Date(this.candles[i].openTime).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), x, this.height - 11);
+    }
+  }
+  drawCrosshair(plotW, plotH) {
+    const p = this.extra.price, { ctx } = this, th = this.opts.theme;
+    if (p) {
+      const y = yOf(this.view, p, plotH);
+      if (y > 0 && y < plotH) {
+        const x = plotW + this.profileW;
+        ctx.strokeStyle = th.accent; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = th.accentFill; ctx.fillRect(x, y - 9, this.axisW, 18);
+        ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText(p.toFixed(this.decimals), x + 6, y);
+      }
+    }
+    super.drawCrosshair(plotW, plotH);
+  }
+}

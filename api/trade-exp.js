@@ -106,6 +106,14 @@ module.exports = async (req, res) => {
       metric('trade.teach.op', 1, { op, outcome: out.error ? 'refused' : 'ok' });
       return res.status(out.error ? 400 : 200).json(out);
     }
+    // Order Flow tab (28 Dec, api/_lib/flow.js): one small record; the chart and its practice bot run in the browser
+    if (op === 'flow' || op === 'flow-save') {
+      const flow = require('./_lib/flow');
+      if (op === 'flow') return req.method === 'GET' ? res.status(200).json(await flow.read()) : res.status(405).json({ error: 'GET only' });
+      if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+      const out = await flow.post(typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {});
+      return res.status(out.error ? 400 : 200).json(out);
+    }
     if (req.method === 'POST' && op === 'run') {
       const fc = versions.memoChart(require('./_lib/market').fetchChart);
       const run = await experiment.run({ fetchChart: fc, scalpChart: fc });
