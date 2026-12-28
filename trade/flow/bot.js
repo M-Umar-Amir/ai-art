@@ -5,7 +5,8 @@
 import { labelsFor } from "./core.js"; import { plan, SPECS } from "./plan.js";
 export const MARKETS = { BTC: { symbol: "BTCUSDT", dec: 1, night: 0.0005 }, Gold: { symbol: "XAUUSDT", dec: 2, night: 0.0002 } }; // night: estimated overnight fee
 export const TF = { "15m": 9e5, "1h": 36e5 }, KINDS = ["control", "defense", "exhaustion", "shift"], HOLD = 48;
-export const DEFAULTS = { on: false, wallet: 1000, risk: 1, dayLimit: 3, maxFall: 10, tf: "1h", kinds: ["control"], markets: ["BTC"] };
+// Chosen on 2020-24 BTC prices, best of the tested sets on 2025-26 too with these limits (28 Dec 2026); the edge is small and unproven.
+export const DEFAULTS = { on: true, wallet: 1000, risk: 0.5, dayLimit: 3, maxFall: 10, tf: "1h", kinds: ["control", "shift"], markets: ["BTC"] };
 const DAY = 864e5, usd = (n) => "$" + Math.abs(n).toFixed(2), dayOf = (t) => Math.floor((t + 5 * 36e5) / DAY); // a day is a day in Pakistan
 
 export function value(t, price, at) { // dollars after spread and overnight fee if closed at `price` at time `at`
@@ -21,7 +22,7 @@ export function needs(events) {
 /** events: [{ t, set }] settings from time t (set.on = running) or [{ t, close: id, price }]. bars["BTC|1h"]: candles as in core.js, last one still open. */
 export function replay(events, bars, now) {
   const { grid } = needs(events), G = TF[grid], trades = [], log = [], evs = [...events].sort((a, b) => a.t - b.t), labels = {}, at = {}, px = {};
-  let set = { ...DEFAULTS }, cash = null, peak = 0, day = null, e = 0;
+  let set = { ...DEFAULTS, on: false }, cash = null, peak = 0, day = null, e = 0;
   const note = (t, text) => log.unshift({ t, text }), open = () => trades.filter((t) => !t.closed);
   const equity = (t) => cash + open().reduce((s, x) => s + value(x, px[x.market] ?? x.entry, t), 0);
   const end = (x, price, t, why) => { x.exit = price; x.closed = t; x.why = why; x.result = +value(x, price, t).toFixed(2); x.r = +(x.result / x.risk).toFixed(2); cash += x.result; note(t, `${x.market} ${x.dir > 0 ? "buy" : "sell"} closed: ${why}, ${x.result < 0 ? "−" : "+"}${usd(x.result)}`); };
