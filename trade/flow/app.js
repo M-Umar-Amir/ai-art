@@ -10,14 +10,14 @@ import { api } from "./store.js";
 import { toTimeframe, labelsFor, liveState } from "./core.js";
 
 const MARKETS = {
-  BTC: { symbol: "BTCUSDT", name: "Bitcoin", unit: "BTC", base: 5, rows: [5, 10, 25, 50], row: 10, dec: 1, half: 96, dom: [1, 5, 10], domRow: 5 },
-  Gold: { symbol: "XAUUSDT", name: "Gold", unit: "oz", base: 0.5, rows: [0.5, 1, 2, 5], row: 0.5, dec: 2, half: 72, dom: [0.1, 0.5, 1], domRow: 0.5 },
+  BTC: { symbol: "BTCUSDT", name: "Bitcoin", unit: "BTC", base: 5, rows: [5, 10, 25, 50], row: 10, dec: 1, half: 96, dom: [1, 5, 10], domRow: 5, big: [5, 10, 25, 50], bigUnit: 10 },
+  Gold: { symbol: "XAUUSDT", name: "Gold", unit: "oz", base: 0.5, rows: [0.5, 1, 2, 5], row: 0.5, dec: 2, half: 72, dom: [0.1, 0.5, 1], domRow: 0.5, big: [10, 25, 50, 100], bigUnit: 25 },
 };
 const TFS = { "1m": 60000, "5m": 300000, "15m": 900000 };
 const theme = { ...DARK, background: "#0B0E11", grid: "rgba(234,236,239,.07)", text: "#EAECEF", muted: "#929AA5", up: "#0ECB81", down: "#F6465D",
   ask: "#5FE3AE", bid: "#FF8E9C", imbalanceBuy: "#0ECB81", imbalanceSell: "#F6465D", poc: "#F0A83A", accent: "#A78BFA", accentFill: "#7C3AED", crosshair: "rgba(234,236,239,.4)", font: "11px Plex, sans-serif" };
 const $ = (id) => document.getElementById(id);
-const S = { market: "BTC", tf: "1m", heat: true, labels: true, row: {}, dom: {} };
+const S = { market: "BTC", tf: "1m", heat: true, labels: true, bubbles: true, row: {}, dom: {}, big: {} };
 try { Object.assign(S, JSON.parse(localStorage.flow || "{}")); } catch {}
 if (!MARKETS[S.market]) S.market = "BTC"; if (!TFS[S.tf]) S.tf = "1m";
 const save = () => (localStorage.flow = JSON.stringify(S));
@@ -40,9 +40,12 @@ function controls() {
   segment("tf", Object.keys(TFS), S.tf, (x) => { S.tf = x; reset = true; });
   segment("row", m.rows, S.row[S.market] ?? m.row, (x) => { S.row[S.market] = x; reset = true; });
   segment("domrow", m.dom, S.dom[S.market] ?? m.domRow, (x) => (S.dom[S.market] = x));
+  segment("big", ["Auto", ...m.big], S.big[S.market] ?? "Auto", (x) => (S.big[S.market] = x));
+  $("bigu").textContent = `Bubbles from (${m.unit})`; $("bigc").hidden = !S.bubbles; $("bubbles").setAttribute("aria-pressed", String(S.bubbles));
   $("heat").setAttribute("aria-pressed", String(S.heat)); $("labels").setAttribute("aria-pressed", String(S.labels));
 }
 $("heat").onclick = () => { S.heat = !S.heat; save(); controls(); };
+$("bubbles").onclick = () => { S.bubbles = !S.bubbles; save(); controls(); };
 $("labels").onclick = () => { S.labels = !S.labels; save(); controls(); };
 $("detail").onclick = () => chart.zoomTo(118);
 $("overview").onclick = () => chart.zoomTo(9);
@@ -65,7 +68,7 @@ function tick() {
   const tf = TFS[S.tf], row = S.row[S.market] ?? cfg.row, all = feed.candles(), cs = toTimeframe(all, tf, cfg.base, row);
   const q = feed.book.best();
   const labels = labelsFor(cs.slice(0, -1)); // the last candle is still open
-  Object.assign(chart.extra, { heat: feed.heat, heatRow: cfg.base, showHeat: S.heat, showLabels: S.labels, labels, tf, price: cs.at(-1)?.close ?? null, levels: S.market === "BTC" ? levels() : [] });
+  Object.assign(chart.extra, { heat: feed.heat, heatRow: cfg.base, showHeat: S.heat, showLabels: S.labels, labels, showOrders: S.bubbles, orders: feed.orders.all(), orderMin: cfg.big.includes(S.big[S.market]) ? S.big[S.market] : null, orderUnit: cfg.bigUnit, tf, price: cs.at(-1)?.close ?? null, levels: S.market === "BTC" ? levels() : [] });
   if (cs.length) {
     chart.update(cs, row, { decimals: cfg.dec, reset });
     reset = false;
@@ -161,6 +164,8 @@ function hover(info) {
   const lines = [[`${clock(c.openTime)}${l && S.labels ? " · " + l.text : ""}`], ["Open / close", `${f(c.open)} / ${f(c.close)}`], ["High / low", `${f(c.high)} / ${f(c.low)}`],
     ["Volume", `${formatVolume(c.volume)} ${cfg.unit}`], ["Delta", `${c.delta > 0 ? "+" : ""}${formatVolume(c.delta)}`]];
   if (info.level) lines.push([`At ${info.level.price}`, `${formatVolume(info.level.bid)} sold, ${formatVolume(info.level.ask)} bought`]);
+  const o = chart.orderAt(info.x, info.y);
+  if (o) lines.unshift([`Big market ${o.dir > 0 ? "buy" : "sell"}: ${formatVolume(o.qty)} ${cfg.unit}`], ["Average price", f(o.price)], ["Time", new Date(o.time).toLocaleTimeString("en-GB")]);
   t.replaceChildren(...lines.map((r) => { const d = document.createElement("div"); for (const s of r) { const e = document.createElement(r.length > 1 ? "span" : "b"); e.textContent = s; d.append(e); } return d; }));
   t.hidden = false; const W = $("chart").clientWidth;
   t.style.left = (info.x + 16 + t.offsetWidth > W ? info.x - t.offsetWidth - 16 : info.x + 16) + "px"; t.style.top = Math.min(info.y + 16, $("chart").clientHeight - t.offsetHeight - 8) + "px";

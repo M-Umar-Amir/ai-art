@@ -82,6 +82,26 @@ export class Book {
   }
 }
 
+/**
+ * Big market orders for the bubbles. The exchange reports one order as several fills, so fills on the same side
+ * within 50 ms are joined. Orders below `min` are dropped; the newest one stays open until the next order starts.
+ */
+export class Orders {
+  constructor(min) { this.min = min; this.list = []; this.cur = null; }
+  add(trades) {
+    for (const t of trades) {
+      const c = this.cur, dir = t.isBuyerMaker ? -1 : 1;
+      if (c && c.dir === dir && t.time - c.time <= 50) { c.price = (c.price * c.qty + t.price * t.qty) / (c.qty + t.qty); c.qty += t.qty; continue; }
+      if (c && c.qty >= this.min) this.list.push(c);
+      this.cur = { time: t.time, dir, price: t.price, qty: t.qty };
+    }
+    return this;
+  }
+  all() { return this.cur && this.cur.qty >= this.min ? this.list.concat(this.cur) : this.list; }
+  prepend(older) { this.list = older.all().concat(this.list); }
+  trim(from) { if (this.list.length && this.list[0].time < from) this.list = this.list.filter((o) => o.time >= from); }
+}
+
 export const LABEL_VERSION = "v1";
 const WARM = 21; // 20 earlier candles plus the first, which may be partial
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;

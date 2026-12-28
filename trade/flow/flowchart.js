@@ -1,4 +1,4 @@
-// The library chart plus: order book heatmap behind the cells, labels, live price, local time.
+// The library chart plus: order book heatmap behind the cells, bubbles for big orders, labels, live price, local time.
 import { FootprintChart } from "./lib/chart.js";
 import { fitPrice, visibleRange, xOf, yOf, clamp } from "./lib/view.js";
 import { rowKey } from "./lib/footprint.js";
@@ -11,7 +11,7 @@ const RAMP = Array.from({ length: 256 }, (_, i) => {
 });
 
 export class FlowChart extends FootprintChart {
-  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, price: null, tf: 60000 };
+  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, orders: [], showOrders: true, orderMin: 0, orderUnit: 1, price: null, tf: 60000 };
   off = document.createElement("canvas");
 
   update(candles, row, { decimals, reset = false }) {
@@ -84,8 +84,40 @@ export class FlowChart extends FootprintChart {
   }
   drawProfile(plotW, plotH) {
     super.drawProfile(plotW, plotH);
+    this.drawOrders(plotW, plotH);
     this.drawLevels(plotW, plotH);
     if (this.extra.showLabels) this.drawLabels(plotW, plotH);
+  }
+  /** One bubble per big market order, at its time and average price. Area follows size, up to a limit. */
+  drawOrders(plotW, plotH) {
+    const { ctx, view: v } = this, { orders, orderMin, orderUnit, tf } = this.extra, th = this.opts.theme;
+    this.bubbles = [];
+    if (!this.extra.showOrders || !this.candles.length) return;
+    const { from, to } = visibleRange(v, this.candles.length, plotW), at = new Map();
+    for (let i = from; i <= to; i++) at.set(this.candles[i].openTime, i);
+    for (const o of orders) {
+      if (o.time < this.candles[from]?.openTime) continue;
+      if (o.qty < (orderMin ?? 0)) continue;
+      const start = Math.floor(o.time / tf) * tf, i = at.get(start); if (i === undefined) continue;
+      this.bubbles.push({ o, x: xOf(v, i) + ((o.time - start) / tf) * v.candleWidth, y: yOf(v, o.price, plotH), r: clamp(5 * Math.sqrt(o.qty / orderUnit), 3, 34) });
+    }
+    this.bubbles.sort((a, b) => b.o.qty - a.o.qty); // small ones end up on top
+    if (orderMin === null) this.bubbles.length = Math.min(60, this.bubbles.length); // Auto: the 60 largest on screen
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
+    ctx.textAlign = "center"; ctx.lineWidth = 1.5; ctx.font = "600 11px Plex, sans-serif";
+    for (const { o, x, y, r } of this.bubbles) {
+      ctx.fillStyle = ctx.strokeStyle = o.dir > 0 ? th.up : th.down;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.globalAlpha = 0.35; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke();
+    }
+    ctx.fillStyle = th.text;
+    for (const { o, x, y, r } of this.bubbles) if (r >= 13) ctx.fillText(Math.round(o.qty), x, y + 0.5);
+    ctx.restore(); ctx.font = th.font; ctx.lineWidth = 1;
+  }
+  /** The bubble under the cursor, smallest first. */
+  orderAt(x, y) {
+    if (x > this.plotWidth()) return null;
+    for (let i = (this.bubbles?.length ?? 0) - 1; i >= 0; i--) { const b = this.bubbles[i]; if (Math.hypot(b.x - x, b.y - y) <= Math.max(b.r, 6)) return b.o; }
+    return null;
   }
   /** Option walls as named lines, only when they are inside the visible prices. */
   drawLevels(plotW, plotH) {

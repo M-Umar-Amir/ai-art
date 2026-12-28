@@ -1,6 +1,6 @@
 // Binance USD-M futures: public data, straight to the browser, no key.
 import { buildFootprint } from "./lib/footprint.js";
-import { Book, joinCandles } from "./core.js";
+import { Book, Orders, joinCandles } from "./core.js";
 const REST = "https://fapi.binance.com/fapi/v1/", WS = "wss://fstream.binance.com/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,7 +24,7 @@ const trade = (x) => ({ id: x.a, time: x.T, price: +x.p, qty: +x.q, isBuyerMaker
 export class Feed {
   /** `turn`: resolves when this market may load its trade history (the open market goes first). */
   constructor(cfg, turn = Promise.resolve()) {
-    Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, gaps: 0, prepended: 0 });
+    Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, gaps: 0, prepended: 0, orders: new Orders(cfg.big[0]) });
     this.status = { trades: "connecting", book: "connecting", history: "waiting" };
     this.open("trades", `market/ws/${cfg.symbol.toLowerCase()}@aggTrade`, 90000, (m) => this.onTrade(m));
     this.open("book", `public/ws/${cfg.symbol.toLowerCase()}@depth@500ms`, 10000, (m) => this.onBook(m), () => { this.book.reset(); this.syncBook(); });
@@ -62,7 +62,7 @@ export class Feed {
     this.pending.push(trade(m));
     if (this.lastId === null) { this.firstId = m.a; this.lastId = m.a - 1; this.loadBars(); this.history(); }
   }
-  add(list) { if (list.length) this.base = joinCandles(this.base, buildFootprint(list, { timeframe: 60000, rowSize: this.cfg.base }), this.cfg.base); }
+  add(list) { this.orders.add(list); if (list.length) this.base = joinCandles(this.base, buildFootprint(list, { timeframe: 60000, rowSize: this.cfg.base }), this.cfg.base); }
   /** Move received trades into candles; missing ids are fetched first so no volume is lost. */
   flush() {
     if (this.filling || !this.pending.length) return;
@@ -103,7 +103,7 @@ export class Feed {
     const has = b.length > 1 && this.bars.some((x) => x.openTime === b[0].openTime);
     return this.bars.filter((x) => x.openTime < b[0].openTime || (has && x.openTime === b[0].openTime)).concat(has ? b.slice(1) : b);
   }
-  trim() { if (this.base.length > 1440) { this.base = this.base.slice(-1200); this.bars = []; } }
+  trim() { if (this.base.length > 1440) { this.base = this.base.slice(-1200); this.bars = []; this.orders.trim(this.base[0].openTime); } }
   async history() {
     await Promise.race([this.turn, new Promise((r) => (this.now = r))]);
     const STEP = 4, MAX = 100;
@@ -117,6 +117,7 @@ export class Feed {
         if (this.dead) return;
         const old = this.base.length;
         this.base = joinCandles(buildFootprint(list, { timeframe: 60000, rowSize: this.cfg.base }), this.base, this.cfg.base);
+        this.orders.prepend(new Orders(this.cfg.big[0]).add(list));
         this.prepended += this.base.length - old; this.firstId = lo; calls += STEP; this.fails = 0;
         if (Date.now() - list[0].time > 6 * 3600e3) break;
       } catch { if ((this.fails = (this.fails || 0) + 1) > 4) { this.status.history = "stopped early"; return; } await sleep(3000); }

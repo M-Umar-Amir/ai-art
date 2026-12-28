@@ -23,20 +23,21 @@ h2{font-size:12px;font-weight:500;color:var(--dim)}.dompanel{display:flex;flex-d
 .domwrap{position:relative;flex:1;min-height:0}#dom{position:absolute;inset:0;width:100%;height:100%}.bar{height:4px;background:var(--dn);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:50%;background:var(--up);border-right:2px solid var(--panel)}
 #now{font-size:20px;font-weight:600;line-height:1.3}ul{list-style:none;padding:0;margin-top:8px}li{display:flex;justify-content:space-between;font-size:12px;line-height:24px}li span:last-child{color:var(--dim)}li i{font-style:normal;font-size:9px;margin-right:8px}.up{color:var(--up)}.dn{color:var(--dn)}
 .ramp{height:8px;border-radius:2px;background:linear-gradient(90deg,#181A20,#3B2078 33%,#7C3AED 66%,#EDE9FE);margin:8px 0 4px}.ends{display:flex;justify-content:space-between}
-@media(max-width:860px){header{gap:8px;padding:8px}.ctl>.dim{display:none}.seg button{padding:0 10px}a.tog{min-height:44px}body{height:auto}main{grid-template-columns:minmax(0,1fr)}.plot{height:64vh}.domwrap{height:320px;flex:none}#status{margin-left:0}button{min-height:44px}.main{margin-left:0}.dompanel button{min-height:44px}}
+@media(max-width:860px){header{gap:8px;padding:8px}.ctl>.dim:not(#bigu){display:none}.seg button{padding:0 10px}a.tog{min-height:44px}body{height:auto}main{grid-template-columns:minmax(0,1fr)}.plot{height:64vh}.domwrap{height:320px;flex:none}#status{margin-left:0}button{min-height:44px}.main{margin-left:0}.dompanel button{min-height:44px}}
 </style></head><body>
 <header><div class="quote"><div><b id="price">–</b><span id="spread" class="dim"></span></div><div id="name" class="dim"></div></div>
 <div id="market" class="seg" role="group" aria-label="Market"></div>
 <div class="ctl"><span class="dim">Candle</span><div id="tf" class="seg" role="group" aria-label="Candle length"></div></div>
 <div class="ctl"><span class="dim">Price row $</span><div id="row" class="seg" role="group" aria-label="Price row size"></div></div>
-<div class="ctl"><button id="heat" class="tog" type="button">Heatmap</button><button id="labels" class="tog" type="button">Labels</button></div>
+<div class="ctl"><button id="heat" class="tog" type="button">Heatmap</button><button id="labels" class="tog" type="button">Labels</button><button id="bubbles" class="tog" type="button">Bubbles</button></div>
+<div class="ctl" id="bigc"><span class="dim" id="bigu">Bubbles from</span><div id="big" class="seg" role="group" aria-label="Smallest order shown as a bubble"></div></div>
 <div class="ctl"><button id="detail" class="tog" type="button">Numbers</button><button id="overview" class="tog" type="button">Overview</button></div>
 <a id="jl" class="tog" href="/trade/flow/journal.html">Journal and bot</a><button id="open" class="main" type="button">Plan a trade</button><div id="status" role="status"><i></i><span>Connecting</span></div></header>
 <main><div class="plot"><canvas id="chart" aria-label="Footprint chart"></canvas><div id="tip" hidden></div></div>
 <aside><section class="dompanel"><div class="ctl"><h2>Order book (DOM)</h2><div id="domrow" class="seg" role="group" aria-label="Order book row size"></div></div><div class="domwrap"><canvas id="dom" aria-label="Order book ladder"></canvas></div><div class="bar"><i id="bal"></i></div><div id="balt" class="dim"></div></section>
 <section><h2>Right now</h2><div id="now">Loading</div><div id="nowd" class="dim"></div><ul id="recent"></ul><p id="none" class="dim">No labels yet</p><p class="dim">Do not trade these labels by themselves: in our test on 2020–2026 prices they lost money after costs.</p></section>
 <section id="opt"><h2>BTC options (Deribit)</h2><dl id="lv"></dl><h2 class="gap">Options pressure, last 12 hours</h2><canvas id="press" role="img" aria-label="Options pressure line"></canvas><div id="pressd" class="dim"></div></section>
-<section id="read"><h2>How to read</h2><div class="ramp"></div><div class="ends dim"><span>Few waiting orders</span><span>Many</span></div><p class="dim">Each cell: sold on the left, bought on the right. Orange box: most traded price. Heatmap starts when this page opens.</p></section></aside></main>
+<section id="read"><h2>How to read</h2><div class="ramp"></div><div class="ends dim"><span>Few waiting orders</span><span>Many</span></div><p class="dim">Each cell: sold on the left, bought on the right. Orange box: most traded price. Heatmap starts when this page opens. Bubble: one big market order, green bought, red sold, bigger means larger. Auto shows the 60 largest on screen.</p></section></aside></main>
 <iframe id="jf" title="Journal and practice bot" hidden></iframe>
 <dialog id="plan" aria-labelledby="pt"><form method="dialog"><div class="ctl top"><h1 id="pt">Plan a trade</h1><button class="tog" value="close">Close</button></div>
 <p class="warn">Use a demo account. Nothing on this screen has been shown to make money yet.</p>
