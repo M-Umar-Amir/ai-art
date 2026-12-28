@@ -25,6 +25,9 @@ require.cache[require.resolve('./store')].exports = { ...store, db: () => redis 
 const ask = require('./ask');
 const versions = require('./versions');
 const NOW = Date.UTC(2026, 11, 14, 10);
+// The clock starts at NOW and keeps running, so views and alerts set at NOW do not expire as the real date moves on.
+const realNow = Date.now, clockShift = NOW - realNow();
+Date.now = () => realNow() + clockShift;
 const noPhone = async () => ({ sent: 0, phones: 0 });
 const priceIs = (v) => async () => ({ price: v, candles: [] });
 

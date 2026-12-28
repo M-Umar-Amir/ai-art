@@ -2,6 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 process.env.TV_HOOK_ON = '1';   // the older tests below check the 2-minute mode
+// Only the handler is tested, with its own stand-ins; Vercel's package does nothing outside Vercel and need not be installed here.
+const Module = require('node:module'), load = Module._load;
+Module._load = function (id, ...rest) { return id === '@vercel/functions' ? { metric() {}, waitUntil() {} } : load.call(this, id, ...rest); };
 const { handler } = require('./tvhook');
 
 function fakeRes() { const r = { code: 0, body: null, headers: {} }; r.setHeader = (k, v) => { r.headers[k] = v; }; r.status = (c) => { r.code = c; return r; }; r.json = (b) => { r.body = b; return r; }; return r; }

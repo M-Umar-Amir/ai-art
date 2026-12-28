@@ -6,7 +6,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Own request budget, shared by both markets: Binance allows 2,400 weight a minute, we stay under half so two tabs are safe.
 const spent = []; let blockedUntil = 0;
-async function get(path, params, weight = 20, cap = 1000) {
+export async function get(path, params, weight = 20, cap = 1000) {
   for (;;) {
     const now = Date.now();
     while (spent.length && spent[0].t < now - 60000) spent.shift();

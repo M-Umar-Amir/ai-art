@@ -3,6 +3,9 @@
 // In-memory store and stand-in Tradepedia reads; the real learn.js and rulebook.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// The signals below are from 5 December 2026 and the learner drops running signals after 21 days, so the clock starts the day after.
+const realNow = Date.now, clockShift = Date.UTC(2026, 11, 6, 10) - realNow();
+Date.now = () => realNow() + clockShift;
 
 // ---- an in-memory Redis with the calls the learner uses ----
 const mem = new Map();

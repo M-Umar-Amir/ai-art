@@ -11,7 +11,7 @@ const RAMP = Array.from({ length: 256 }, (_, i) => {
 });
 
 export class FlowChart extends FootprintChart {
-  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, orders: [], showOrders: true, orderMin: 0, orderUnit: 1, price: null, tf: 60000 };
+  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, orders: [], showOrders: true, orderMin: 0, orderUnit: 1, zones: [], price: null, tf: 60000 };
   off = document.createElement("canvas");
 
   update(candles, row, { decimals, reset = false }) {
@@ -85,6 +85,7 @@ export class FlowChart extends FootprintChart {
   drawProfile(plotW, plotH) {
     super.drawProfile(plotW, plotH);
     this.drawOrders(plotW, plotH);
+    this.drawZones(plotW, plotH);
     this.drawLevels(plotW, plotH);
     if (this.extra.showLabels) this.drawLabels(plotW, plotH);
   }
@@ -118,6 +119,20 @@ export class FlowChart extends FootprintChart {
     if (x > this.plotWidth()) return null;
     for (let i = (this.bubbles?.length ?? 0) - 1; i >= 0; i--) { const b = this.bubbles[i]; if (Math.hypot(b.x - x, b.y - y) <= Math.max(b.r, 6)) return b.o; }
     return null;
+  }
+  /** Yesterday's zones: dashed lines named on the right. The nearest one above and below the screen gets an arrow. */
+  drawZones(plotW, plotH) {
+    const { ctx } = this, all = (this.extra.zones ?? []).map((z) => ({ ...z, y: yOf(this.view, z.price, plotH) })).sort((a, b) => a.y - b.y); if (!all.length) return;
+    const ZONE = "#56B4F0", H = 18, up = all.filter((z) => z.y < 0).at(-1), dn = all.find((z) => z.y > plotH), inside = all.filter((z) => z.y >= 0 && z.y <= plotH);
+    const f = (n) => n.toLocaleString("en-US", { minimumFractionDigits: this.decimals, maximumFractionDigits: this.decimals });
+    ctx.save(); ctx.strokeStyle = ZONE; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+    for (const z of inside) { ctx.beginPath(); ctx.moveTo(0, z.y); ctx.lineTo(plotW, z.y); ctx.stroke(); }
+    ctx.setLineDash([]); ctx.font = "600 11px Plex, sans-serif"; ctx.textAlign = "left";
+    const chips = [up && { s: `↑ ${up.name} ${f(up.price)}`, y: 0 }, ...inside.map((z) => ({ s: `${z.name} ${f(z.price)}`, y: z.y })), dn && { s: `↓ ${dn.name} ${f(dn.price)}`, y: plotH }].filter(Boolean);
+    let y = H / 2 + 4; for (const c of chips) { c.y = Math.max(c.y, y); y = c.y + H + 2; }
+    y = plotH - H / 2 - 4; for (const c of chips.reverse()) { c.y = Math.min(c.y, y); y = c.y - H - 2; }
+    for (const c of chips) { const w = ctx.measureText(c.s).width + 12, x = plotW - w - 4; ctx.fillStyle = ZONE; ctx.fillRect(x, c.y - H / 2, w, H); ctx.fillStyle = this.opts.theme.background; ctx.fillText(c.s, x + 6, c.y + 0.5); }
+    ctx.restore();
   }
   /** Option walls as named lines, only when they are inside the visible prices. */
   drawLevels(plotW, plotH) {

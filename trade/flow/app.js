@@ -7,6 +7,7 @@ import { formatVolume } from "./lib/view.js";
 import { Options } from "./options.js";
 import { plan, SPECS } from "./plan.js";
 import { api } from "./store.js";
+import { zones, listOf } from "./zones.js";
 import { toTimeframe, labelsFor, liveState } from "./core.js";
 
 const MARKETS = {
@@ -17,7 +18,7 @@ const TFS = { "1m": 60000, "5m": 300000, "15m": 900000 };
 const theme = { ...DARK, background: "#0B0E11", grid: "rgba(234,236,239,.07)", text: "#EAECEF", muted: "#929AA5", up: "#0ECB81", down: "#F6465D",
   ask: "#5FE3AE", bid: "#FF8E9C", imbalanceBuy: "#0ECB81", imbalanceSell: "#F6465D", poc: "#F0A83A", accent: "#A78BFA", accentFill: "#7C3AED", crosshair: "rgba(234,236,239,.4)", font: "11px Plex, sans-serif" };
 const $ = (id) => document.getElementById(id);
-const S = { market: "BTC", tf: "1m", heat: true, labels: true, bubbles: true, row: {}, dom: {}, big: {} };
+const S = { market: "BTC", tf: "1m", heat: true, labels: true, bubbles: true, zones: true, row: {}, dom: {}, big: {} };
 try { Object.assign(S, JSON.parse(localStorage.flow || "{}")); } catch {}
 if (!MARKETS[S.market]) S.market = "BTC"; if (!TFS[S.tf]) S.tf = "1m";
 const save = () => (localStorage.flow = JSON.stringify(S));
@@ -42,8 +43,9 @@ function controls() {
   segment("domrow", m.dom, S.dom[S.market] ?? m.domRow, (x) => (S.dom[S.market] = x));
   segment("big", ["Auto", ...m.big], S.big[S.market] ?? "Auto", (x) => (S.big[S.market] = x));
   $("bigu").textContent = `Bubbles from (${m.unit})`; $("bigc").hidden = !S.bubbles; $("bubbles").setAttribute("aria-pressed", String(S.bubbles));
-  $("heat").setAttribute("aria-pressed", String(S.heat)); $("labels").setAttribute("aria-pressed", String(S.labels));
+  $("zones").setAttribute("aria-pressed", String(S.zones)); $("heat").setAttribute("aria-pressed", String(S.heat)); $("labels").setAttribute("aria-pressed", String(S.labels));
 }
+$("zones").onclick = () => { S.zones = !S.zones; save(); controls(); };
 $("heat").onclick = () => { S.heat = !S.heat; save(); controls(); };
 $("bubbles").onclick = () => { S.bubbles = !S.bubbles; save(); controls(); };
 $("labels").onclick = () => { S.labels = !S.labels; save(); controls(); };
@@ -67,8 +69,9 @@ function tick() {
   for (const f of Object.values(feeds)) { f.flush(); f.trim(); }
   const tf = TFS[S.tf], row = S.row[S.market] ?? cfg.row, all = feed.candles(), cs = toTimeframe(all, tf, cfg.base, row);
   const q = feed.book.best();
+  const z = zones(cfg.symbol);
   const labels = labelsFor(cs.slice(0, -1)); // the last candle is still open
-  Object.assign(chart.extra, { heat: feed.heat, heatRow: cfg.base, showHeat: S.heat, showLabels: S.labels, labels, showOrders: S.bubbles, orders: feed.orders.all(), orderMin: cfg.big.includes(S.big[S.market]) ? S.big[S.market] : null, orderUnit: cfg.bigUnit, tf, price: cs.at(-1)?.close ?? null, levels: S.market === "BTC" ? levels() : [] });
+  Object.assign(chart.extra, { heat: feed.heat, heatRow: cfg.base, showHeat: S.heat, showLabels: S.labels, labels, showOrders: S.bubbles, orders: feed.orders.all(), orderMin: cfg.big.includes(S.big[S.market]) ? S.big[S.market] : null, orderUnit: cfg.bigUnit, tf, price: cs.at(-1)?.close ?? null, levels: S.market === "BTC" ? levels() : [], zones: S.zones && z ? listOf(z) : [] });
   if (cs.length) {
     chart.update(cs, row, { decimals: cfg.dec, reset });
     reset = false;
@@ -87,8 +90,18 @@ function tick() {
     a.append(i, l.text); b.textContent = `${clock(l.time)} · ${l.close.toFixed(cfg.dec)}`; li.append(a, b); return li;
   }));
   $("none").hidden = labels.length > 0;
+  zonePanel(z, last?.close);
   dom(cs.at(-1), q);
   optionsPanel();
+}
+/** Yesterday's zones from high to low, with the current price in its place between them. */
+function zonePanel(z, price) {
+  $("zd").textContent = !z || !price ? "" : `${price > z.vah ? "Price is above that day's value area: buyers lead." : price < z.val ? "Price is below that day's value area: sellers lead." : "Price is inside that day's value area: wait for an edge."} ${{ 1: "5-day value: rising.", "-1": "5-day value: falling.", 0: "5-day value: mixed." }[z.dir] ?? ""}`;
+  $("zh").textContent = z ? `Zones from ${new Date(z.from * 864e5).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}` : "Zones from the previous day";
+  const f = (n) => n.toLocaleString("en-US", { minimumFractionDigits: cfg.dec, maximumFractionDigits: cfg.dec });
+  const rows = z ? listOf(z).map((l) => [l.name, l.price, false]) : []; if (z && price) rows.push(["Price now", price, true]);
+  rows.sort((a, b) => b[1] - a[1]);
+  $("zl").replaceChildren(...(z ? rows : [["Loading candles", null]]).map(([a, p, now]) => { const d = document.createElement("div"), t = document.createElement("dt"), v = document.createElement("dd"); t.textContent = a; v.textContent = p === null ? "" : f(p); if (now) d.className = "now"; else if (p && price) { const s = document.createElement("span"); s.className = "dim"; s.textContent = ` ${p >= price ? "+" : "−"}${(Math.abs(p / price - 1) * 100).toFixed(2)}%`; v.append(s); } d.append(t, v); return d; }));
 }
 const usd = (n) => "$" + Math.round(n).toLocaleString("en-US");
 function levels() {
