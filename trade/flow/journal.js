@@ -1,18 +1,20 @@
-import { api } from "./store.js"; import { EVIDENCE } from "./evidence.js"; import { replay, needs, settle, value, MARKETS, TF, KINDS, DEFAULTS } from "./bot.js";
+import { api } from "./store.js"; import { EVIDENCE, ZONE_EVIDENCE } from "./evidence.js"; import { replay, needs, zoneNeeds, settle, value, MARKETS, TF, KINDS, DEFAULTS } from "./bot.js"; import { dayProfiles, dayOf } from "./zones.js";
 const $ = (id) => document.getElementById(id), el = (t, s, c) => { const e = document.createElement(t); if (s != null) e.textContent = s; if (c) e.className = c; return e; };
 const money = (n) => (n < 0 ? "−$" : "+$") + Math.abs(n).toFixed(2), day = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const KIND = { control: "Control", defense: "Defense", exhaustion: "Exhaustion", shift: "Shift" };
 let S, draft, who = "All", drawn = "";
 // ---- data: our one small record once, everything else from Binance's public candles in this browser ----
-let rec = null, bars = {}, last = {}, busy = false;
+let rec = null, bars = {}, days = {}, last = {}, busy = false;
 const klines = async (market, interval, startTime, limit) => { const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?${new URLSearchParams({ symbol: MARKETS[market].symbol, interval, startTime, limit })}`).catch(() => null); if (!r?.ok) throw new Error(`Binance prices did not load${r ? ` (${r.status})` : ""}`); return r.json(); };
 const candle = (x) => ({ openTime: x[0], closeTime: x[6] + 1, open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5], delta: 2 * x[9] - x[5] });
 async function refill() { // first time everything since the bot started, after that only the newest candles
   if (!rec.events.length) return;
   for (const { market, tf } of needs(rec.events).list) {
-    const k = market + "|" + tf, l = (bars[k] ??= []); let from = l.length ? l.at(-1).openTime : rec.events[0].t - 60 * TF[tf];
+    const k = market + "|" + tf, l = (bars[k] ??= []); let from = l.length ? l.at(-1).openTime : rec.events[0].t - 150 * TF[tf];
     for (;;) { const got = await klines(market, tf, from, 1000); for (const x of got) { const c = candle(x); if (l.length && l.at(-1).openTime === c.openTime) l[l.length - 1] = c; else l.push(c); } if (got.length < 1000) break; from = got.at(-1)[0] + TF[tf]; }
   }
+  const z = zoneNeeds(rec.events), now = Date.now(); // the zones rule needs yesterday's zones: 10 days back covers five trading days
+  for (const m in z) if (days[m]?.upto !== dayOf(MARKETS[m].symbol, now) - 1) days[m] = await dayProfiles(MARKETS[m].symbol, dayOf(MARKETS[m].symbol, z[m]) - 10, now);
 }
 async function own() { // the user's own open trades: did price touch the stop or the target?
   for (const t of rec.trades.filter((x) => !x.closed)) {
@@ -22,7 +24,7 @@ async function own() { // the user's own open trades: did price touch the stop o
   }
 }
 function build(error) {
-  const now = Date.now(), b = replay(rec.events, bars, now);
+  const now = Date.now(), b = replay(rec.events, bars, now, days);
   S = { ...b, error, at: now, started: rec.events.length > 0, evidence: EVIDENCE, kinds: KINDS, tfs: Object.keys(TF), markets: Object.keys(MARKETS), trades: [...b.trades, ...rec.trades.map((t) => (t.closed ? t : { ...t, open: value(t, last[t.market] ?? t.entry, now) }))] };
 }
 async function post(path, body) {
@@ -42,6 +44,7 @@ function form() {
   const box = (id, items, key, name, side) => $(id).replaceChildren(...items.map((x) => { const l = el("label", null, "c"), i = el("input"); i.type = "checkbox"; i.checked = draft[key].includes(x); i.onchange = () => { draft[key] = items.filter((y) => (y === x ? i.checked : draft[key].includes(y))); form(); }; l.append(i, el("span", name(x)), el("span", side(x), "dim")); return l; }));
   box("mk", S.markets, "markets", (x) => (x === "BTC" ? "Bitcoin" : x), () => "");
   box("kd", S.kinds, "kinds", (x) => KIND[x], (k) => (draft.markets.length ? draft.markets : S.markets).map((m) => { const e = S.evidence[`${m}:${draft.tf}:${k}`]; return e === undefined ? "" : `${m} ${money(e * 10)}`; }).filter(Boolean).join(" · "));
+  box("zn", S.markets, "zones", (x) => (x === "BTC" ? "Bitcoin" : x), (m) => money(ZONE_EVIDENCE[m] * 10));
 }
 $("f").onsubmit = (e) => { e.preventDefault(); act("settings", { ...draft, ...Object.fromEntries(["wallet", "risk", "dayLimit", "maxFall"].map((k) => [k, +$(k).value])) }, "Settings saved."); };
 $("go").onclick = () => act("settings", { on: !S.set.on });
@@ -53,7 +56,7 @@ const line = (name, l) => [name, { n: l.length }, { n: Math.round((100 * l.filte
 function draw() {
   const { set } = S, bot = S.trades.filter((t) => t.by === "bot"), open = bot.filter((t) => !t.closed), wk = weekOf(Date.now());
   const stale = !!S.error;
-  $("bs").textContent = stale ? `Prices are not updating${S.error ? ": " + S.error : ""}` : !set.on ? "Off" : open.length ? `In ${open.length} trade${open.length > 1 ? "s" : ""}` : `Watching ${set.markets.join(" and ")} for ${set.kinds.map((k) => KIND[k]).join(", ")} on ${set.tf} candles`;
+  $("bs").textContent = stale ? `Prices are not updating${S.error ? ": " + S.error : ""}` : !set.on ? "Off" : open.length ? `In ${open.length} trade${open.length > 1 ? "s" : ""}` : `Watching ${set.markets.join(" and ")} for ${set.kinds.map((k) => KIND[k]).join(", ")} on ${set.tf} candles${set.zones?.length ? `, and ${set.zones.join(" and ")} at yesterday's zones on 1h candles` : ""}`;
   $("go").disabled = false; $("go").textContent = set.on ? "Stop bot" : "Start bot"; $("go").className = set.on ? "" : "main";
   const week = bot.filter((t) => t.closed >= wk).reduce((s, t) => s + t.result, 0), limit = (S.equity - S.today) * set.dayLimit / 100, used = Math.max(0, -S.today);
   $("stats").replaceChildren(...[["Practice wallet", "$" + S.equity.toFixed(2)], ["Closed this week", money(week)], ["Today", money(S.today), used / limit, `Limit −$${limit.toFixed(2)}`], ["Fall from best", "$" + Math.max(0, S.peak - S.equity).toFixed(2), (S.peak - S.equity) / (S.peak * set.maxFall / 100), `Limit $${(S.peak * set.maxFall / 100).toFixed(2)}`]].map(([a, b, m, note]) => { const d = el("div"); d.append(el("h3", a), el("b", b)); if (note) { const r = el("div", null, "meter"), i = el("i"); i.style.width = Math.min(100, Math.max(0, m * 100)) + "%"; r.append(i); d.append(el("span", note, "dim"), r); } return d; }));
@@ -83,7 +86,7 @@ function draw() {
 function fix(t) { $("amt").value = t.result; $("fix").showModal(); $("fix").onclose = () => { if ($("fix").returnValue === "yes" && $("amt").value !== "") act("result", { id: t.id, dollars: +$("amt").value }); $("fix").returnValue = ""; }; }
 async function load() {
   if (busy) return; busy = true; let error = null;
-  try { rec ??= await api("flow"); try { await refill(); await own(); } catch (e) { error = e.message; } const first = !S; build(error); if (first) { draft = structuredClone(S.set); delete draft.on; for (const k of ["wallet", "risk", "dayLimit", "maxFall"]) $(k).value = S.set[k]; form(); } draw(); }
+  try { rec ??= await api("flow"); try { await refill(); await own(); } catch (e) { error = e.message; } const first = !S; build(error); if (first) { draft = structuredClone(S.set); draft.zones ??= []; delete draft.on; for (const k of ["wallet", "risk", "dayLimit", "maxFall"]) $(k).value = S.set[k]; form(); } draw(); }
   catch (e) { $("bs").textContent = e.message + "."; $("go").disabled = true; }
   finally { busy = false; }
 }

@@ -8,13 +8,13 @@ import { Options } from "./options.js";
 import { plan, SPECS } from "./plan.js";
 import { api } from "./store.js";
 import { zones, listOf } from "./zones.js";
-import { toTimeframe, labelsFor, liveState } from "./core.js";
+import { toTimeframe, hourly, labelsFor, liveState } from "./core.js";
 
 const MARKETS = {
   BTC: { symbol: "BTCUSDT", name: "Bitcoin", unit: "BTC", base: 5, rows: [5, 10, 25, 50], row: 10, dec: 1, half: 96, dom: [1, 5, 10], domRow: 5, big: [5, 10, 25, 50], bigUnit: 10 },
   Gold: { symbol: "XAUUSDT", name: "Gold", unit: "oz", base: 0.5, rows: [0.5, 1, 2, 5], row: 0.5, dec: 2, half: 72, dom: [0.1, 0.5, 1], domRow: 0.5, big: [10, 25, 50, 100], bigUnit: 25 },
 };
-const TFS = { "1m": 60000, "5m": 300000, "15m": 900000 };
+const TFS = { "1m": 60000, "5m": 300000, "15m": 900000, "1h": 3600000 };
 const theme = { ...DARK, background: "#0B0E11", grid: "rgba(234,236,239,.07)", text: "#EAECEF", muted: "#929AA5", up: "#0ECB81", down: "#F6465D",
   ask: "#5FE3AE", bid: "#FF8E9C", imbalanceBuy: "#0ECB81", imbalanceSell: "#F6465D", poc: "#F0A83A", accent: "#A78BFA", accentFill: "#7C3AED", crosshair: "rgba(234,236,239,.4)", font: "11px Plex, sans-serif" };
 const $ = (id) => document.getElementById(id);
@@ -67,7 +67,7 @@ function start() {
 function tick() {
   if (!feed) return;
   for (const f of Object.values(feeds)) { f.flush(); f.trim(); }
-  const tf = TFS[S.tf], row = S.row[S.market] ?? cfg.row, all = feed.candles(), cs = toTimeframe(all, tf, cfg.base, row);
+  const tf = TFS[S.tf], row = S.row[S.market] ?? cfg.row, all = feed.candles(), cs = tf === 36e5 ? hourly(feed.hours, all, cfg.base, row) : toTimeframe(all, tf, cfg.base, row);
   const q = feed.book.best();
   const z = zones(cfg.symbol);
   const labels = labelsFor(cs.slice(0, -1)); // the last candle is still open
@@ -87,7 +87,7 @@ function tick() {
   $("recent").replaceChildren(...labels.slice(S.market === "BTC" ? -3 : -6).reverse().map((l) => {
     const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span"), i = document.createElement("i");
     i.className = l.dir > 0 ? "up" : "dn"; i.textContent = l.dir > 0 ? "▲" : "▼";
-    a.append(i, l.text); b.textContent = `${clock(l.time)} · ${l.close.toFixed(cfg.dec)}`; li.append(a, b); return li;
+    a.append(i, l.text); b.textContent = `${when(l.time)} · ${l.close.toFixed(cfg.dec)}`; li.append(a, b); return li;
   }));
   $("none").hidden = labels.length > 0;
   zonePanel(z, last?.close);
@@ -156,7 +156,7 @@ $("open").onclick = () => {
   planOut(); $("plan").showModal();
 };
 for (const id of ["pw", "pr", "ps", "pg"]) $(id).oninput = planOut;
-const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), when = (t) => (S.tf === "1h" ? new Date(t).toLocaleDateString("en-GB", { weekday: "short" }) + " " : "") + clock(t);
 
 const dc = $("dom");
 function dom(candle, q) {
@@ -174,7 +174,7 @@ function dom(candle, q) {
 function hover(info) {
   const t = $("tip"); if (!info) { t.hidden = true; return; }
   const c = info.candle, l = chart.extra.labels.find((x) => x.time === c.openTime), f = (n) => n.toFixed(cfg.dec);
-  const lines = [[`${clock(c.openTime)}${l && S.labels ? " · " + l.text : ""}`], ["Open / close", `${f(c.open)} / ${f(c.close)}`], ["High / low", `${f(c.high)} / ${f(c.low)}`],
+  const lines = [[`${when(c.openTime)}${l && S.labels ? " · " + l.text : ""}`], ["Open / close", `${f(c.open)} / ${f(c.close)}`], ["High / low", `${f(c.high)} / ${f(c.low)}`],
     ["Volume", `${formatVolume(c.volume)} ${cfg.unit}`], ["Delta", `${c.delta > 0 ? "+" : ""}${formatVolume(c.delta)}`]];
   if (info.level) lines.push([`At ${info.level.price}`, `${formatVolume(info.level.bid)} sold, ${formatVolume(info.level.ask)} bought`]);
   const o = chart.orderAt(info.x, info.y);

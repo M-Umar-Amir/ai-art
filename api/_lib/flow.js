@@ -20,12 +20,13 @@ const act = {
     if (!['15m', '1h'].includes(s.tf)) return 'Unknown candle length';
     if (!some(s.kinds, KINDS)) return 'Choose at least one signal';
     if (!some(s.markets, MARKETS)) return 'Choose at least one market';
+    const zones = s.zones ?? []; if (zones.length !== 0 && !some(zones, MARKETS)) return 'Unknown market for the zones rule';
     if (d.events.length >= MAX_EVENTS) return 'Too many changes stored';
     const { risk, dayLimit, maxFall, wallet, tf, kinds, markets } = s;
-    d.events.push({ t: now, set: { on: s.on === true, risk, dayLimit, maxFall, wallet, tf, kinds, markets }, ...(b.keep === true ? { keep: true } : {}) });
+    d.events.push({ t: now, set: { on: s.on === true, risk, dayLimit, maxFall, wallet, tf, kinds, markets, zones }, ...(b.keep === true ? { keep: true } : {}) });
   },
   closebot(d, b, now) {
-    if (!/^(BTC|Gold)-\d{13}$/.test(String(b.id)) || !num(b.price, 1, 1e7)) return 'Trade not found';
+    if (!/^(BTC|Gold)-\d{13}(-z)?$/.test(String(b.id)) || !num(b.price, 1, 1e7)) return 'Trade not found';
     if (d.events.some((e) => e.close === b.id)) return 'Already closed';
     if (d.events.length >= MAX_EVENTS) return 'Too many changes stored';
     d.events.push({ t: now, close: b.id, price: b.price });

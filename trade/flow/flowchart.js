@@ -170,7 +170,7 @@ export class FlowChart extends FootprintChart {
     for (let i = from; i <= to; i++) {
       const x = xOf(v, i) + v.candleWidth / 2;
       if (i % every || x < 20 || x > plotW - 20) continue;
-      ctx.fillText(new Date(this.candles[i].openTime).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), x, this.height - 11);
+      ctx.fillText(new Date(this.candles[i].openTime).toLocaleString("en-GB", { ...(this.extra.tf >= 36e5 ? { weekday: "short" } : {}), hour: "2-digit", minute: "2-digit" }).replace(",", ""), x, this.height - 11);
     }
   }
   drawCrosshair(plotW, plotH) {

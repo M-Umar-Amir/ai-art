@@ -21,10 +21,15 @@ export async function get(path, params, weight = 20, cap = 1000) {
 }
 const trade = (x) => ({ id: x.a, time: x.T, price: +x.p, qty: +x.q, isBuyerMaker: x.m });
 
+const plain = (x, ms) => {
+  const buy = +x[9], volume = +x[5], delta = 2 * buy - volume;
+  return { openTime: x[0], closeTime: x[0] + ms, open: +x[1], high: +x[2], low: +x[3], close: +x[4], levels: [], poc: NaN, volume, buyVolume: buy, sellVolume: volume - buy, delta, minDelta: Math.min(0, delta), maxDelta: Math.max(0, delta), trades: x[8] };
+};
+
 export class Feed {
   /** `turn`: resolves when this market may load its trade history (the open market goes first). */
   constructor(cfg, turn = Promise.resolve()) {
-    Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, gaps: 0, prepended: 0, orders: new Orders(cfg.big[0]) });
+    Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, hours: [], gaps: 0, prepended: 0, orders: new Orders(cfg.big[0]) });
     this.status = { trades: "connecting", book: "connecting", history: "waiting" };
     this.open("trades", `market/ws/${cfg.symbol.toLowerCase()}@aggTrade`, 90000, (m) => this.onTrade(m));
     this.open("book", `public/ws/${cfg.symbol.toLowerCase()}@depth@500ms`, 10000, (m) => this.onBook(m), () => { this.book.reset(); this.syncBook(); });
@@ -60,7 +65,7 @@ export class Feed {
 
   onTrade(m) {
     this.pending.push(trade(m));
-    if (this.lastId === null) { this.firstId = m.a; this.lastId = m.a - 1; this.loadBars(); this.history(); }
+    if (this.lastId === null) { this.firstId = m.a; this.lastId = m.a - 1; this.loadBars(); this.loadHours(); this.history(); }
   }
   add(list) { this.orders.add(list); if (list.length) this.base = joinCandles(this.base, buildFootprint(list, { timeframe: 60000, rowSize: this.cfg.base }), this.cfg.base); }
   /** Move received trades into candles; missing ids are fetched first so no volume is lost. */
@@ -84,15 +89,18 @@ export class Feed {
     } catch { await sleep(3000); }
     this.filling = false;
   }
+  /** Finished one-hour candles (about 3 weeks) for the 1h chart: the minute candles only reach back 16 hours. */
+  async loadHours() {
+    for (let n = 0; n < 5 && !this.dead; n++) {
+      try { const k = await get("klines", { symbol: this.cfg.symbol, interval: "1h", limit: 499 }, 2), now = Date.now(); this.hours = k.filter((x) => x[6] < now && +x[5] > 0).map((x) => plain(x, 36e5)); return; } catch { await sleep(3000); }
+    }
+  }
   /** Plain one-minute candles with delta (no price rows) for the time before the trade history. */
   async loadBars() {
     for (let n = 0; n < 5 && !this.dead; n++) {
       try {
         const k = await get("klines", { symbol: this.cfg.symbol, interval: "1m", limit: 1000 }, 5), now = Date.now();
-        this.bars = k.filter((x) => x[6] < now && +x[5] > 0).map((x) => {
-          const buy = +x[9], volume = +x[5], delta = 2 * buy - volume;
-          return { openTime: x[0], closeTime: x[0] + 60000, open: +x[1], high: +x[2], low: +x[3], close: +x[4], levels: [], poc: NaN, volume, buyVolume: buy, sellVolume: volume - buy, delta, minDelta: Math.min(0, delta), maxDelta: Math.max(0, delta), trades: x[8] };
-        });
+        this.bars = k.filter((x) => x[6] < now && +x[5] > 0).map((x) => plain(x, 60000));
         return;
       } catch { await sleep(3000); }
     }
@@ -103,7 +111,7 @@ export class Feed {
     const has = b.length > 1 && this.bars.some((x) => x.openTime === b[0].openTime);
     return this.bars.filter((x) => x.openTime < b[0].openTime || (has && x.openTime === b[0].openTime)).concat(has ? b.slice(1) : b);
   }
-  trim() { if (this.base.length > 1440) { this.base = this.base.slice(-1200); this.bars = []; this.orders.trim(this.base[0].openTime); } }
+  trim() { if (this.base.length > 1440) { this.base = this.base.slice(-1200); this.bars = []; this.loadHours(); this.orders.trim(this.base[0].openTime); } }
   async history() {
     await Promise.race([this.turn, new Promise((r) => (this.now = r))]);
     const STEP = 4, MAX = 100;
