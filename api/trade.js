@@ -577,6 +577,7 @@ module.exports = async (req, res) => {
     if (who === 'approver') {
       if (req.method === 'GET') {
         if (op === 'state') return await state(res);
+        if (op === 'one') return res.status(200).json({ report: await require('./_lib/one').read() });   // the Bot tab (29 Dec)
         if (op === 'chart') return await chart(res, req.query);
         if (op === 'insights') return await insights(res, req.query);
         if (op === 'tpsignals') return await tpSignals(res, req.query);
@@ -588,6 +589,7 @@ module.exports = async (req, res) => {
         if (op === 'ask-list') return res.status(200).json({ ...(await ask.today()), test: await ask.lastTest(), phones: (await ask.phones()).map((p) => ({ id: p.id, label: p.label, at: p.at })), ready: !!ask.vapid() });
       } else if (req.method === 'POST') {
         if (op === 'push-sub') return res.status(200).json(await ask.subscribe(b.sub, b.label));
+        if (op === 'one-test') { const sent = await ask.sendAll({ title: 'Trade Desk test', body: 'Alerts work on this phone.', tag: 'one-test', data: { url: '/trade?tab=settings' } }); return res.status(200).json({ sent: (sent && sent.sent) || 0 }); }
         if (op === 'push-unsub') return res.status(200).json(await ask.unsubscribe(b.endpoint));
         if (op === 'notif-level') return res.status(200).json(await require('./_lib/notify').setConfig(b));
         if (op === 'notif-latest') return res.status(200).json(await require('./_lib/notify').sendLatest(5));
@@ -608,6 +610,8 @@ module.exports = async (req, res) => {
         if (op === 'paper-reset') return await paperReset(res, b);
       }
     } else if (req.method === 'POST') {
+      // EpicalOne.mq5 (29 Dec): a one-way report. The answer carries nothing and the EA ignores it
+      if (op === 'one') return res.status(200).json({ ok: typeof b.rep === 'string' && await require('./_lib/one').store(b.rep, Date.now(), ask.sendAll) });
       if (op === 'ea-sync') return await eaSync(req, res, b);
       if (op === 'ea-report') return await eaReport(res, b);
       // the Superbot mirror EA (19 Dec, SuperbotMirror.mq5): read-only copy of the Superbot's trades and pullback orders

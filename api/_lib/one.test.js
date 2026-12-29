@@ -1,0 +1,22 @@
+const assert = require('assert');
+const mem = new Map(); require('./store').db = () => ({ get: async (k) => mem.get(k) ?? null, set: async (k, v) => { mem.set(k, v); } });
+const one = require('./one');
+const acc = (status = 'running', login = 7) => `ACC|EO 1.00|${login}|XM-Demo|USD|2010.50|2005.00|1900|100|${status}|-0.52|1.10|-2.30|1.75|3/5/6/15/4|big:1 dip:0.5 open:0.5 will:0.5|demo`;
+const pos = 'POS|11|eo-BTC-big-1791417600|BTCUSD|BUY|0.01|90000|88000|-5.50|1791417600';
+const deal = (d, pl) => `DEAL|${d}|${d}|eo-NASDAQ-will-1791417600|US100Cash|SELL|0.1|30000|29900|${pl}|1791430000|tp`;
+(async () => {
+  const now = 1791431000000, sent = [], send = async (a) => { sent.push(a); };
+  const r = one.parse([acc(), pos, deal(1, 9.7), 'SKIP|eo-ETH-big-1791417600|weekend|1791417700'].join('\n'), now);
+  assert.deepStrictEqual(r.now, { day: -0.52, week: 1.1, fall: -2.3, risk: 1.75 });
+  assert.deepStrictEqual(r.limits, { dayStop: 3, dayClose: 5, weekStop: 6, maxFall: 15, openRisk: 4 });
+  assert.deepStrictEqual(r.rules, { big: 1, dip: 0.5, open: 0.5, will: 0.5 });
+  assert.strictEqual(r.real, false); assert.strictEqual(r.pos[0].rule, 'big'); assert.strictEqual(r.pos[0].mk, 'BTC'); assert.strictEqual(r.deals[0].rule, 'will'); assert.strictEqual(r.skips[0].mk, 'ETH');
+  assert.strictEqual(one.parse('nonsense'), null); assert.strictEqual(await one.store('nonsense', now, send), false);
+  await one.store([acc(), pos].join('\n'), now, send); assert.strictEqual(sent.length, 0, 'the first report is quiet');
+  await one.store([acc(), pos, deal(2, -12.34)].join('\n'), now + 60000, send); assert.strictEqual(sent.length, 1); assert.match(sent[0].title, /Closed US100Cash: −\$12\.34/);
+  await one.store([acc(), pos, deal(2, -12.34)].join('\n'), now + 120000, send); assert.strictEqual(sent.length, 1, 'once each');
+  await one.store([acc('day loss limit'), deal(2, -12.34)].join('\n'), now + 180000, send); assert.match(sent[1].title, /stopped/);
+  await one.store([acc('running', 8), pos].join('\n'), now + 240000, send); assert.strictEqual(sent.length, 2, 'another account is quiet');
+  assert.ok(!/[<>]/.test(JSON.stringify(one.parse([acc(), 'POS|1|eo-BTC-big-1|<img>|BUY|1|1|1|1|1'].join('\n'), now).pos)), 'no markup gets in');
+  console.log('one.test.js ok');
+})().catch((e) => { console.error(e); process.exit(1); });

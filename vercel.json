@@ -20,52 +20,14 @@
     }
   ],
   "functions": {
-    "api/trade-poll.mjs": {
-      "experimentalTriggers": [
-        {
-          "type": "schedule/v1beta"
-        }
-      ],
-      "maxDuration": 300
-    },
     "api/trade.js": {
       "maxDuration": 300
-    },
-    "api/trade-exp-poll.mjs": {
-      "experimentalTriggers": [
-        {
-          "type": "schedule/v1beta"
-        }
-      ],
-      "maxDuration": 300
-    },
-    "api/tv-watch.mjs": {
-      "experimentalTriggers": [
-        {
-          "type": "schedule/v1beta"
-        }
-      ],
-      "maxDuration": 600
     },
     "api/trade-exp.js": {
       "maxDuration": 300
     },
     "api/brand-ai.js": {
       "maxDuration": 300
-    }
-  },
-  "schedules": {
-    "tv-watch": {
-      "schedule": "*/5 * * * *",
-      "function": "api/tv-watch"
-    },
-    "trade-poll": {
-      "schedule": "20 * * * *",
-      "function": "api/trade-poll"
-    },
-    "trade-exp": {
-      "schedule": "20 * * * *",
-      "function": "api/trade-exp-poll"
     }
   }
 }
