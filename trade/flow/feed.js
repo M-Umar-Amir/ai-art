@@ -4,9 +4,9 @@ import { Book, Orders, joinCandles } from "./core.js";
 const REST = "https://fapi.binance.com/fapi/v1/", WS = "wss://fstream.binance.com/";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Own request budget, shared by both markets: Binance allows 2,400 weight a minute, we stay under half so two tabs are safe.
+// Own request budget, shared by all markets: Binance allows 2,400 weight a minute. Trade history may use 600 of our 1,400, so a newly opened market never waits for it.
 const spent = []; let blockedUntil = 0;
-export async function get(path, params, weight = 20, cap = 1000) {
+export async function get(path, params, weight = 20, cap = 1400) {
   for (;;) {
     const now = Date.now();
     while (spent.length && spent[0].t < now - 60000) spent.shift();
@@ -31,6 +31,7 @@ export class Feed {
   constructor(cfg, turn = Promise.resolve()) {
     Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, hours: [], old: {}, gaps: 0, prepended: 0, orders: new Orders(cfg.big[0]) });
     this.status = { trades: "connecting", book: "connecting", history: "waiting" };
+    this.loadBars(); this.loadHours(); // candles at once: a quiet market can take a while to send its first trade
     this.open("trades", `market/ws/${cfg.symbol.toLowerCase()}@aggTrade`, 90000, (m) => this.onTrade(m));
     this.open("book", `public/ws/${cfg.symbol.toLowerCase()}@depth@500ms`, 10000, (m) => this.onBook(m), () => { this.book.reset(); this.syncBook(); });
   }
@@ -112,7 +113,7 @@ export class Feed {
   }
   /** Whole list: plain candles first, then candles built from trades. The first trade-built one is partial. */
   candles() {
-    const b = this.base; if (!b.length || !this.bars.length) return b;
+    const b = this.base; if (!b.length) return this.bars; if (!this.bars.length) return b;
     const has = b.length > 1 && this.bars.some((x) => x.openTime === b[0].openTime);
     return this.bars.filter((x) => x.openTime < b[0].openTime || (has && x.openTime === b[0].openTime)).concat(has ? b.slice(1) : b);
   }
@@ -121,10 +122,11 @@ export class Feed {
     await Promise.race([this.turn, new Promise((r) => (this.now = r))]);
     const STEP = 4, MAX = 100;
     for (let calls = 0; calls < MAX && !this.dead; ) {
+      if (this.idle) { this.status.history = "waiting"; await sleep(1000); continue; } // another market is on screen: it goes first
       this.status.history = `loading ${Math.round((calls / MAX) * 100)}%`;
       const hi = this.firstId, lo = Math.max(1, hi - STEP * 1000);
       try {
-        const parts = await Promise.all(Array.from({ length: STEP }, (_, i) => get("aggTrades", { symbol: this.cfg.symbol, fromId: lo + i * 1000, limit: 1000 }, 20, 800)));
+        const parts = await Promise.all(Array.from({ length: STEP }, (_, i) => get("aggTrades", { symbol: this.cfg.symbol, fromId: lo + i * 1000, limit: 1000 }, 20, 600)));
         const list = parts.flat().map(trade).filter((t) => t.id < hi);
         if (list.length !== hi - lo) throw new Error("history has holes");
         if (this.dead) return;

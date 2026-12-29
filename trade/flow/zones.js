@@ -2,11 +2,11 @@
 import { get } from "./feed.js";
 import { bigMinutes, BIG } from "./bubblerule.js";
 const DAY = 864e5, HOUR = 36e5, BIN = Math.log(1.0005);
-const isMetal = (symbol) => symbol === "XAUUSDT" || symbol === "XAGUSDT";
-/** Trading day number. Bitcoin's day starts 00:00 UTC, gold's and silver's 22:00 UTC. */
-export const dayOf = (symbol, t) => Math.floor((t + (isMetal(symbol) ? 2 * HOUR : 0)) / DAY);
-/** Metals weekend, Friday 22:00 to Sunday 23:00 UTC: thin trading that would distort the zones. */
-export const closed = (symbol, t) => { if (!isMetal(symbol)) return false; const h = (t / HOUR + 72) % 168; return h >= 118 && h < 167; };
+import { rests } from "./markets.js";
+/** Trading day number. A coin's day starts 00:00 UTC, every other market's 22:00 UTC. */
+export const dayOf = (symbol, t) => Math.floor((t + (rests(symbol) ? 2 * HOUR : 0)) / DAY);
+/** The weekend of everything but coins, Friday 22:00 to Sunday 23:00 UTC: thin trading that would distort the zones. */
+export const closed = (symbol, t) => { if (!rests(symbol)) return false; const h = (t / HOUR + 72) % 168; return h >= 118 && h < 167; };
 
 /** One finished day from one-minute rows [time, open, high, low, close, volume]. */
 export function profile(rows) {
@@ -50,7 +50,7 @@ export async function dayProfiles(symbol, fromDay, now = Date.now(), fetchRows =
   if (!miss.length) break;
   try {
     for (let i = 0; i < miss.length; i += 6) { const got = await Promise.allSettled(miss.slice(i, i + 6).map(async (d) => {
-      const start = d * DAY - (isMetal(symbol) ? 2 * HOUR : 0); let open = 0; for (let t = start; t < start + DAY; t += HOUR) if (!closed(symbol, t)) open += 60;
+      const start = d * DAY - (rests(symbol) ? 2 * HOUR : 0); let open = 0; for (let t = start; t < start + DAY; t += HOUR) if (!closed(symbol, t)) open += 60;
       if (!open) return void (kept[d] = null);
       const rows = (await fetchRows(symbol, start, start + DAY)).filter((r) => !closed(symbol, r[0])); if (rows.length < open * 0.98) throw new Error("Binance candles are missing");
       const { hi, lo, vah, val, poc } = profile(rows); fresh[d] = rows; kept[d] = { day: d, hi, lo, vah, val, poc, vol: rows.reduce((s, r) => s + r[5], 0), min: rows.length };
@@ -67,7 +67,7 @@ const today = {};
 /** Today's big minutes so far, finished minutes only. Asks the exchange for new minutes at most once every 20 seconds. */
 export async function todayBig(symbol, days, now = Date.now()) {
   const day = dayOf(symbol, now); let s = today[symbol]; if (s?.day !== day) s = today[symbol] = { day, rows: [], at: 0 };
-  if (now - s.at > 20000) { s.at = now; const from = s.rows.length ? s.rows.at(-1)[0] + 6e4 : day * DAY - (isMetal(symbol) ? 2 * HOUR : 0); try { if (from + 6e4 <= now) for (const r of await minutes(symbol, from, now)) if (r[0] + 6e4 <= now && r[0] > (s.rows.at(-1)?.[0] ?? 0)) s.rows.push(r); } catch (e) { s.at = 0; throw e; } }
+  if (now - s.at > 20000) { s.at = now; const from = s.rows.length ? s.rows.at(-1)[0] + 6e4 : day * DAY - (rests(symbol) ? 2 * HOUR : 0); try { if (from + 6e4 <= now) for (const r of await minutes(symbol, from, now)) if (r[0] + 6e4 <= now && r[0] > (s.rows.at(-1)?.[0] ?? 0)) s.rows.push(r); } catch (e) { s.at = 0; throw e; } }
   return bigMinutes(s.rows.filter((r) => !closed(symbol, r[0])), usual(days), BIG);
 }
 async function minutes(symbol, from, to) {

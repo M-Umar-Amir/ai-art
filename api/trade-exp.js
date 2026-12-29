@@ -107,6 +107,7 @@ module.exports = async (req, res) => {
       return res.status(out.error ? 400 : 200).json(out);
     }
     // Order Flow tab (28 Dec, api/_lib/flow.js): one small record; the chart and its practice bot run in the browser
+    if (op === 'flow-opt') { const out = await require('./_lib/etfoptions').read(String(req.query.s || '')); return res.status(out.error ? 503 : 200).json(out); }
     if (op === 'flow' || op === 'flow-save') {
       const flow = require('./_lib/flow');
       if (op === 'flow') return req.method === 'GET' ? res.status(200).json(await flow.read()) : res.status(405).json({ error: 'GET only' });

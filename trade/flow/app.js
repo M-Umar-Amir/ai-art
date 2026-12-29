@@ -1,10 +1,12 @@
 import { FlowChart } from "./flowchart.js";
-import { Feed } from "./feed.js";
+import { Feed, get } from "./feed.js";
 import { DARK } from "./lib/chart.js";
 import { buildLadder, withTraded } from "./lib/ladder.js";
 import { drawLadder } from "./lib/ladder-chart.js";
 import { formatVolume } from "./lib/view.js";
-import { Options } from "./options.js";
+import { Options, FundOptions } from "./options.js";
+import { MARKETS, usOpen } from "./markets.js";
+import { BUBBLE_EVIDENCE, BUBBLE_TRADES } from "./evidence.js";
 import { plan, SPECS } from "./plan.js";
 import { api } from "./store.js";
 import { zones, listOf, todayBig, dayOf } from "./zones.js";
@@ -14,11 +16,6 @@ import { Tools } from "./tools.js";
 import { ema, vwap, bollinger, rsi } from "./indicators.js";
 import { decimalsOf } from "./lib/footprint.js";
 
-const MARKETS = {
-  BTC: { symbol: "BTCUSDT", name: "Bitcoin", unit: "BTC", base: 5, rows: [5, 10, 25, 50], row: 10, dec: 1, half: 96, dom: [1, 5, 10], domRow: 5, big: [5, 10, 25, 50], bigUnit: 10, stopDec: 0, lot: "1 BTC" },
-  Gold: { symbol: "XAUUSDT", name: "Gold", unit: "oz", base: 0.5, rows: [0.5, 1, 2, 5], row: 0.5, dec: 2, half: 72, dom: [0.1, 0.5, 1], domRow: 0.5, big: [10, 25, 50, 100], bigUnit: 25, stopDec: 1, lot: "100 oz" },
-  Silver: { symbol: "XAGUSDT", name: "Silver", unit: "oz", base: 0.01, rows: [0.01, 0.02, 0.05, 0.1], row: 0.02, dec: 3, half: 72, dom: [0.01, 0.02, 0.05], domRow: 0.01, big: [500, 1000, 2500, 5000], bigUnit: 1500, stopDec: 2, lot: "5,000 oz" },
-};
 const TFS = { "1m": 60000, "5m": 300000, "15m": 900000, "30m": 1800000, "1h": 3600000, "4h": 14400000 };
 const VIEWS = ["Candles", "Order flow"], IND = { ema20: ["EMA 20", "#56B4F0"], ema50: ["EMA 50", "#F0A83A"], ema200: ["EMA 200", "#F472B6"], vwap: ["VWAP (day)", "#EAECEF"], bb: ["Bollinger bands", "#929AA5"], rsi: ["RSI (lower pane)", "#A78BFA"] };
 const theme = { ...DARK, background: "#0B0E11", grid: "rgba(234,236,239,.07)", text: "#EAECEF", muted: "#929AA5", up: "#0ECB81", down: "#F6465D",
@@ -33,7 +30,7 @@ await document.fonts.load("11px Plex");
 const chart = new FlowChart($("chart"), { rowSize: 1, theme, absorption: { minVolume: Infinity }, onHover: hover });
 let options = { levels: null, status: "connecting", series: () => [] };
 const feeds = {};
-let feed, cfg, reset, rule = null, hovered = null;
+let shown = 0, feed, cfg, reset, rule = null, hovered = null;
 
 function segment(id, items, value, pick) {
   $(id).replaceChildren(...items.map((x) => {
@@ -43,7 +40,12 @@ function segment(id, items, value, pick) {
 }
 function controls() {
   const m = MARKETS[S.market];
-  segment("market", Object.keys(MARKETS), S.market, (x) => { if (x !== S.market) { S.market = x; start(); } });
+  $("mname").textContent = m.name;
+  $("market").replaceChildren(...[...new Set(Object.values(MARKETS).map((x) => x.group))].map((g) => {
+    const d = document.createElement("div"), h = document.createElement("h2"); d.setAttribute("role", "group"); d.setAttribute("aria-label", g); h.textContent = g; d.append(h);
+    for (const [k, x] of Object.entries(MARKETS)) if (x.group === g) { const b = document.createElement("button"); b.type = "button"; b.textContent = x.name; b.dataset.m = k; b.setAttribute("aria-pressed", String(k === S.market)); b.onclick = () => { $("mm").open = false; if (k === S.market) return; S.market = k; start(); save(); controls(); $("mname").focus(); }; d.append(b); }
+    return d;
+  }));
   segment("tf", Object.keys(TFS), S.tf, (x) => { S.tf = x; reset = true; });
   segment("row", m.rows, S.row[S.market] ?? m.row, (x) => { S.row[S.market] = x; reset = true; });
   segment("domrow", m.dom, S.dom[S.market] ?? m.domRow, (x) => (S.dom[S.market] = x));
@@ -63,15 +65,19 @@ $("detail").onclick = () => chart.zoomTo(118);
 $("overview").onclick = () => chart.zoomTo(9);
 
 function start() {
-  // Both markets stay connected: switching is instant and both keep their heatmap and label log.
-  cfg = MARKETS[S.market]; reset = true; if (!options.close) options = new Options(); feed = feeds[S.market] ??= new Feed(cfg);
-  const first = feed, turn = new Promise((r) => { const t = setInterval(() => (first.lastId - first.firstId > 24000 || ["loaded", "stopped early"].includes(first.status.history)) && (clearInterval(t), r()), 1000); });
-  for (const k in MARKETS) feeds[k] ??= new Feed(MARKETS[k], turn);
+  // The market on screen and the two before it stay connected: going back is instant and they keep their heatmap. Others start when opened.
+  cfg = MARKETS[S.market]; reset = true; openOptions(); feed = feeds[S.market] ?? new Feed(cfg); delete feeds[S.market]; feeds[S.market] = feed;
+  for (const k of Object.keys(feeds).slice(0, -3)) { feeds[k].close(); delete feeds[k]; }
+  for (const k in feeds) feeds[k].idle = k !== S.market;
   chart.view = { ...chart.view, candleWidth: chart.view.candleWidth === 80 ? (S.view === "Candles" ? 10 : 118) : chart.view.candleWidth }; tools.open(S.market); rule = null;
-  feed.now?.(); // opened by hand: load its history without waiting
   window.__flow = { options, feed, feeds, chart };
-  $("opt").hidden = S.market !== "BTC"; $("read").hidden = S.market === "BTC";
-  $("name").textContent = `${cfg.name} · Binance futures ${cfg.symbol}`;
+  $("opth").textContent = cfg.etf ? `${cfg.etf} options, open contracts` : `${S.market} options (Deribit)`; $("pressbox").hidden = !!cfg.etf; $("press").getContext("2d").clearRect(0, 0, 1e4, 1e4); $("pressd").textContent = ""; shown = 0;
+  const e = BUBBLE_EVIDENCE[S.market] * 10; $("sn").textContent = `The stop follows behind each push of the other side that gets rejected. Our test: ${e < 0 ? "−" : "+"}$${Math.abs(e).toFixed(2)} for each $10 risked, ${BUBBLE_TRADES[S.market]} trades, not proven.${e < 0 ? " It lost money here: do not follow it." : ""}`;
+}
+/** Options of the market on screen: a live connection for coins, one small record a day for the rest. */
+function openOptions() {
+  const want = cfg.etf ?? S.market; if (options.want === want) return; options.close?.();
+  options = cfg.etf ? new FundOptions(cfg.etf, (s) => api("flow-opt&s=" + s), cfg.symbol === cfg.etf + "USDT" ? null : ((k) => async (t) => +(await get("klines", { symbol: k, interval: "1m", startTime: Math.floor(t / 6e4) * 6e4 - 6e4, limit: 1 }, 1))[0]?.[4])(cfg.symbol)) : new Options(S.market); options.want = want;
 }
 
 function tick() {
@@ -84,14 +90,15 @@ function tick() {
   const z = zones(cfg.symbol);
   const labels = simple ? [] : labelsFor(cs.slice(0, -1)); // the last candle is still open
   readRule(z, all);
-  Object.assign(chart.extra, { heat: feed.heat, heatRow: cfg.base, simple, showHeat: S.heat && !simple, showLabels: S.labels, labels, ...indicators(cs), trades: S.trades && rule ? rule.trades : [], marks: S.bubbles && rule ? rule.marks : [], showOrders: S.bubbles, orders: feed.orders.all(), orderMin: cfg.big.includes(S.big[S.market]) ? S.big[S.market] : null, orderUnit: cfg.bigUnit, tf, price: cs.at(-1)?.close ?? null, levels: S.market === "BTC" ? levels() : [], zones: S.zones && z ? listOf(z) : [] });
+  Object.assign(chart.extra, { heat: feed.heat, heatRow: cfg.base, simple, showHeat: S.heat && !simple, showLabels: S.labels, labels, ...indicators(cs), trades: S.trades && rule ? rule.trades : [], marks: S.bubbles && rule ? rule.marks : [], showOrders: S.bubbles, orders: feed.orders.all(), orderMin: cfg.big.includes(S.big[S.market]) ? S.big[S.market] : null, orderUnit: cfg.bigUnit, tf, price: cs.at(-1)?.close ?? null, levels: levels(), zones: S.zones && z ? listOf(z) : [] });
   if (cs.length) {
     chart.update(cs, row, { decimals: cfg.dec, reset });
     reset = false;
   }
   const last = cs.at(-1);
   $("price").textContent = last ? last.close.toLocaleString("en-US", { minimumFractionDigits: cfg.dec, maximumFractionDigits: cfg.dec }) : "–";
-  $("spread").textContent = q ? `Spread ${(q.ask - q.bid).toFixed(cfg.dec)}` : "";
+  $("spread").textContent = cfg.mt5?.x > 1 && last ? `${cfg.mt5.name.replace("Cash", "")} ≈ ${Math.round(last.close * cfg.mt5.x).toLocaleString("en-US")}` : q ? `Spread ${(q.ask - q.bid).toFixed(cfg.dec)}` : "";
+  $("name").textContent = `${cfg.symbol} · ${cfg.group.startsWith("US") && !usOpen(Date.now()) ? "US market closed" : "Binance futures"}`;
   const st = feed.status, ok = st.trades === "live" && st.book === "live";
   $("status").className = ok ? "ok" : ""; $("status").lastChild.textContent = ok ? (st.history === "loaded" ? "Live" : `Live · ${st.history.replace("loading", "history")}`) : `Trades ${st.trades} · book ${st.book}`;
   legend(cs, tf);
@@ -99,7 +106,7 @@ function tick() {
   const live = liveState(cs);
   $("now").textContent = live ? live.text : "Loading history";
   $("nowd").textContent = live ? `This candle: delta ${last.delta >= 0 ? "+" : "−"}${formatVolume(Math.abs(last.delta))} ${cfg.unit}, ${Math.abs(live.ratio).toFixed(1)}× the usual size` : "Needs 21 candles";
-  $("recent").replaceChildren(...labels.slice(S.market === "BTC" ? -3 : -6).reverse().map((l) => {
+  $("recent").replaceChildren(...labels.slice(-3).reverse().map((l) => {
     const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span"), i = document.createElement("i");
     i.className = l.dir > 0 ? "up" : "dn"; i.textContent = l.dir > 0 ? "▲" : "▼";
     a.append(i, l.text); b.textContent = `${when(l.time)} · ${l.close.toFixed(cfg.dec)}`; li.append(a, b); return li;
@@ -118,17 +125,17 @@ function zonePanel(z, price) {
   rows.sort((a, b) => b[1] - a[1]);
   $("zl").replaceChildren(...(z ? rows : [["Loading candles", null]]).map(([a, p, now]) => { const d = document.createElement("div"), t = document.createElement("dt"), v = document.createElement("dd"); t.textContent = a; v.textContent = p === null ? "" : f(p); if (now) d.className = "now"; else if (p && price) { const s = document.createElement("span"); s.className = "dim"; s.textContent = ` ${p >= price ? "+" : "−"}${(Math.abs(p / price - 1) * 100).toFixed(2)}%`; v.append(s); } d.append(t, v); return d; }));
 }
-const usd = (n) => "$" + Math.round(n).toLocaleString("en-US");
+const usd = (n) => { const d = n >= 2000 ? 0 : Math.min(2, cfg.dec); return "$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); };
 function levels() {
   const w = options.levels; if (!w) return [];
   return [w.callWall && { name: "Call wall", price: w.callWall.strike }, w.putWall && { name: "Put wall", price: w.putWall.strike }].filter(Boolean);
 }
-let shown = 0;
 function optionsPanel() {
-  if (S.market !== "BTC" || Date.now() - shown < 2000) return; shown = Date.now();
+  if (Date.now() - shown < 2000) return; shown = Date.now();
   const w = options.levels, rows = w ? [["Call wall (possible ceiling)", w.callWall ? usd(w.callWall.strike) : "none"], ["Put wall (possible floor)", w.putWall ? usd(w.putWall.strike) : "none"],
-    ["Calmer above, wilder below", w.flip ? usd(w.flip) : "not found"], [`Usual range to ${new Date(w.next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`, w.move ? `± ${usd(w.move)}` : "–"]] : [["Status", options.status]];
+    ["Calmer above, wilder below", w.flip ? usd(w.flip) : "not found"], [`Usual range to ${new Date(w.next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`, w.move ? `± ${usd(w.move)}` : "–"], ...(w.ratio ? [["Open puts for each call", w.ratio.toFixed(2)]] : [])] : [["Status", options.status]];
   $("lv").replaceChildren(...rows.map(([a, b]) => { const d = document.createElement("div"), t = document.createElement("dt"), v = document.createElement("dd"); t.textContent = a; v.textContent = b; d.append(t, v); return d; }));
+  $("optn").textContent = !w ? "" : cfg.etf ? `From ${new Date(options.at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "America/New_York" })}, updated once a day, turned into ${cfg.etf === cfg.symbol.replace("USDT", "") ? "this" : "the futures"} price. Places to look, not tested as a signal.` : "Places to look, not a signal."; if (cfg.etf) return;
   const s = options.series(), c = $("press"), k = Math.min(2, devicePixelRatio || 1), W = c.clientWidth, H = c.clientHeight, x = c.getContext("2d");
   c.width = W * k; c.height = H * k; x.scale(k, k);
   if (s.length < 2) { $("pressd").textContent = "Loading option trades"; return; }
@@ -136,7 +143,7 @@ function optionsPanel() {
   x.strokeStyle = theme.grid.replace(".07", ".25"); x.beginPath(); x.moveTo(0, y(0)); x.lineTo(W, y(0)); x.stroke();
   x.strokeStyle = theme.accent; x.lineWidth = 2; x.lineJoin = "round"; x.beginPath(); s.forEach((p, i) => (i ? x.lineTo(X(i), y(p.v)) : x.moveTo(X(i), y(p.v)))); x.stroke();
   const v = s.at(-1).v; x.fillStyle = theme.accent; x.beginPath(); x.arc(X(s.length - 1), y(v), 4, 0, 7); x.fill();
-  $("pressd").textContent = `Since ${clock(s[0].t)}: option buyers lean ${v >= 0 ? "up" : "down"}, ${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(0)} BTC`;
+  $("pressd").textContent = `Since ${clock(s[0].t)}: option buyers lean ${v >= 0 ? "up" : "down"}, ${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(0)} ${options.unit}`;
 }
 /** 1.5 x the average one-hour range: far enough away that normal noise does not hit it. */
 function usualStop() { const h = toTimeframe(feed.candles(), 36e5, cfg.base, cfg.base).slice(1, -1).slice(-20); return h.length < 5 ? null : (1.5 * h.reduce((s, c) => s + c.high - c.low, 0)) / h.length; }
@@ -145,10 +152,10 @@ function planOut() {
   const stop = +$("ps").value, r = plan({ market: S.market, wallet: S.plan.wallet, riskPct: S.plan.risk, stop, reward: S.plan.reward }), m = (n) => "$" + n.toFixed(2), L = [];
   if (r.error) L.push(["b", "Not ready"], ["p", r.error]);
   else if (r.share > 0.1) L.push(["b", "Skip: the stop is too tight"], ["p", `The spread alone is ${Math.round(r.share * 100)}% of it. Use at least $${(SPECS[S.market].spread * 10).toFixed(cfg.stopDec)}.`]);
-  else if (r.skip) L.push(["b", "Skip this trade"], ["p", `The smallest size (0.01 lot) would lose ${m(r.least)}, more than your limit of ${m(r.budget)}.`]);
+  else if (r.skip) L.push(["b", "Skip this trade"], ["p", `The smallest size (${SPECS[S.market].min} lot) would lose ${m(r.least)}, more than your limit of ${m(r.budget)}.`]);
   else {
     L.push(["b", `${r.lots.toFixed(2)} lot of ${cfg.name}`], ["p", `If the stop is hit you lose about ${m(r.loss)}. If the target is hit you gain about ${m(r.gain)}. The spread costs ${m(r.cost)}, already counted.`],
-      ["p", `In MT5: stop ${stop.toFixed(cfg.dec)} from your entry price, target ${(stop * S.plan.reward).toFixed(cfg.dec)} on the other side.`], ["p", `You need to win more than ${Math.ceil(r.need * 100)} of 100 trades like this to make money.`]);
+      ["p", `In MT5${cfg.mt5 ? ` (${cfg.mt5.name})` : ""}: stop ${(stop * (cfg.mt5?.x ?? 1)).toFixed(cfg.dec)} from your entry price, target ${(stop * S.plan.reward * (cfg.mt5?.x ?? 1)).toFixed(cfg.dec)} on the other side.`], ["p", `You need to win more than ${Math.ceil(r.need * 100)} of 100 trades like this to make money.`]);
   }
   $("keep").disabled = !!r.error || !!r.skip || r.share > 0.1;
   $("out").replaceChildren(...L.map(([t, s]) => { const e = document.createElement(t); e.textContent = s; return e; }));
@@ -167,7 +174,7 @@ $("open").onclick = () => {
   $("kept").textContent = "";
   const p = S.plan ?? { wallet: 1000, risk: 1, reward: 2 }, u = usualStop();
   $("pt").textContent = `Plan a ${cfg.name} trade`; $("pw").value = p.wallet; $("pr").value = p.risk; $("pg").value = p.reward; $("ps").value = u ? u.toFixed(cfg.stopDec) : "";
-  $("hint").textContent = `Stop filled in from recent one-hour candles. Sizes are for an XM standard account (1 lot = ${cfg.lot}), spread $${SPECS[S.market].spread}. Check both in MT5.`;
+  $("hint").textContent = `Stop filled in from recent one-hour candles. Sizes are for an XM standard account (1 lot = ${cfg.lotText}), spread $${SPECS[S.market].spread}.${cfg.mt5?.x > 1 ? ` MT5 shows the index: this price × about ${cfg.mt5.x}.` : ""} Check both in MT5.`;
   planOut(); $("plan").showModal();
 };
 for (const id of ["pw", "pr", "ps", "pg"]) $(id).oninput = planOut;
@@ -221,7 +228,7 @@ function readRule(z, minutes) {
   rule = { at: now, trades: simulate(x, now, SPECS[S.market].spread), marks: [...big.filter((m) => Math.abs(m[1]) >= BIG).reduce((o, m) => { const h = Math.floor(m[0] / H); if (!o.has(h) || Math.abs(m[1]) > o.get(h).size) o.set(h, { t: m[0] + 30000, price: (m[2] + m[3]) / 2, size: Math.abs(m[1]), dir: Math.sign(m[1]) }); return o; }, new Map()).values()], ar: x.ar[i] ?? 0, next: run(last.openTime + H).sig.get(i) ?? null, last };
 }
 function setupPanel(z) {
-  if (!z || !rule) { $("sh").textContent = "Loading"; return; }
+  if (!z || !rule) { $("sh").textContent = "Loading"; $("sh").className = ""; $("sr").replaceChildren(); return; }
   const f = (n) => n.toLocaleString("en-US", { minimumFractionDigits: cfg.dec, maximumFractionDigits: cfg.dec }), p = rule.last.close, near = listOf(z).sort((a, b) => Math.abs(a.price - p) - Math.abs(b.price - p))[0], e = 0.1 * rule.ar, c = rule.last;
   const at = listOf(z).find((l) => c.low <= l.price + e && c.high >= l.price - e), m = rule.marks.at(-1), here = m && m.t >= c.openTime ? m : null, t = rule.trades.at(-1), open = t && !t.closed ? t : null, n = rule.next, big = (q) => `${q.dir > 0 ? "Buy" : "Sell"} bubble, ${q.size.toFixed(0)}× a usual minute, ${new Date(q.t).toLocaleString("en-GB", { ...(Date.now() - q.t > 72e6 ? { weekday: "short" } : {}), hour: "2-digit", minute: "2-digit" })}`;
   $("sh").textContent = open ? `${open.dir > 0 ? "Buy" : "Sell"} running` : n ? `${n.d > 0 ? "Buy" : "Sell"} if the hour closes here` : at ? "At a zone, waiting for a bubble" : "No setup"; $("sh").className = open || n ? ((open?.dir ?? n.d) > 0 ? "up" : "dn") : "";

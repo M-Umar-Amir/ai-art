@@ -7,7 +7,7 @@
 // down to 0.001 lot so every signal is recorded: gold's hourly stops are too wide for MT5's 0.01 lot on a $1,000 wallet.
 import { labelsFor } from "./core.js"; import { plan, SPECS } from "./plan.js"; import { prepare, entryAt, manage, ZONE_HOLD } from "./zonerule.js"; import { closed as shut } from "./zones.js";
 import { prepareBubbles, bubbleEntry, follow, HOLD_MS } from "./bubblerule.js";
-export const MARKETS = { BTC: { symbol: "BTCUSDT", dec: 1, night: 0.0005 }, Gold: { symbol: "XAUUSDT", dec: 2, night: 0.0002 }, Silver: { symbol: "XAGUSDT", dec: 3, night: 0.0002 } }; // night: estimated overnight fee
+import { MARKETS } from "./markets.js"; export { MARKETS };
 export const TF = { "15m": 9e5, "1h": 36e5 }, KINDS = ["control", "defense", "exhaustion", "shift"], HOLD = 48;
 // Chosen on 2020-24 BTC prices, best of the tested sets on 2025-26 too with these limits (28 Dec 2026); the edge is small and unproven.
 export const DEFAULTS = { on: true, wallet: 1000, risk: 0.5, dayLimit: 3, maxFall: 10, tf: "1h", kinds: ["control", "shift"], markets: ["BTC"], zones: [], bubbles: [] };

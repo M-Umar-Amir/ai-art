@@ -44,8 +44,8 @@ function form() {
   pick("tf", S.tfs, (x) => draft.tf === x, (x) => (draft.tf = x));
   const box = (id, items, key, name, side) => $(id).replaceChildren(...items.map((x) => { const l = el("label", null, "c"), i = el("input"); i.type = "checkbox"; i.checked = draft[key].includes(x); i.onchange = () => { draft[key] = items.filter((y) => (y === x ? i.checked : draft[key].includes(y))); form(); }; l.append(i, el("span", name(x)), el("span", side(x), "dim")); return l; }));
   box("kd", S.kinds, "kinds", (x) => KIND[x], (k) => (draft.markets.length ? draft.markets : ["BTC", "Gold"]).map((m) => { const e = S.evidence[`${m}:${draft.tf}:${k}`]; return e === undefined ? "" : `${m} ${money(e * 10)}`; }).filter(Boolean).join(" · "));
-  box("bb", S.markets, "bubbles", (x) => (x === "BTC" ? "Bitcoin" : x), (m) => money(BUBBLE_EVIDENCE[m] * 10));
-  box("mk", S.markets.filter((m) => m !== "Silver"), "markets", (x) => (x === "BTC" ? "Bitcoin" : x), () => "");
+  box("bb", S.markets, "bubbles", (x) => MARKETS[x].name, (m) => money(BUBBLE_EVIDENCE[m] * 10));
+  box("mk", S.markets.filter((m) => m === "BTC" || m === "Gold"), "markets", (x) => (x === "BTC" ? "Bitcoin" : x), () => "");
   box("zn", S.markets.filter((m) => m in ZONE_EVIDENCE), "zones", (x) => (x === "BTC" ? "Bitcoin" : x), (m) => money(ZONE_EVIDENCE[m] * 10));
 }
 $("f").onsubmit = (e) => { e.preventDefault(); act("settings", { ...draft, ...Object.fromEntries(["wallet", "risk", "dayLimit", "maxFall"].map((k) => [k, +$(k).value])) }, "Settings saved."); };

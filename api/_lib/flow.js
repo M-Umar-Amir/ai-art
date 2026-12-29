@@ -3,7 +3,7 @@
 //   events: bot settings with the time they were saved ({ t, set, keep }) and bot trades closed by hand ({ t, close, price })
 //   trades: the user's own journal. Simulated money only: nothing here reaches a broker or the other bots.
 const { db } = require('./store');
-const KEY = 'exp:flow', MAX_EVENTS = 400, MAX_TRADES = 1000, KINDS = ['control', 'defense', 'exhaustion', 'shift'], MARKETS = ['BTC', 'Gold', 'Silver'];
+const KEY = 'exp:flow', MAX_EVENTS = 400, MAX_TRADES = 1000, KINDS = ['control', 'defense', 'exhaustion', 'shift'], MARKETS = ['BTC', 'ETH', 'Gold', 'Silver', 'Oil', 'Nasdaq', 'SP500', 'Nvidia', 'Tesla']; // same list as trade/flow/markets.js
 const REASONS = ['Wall', 'Most traded price', "Yesterday's high or low", 'Label', 'Other'];
 const num = (x, lo, hi) => typeof x === 'number' && x >= lo && x <= hi;
 const some = (a, ok) => Array.isArray(a) && a.length > 0 && a.length <= ok.length && a.every((x) => ok.includes(x)) && new Set(a).size === a.length;
@@ -27,7 +27,7 @@ const act = {
     d.events.push({ t: now, set: { on: s.on === true, risk, dayLimit, maxFall, wallet, tf, kinds, markets, zones, bubbles }, ...(b.keep === true ? { keep: true } : {}) });
   },
   closebot(d, b, now) {
-    if (!/^(BTC|Gold|Silver)-\d{13}(-[zb])?$/.test(String(b.id)) || !num(b.price, 1, 1e7)) return 'Trade not found';
+    if (!MARKETS.includes(String(b.id).split('-')[0]) || !/^\w+-\d{13}(-[zb])?$/.test(String(b.id)) || !num(b.price, 1, 1e7)) return 'Trade not found';
     if (d.events.some((e) => e.close === b.id)) return 'Already closed';
     if (d.events.length >= MAX_EVENTS) return 'Too many changes stored';
     d.events.push({ t: now, close: b.id, price: b.price });
