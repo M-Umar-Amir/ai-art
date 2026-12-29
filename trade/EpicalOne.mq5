@@ -13,6 +13,7 @@
 //|        out after 20 days.                                              |
 //|  open  Nasdaq: break of the first 5 minutes from 09:30 New York, side  |
 //|        from the overnight range and the 20-day trend. Out at 16:00.    |
+//|        OFF by default: it made about nothing in 2022-24.               |
 //|  will  Nasdaq: 09:30 open +/- half of yesterday's range, only with     |
 //|        daily Williams %R. Stop and target half that range. Out 16:00.  |
 //| Left out on purpose, they lost in long tests with real costs: Chart    |
@@ -46,7 +47,7 @@ input bool   UseBig         = true;   // BTC and ETH big candle
 input double BigRisk        = 1.0;    //   risk %
 input bool   UseDip         = true;   // Index daily dip
 input double DipRisk        = 0.5;    //   risk %
-input bool   UseOpen        = true;   // Nasdaq opening break
+input bool   UseOpen        = false;  // Nasdaq opening break. OFF: about zero in 2022-24
 input double OpenRisk       = 0.5;    //   risk %
 input bool   UseWill        = true;   // Nasdaq Williams breakout
 input double WillRisk       = 0.5;    //   risk %
@@ -475,10 +476,10 @@ string LimitsLine()
           UseBig?StringFormat("big:%g ",BigRisk*RiskScale):"",UseDip?StringFormat("dip:%g ",DipRisk*RiskScale):"",UseOpen?StringFormat("open:%g ",OpenRisk*RiskScale):"",UseWill?StringFormat("will:%g",WillRisk*RiskScale):"",AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?"real":"demo");
   }
 string Skips() { string o=""; int c=0; for(int i=ArraySize(R)-1;i>=0 && c<40;i--) if(R[i].st==0 && R[i].why!="") { o+="SKIP|eo-"+R[i].mk+"-"+R[i].rule+"-"+IntegerToString(R[i].key)+"|"+StringSubstr(Clean(R[i].why),0,110)+"|"+IntegerToString(R[i].at)+"\n"; c++; } return o; }
-void Report()
+/** The report text. key changes only when something happened, not with every price tick. */
+string BuildReport(string &key)
   {
-   if(g_test || ReportUrl=="" || StringLen(ReportToken)<8) return; static long next=0; static int fails=0; static string last=""; long now=UtcNow(); if(now<next) return; next=now+60;
-   string st="", key=""; ulong t; int sent=0;
+   string st=""; key=""; ulong t; int sent=0;
    for(int i=0;i<PositionsTotal();i++) if(MinePos(i,t)) { string s=PositionGetString(POSITION_SYMBOL), h="POS|"+IntegerToString(PositionGetInteger(POSITION_IDENTIFIER))+"|"+SiteId(PositionGetString(POSITION_COMMENT))+"|"+s+"|"+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+"|"+DoubleToString(PositionGetDouble(POSITION_VOLUME),2)+"|"+Px(s,PositionGetDouble(POSITION_PRICE_OPEN))+"|"+Px(s,PositionGetDouble(POSITION_SL))+"|"; key+=h; st+=h+DoubleToString(PositionGetDouble(POSITION_PROFIT)+PositionGetDouble(POSITION_SWAP),2)+"|"+IntegerToString(SrvToUtc((long)PositionGetInteger(POSITION_TIME)))+"\n"; }
    for(int i=0;i<OrdersTotal();i++) if(MineOrd(i,t)) { string s=OrderGetString(ORDER_SYMBOL), h="ORD|"+IntegerToString((long)t)+"|"+SiteId(OrderGetString(ORDER_COMMENT))+"|"+s+"|"+(IsBuyOrd(OrderGetInteger(ORDER_TYPE))?"BUY":"SELL")+"|"+DoubleToString(OrderGetDouble(ORDER_VOLUME_CURRENT),2)+"|"+Px(s,OrderGetDouble(ORDER_PRICE_OPEN))+"|"+Px(s,OrderGetDouble(ORDER_SL))+"|"+IntegerToString(SrvToUtc((long)OrderGetInteger(ORDER_TIME_SETUP)))+"\n"; key+=h; st+=h; }
    if(HistorySelect((datetime)(Srv()-120*86400),(datetime)(Srv()+86400)))
@@ -492,8 +493,12 @@ void Report()
          string h="DEAL|"+IntegerToString((long)d)+"|"+IntegerToString((long)pid)+"|"+SiteId(cm[k])+"|"+s+"|"+(HistoryDealGetInteger(d,DEAL_TYPE)==DEAL_TYPE_SELL?"BUY":"SELL")+"|"+DoubleToString(HistoryDealGetDouble(d,DEAL_VOLUME),2)+"|"+Px(s,ip[k])+"|"+Px(s,HistoryDealGetDouble(d,DEAL_PRICE))+"|"+DoubleToString(pl,2)+"|"+IntegerToString(SrvToUtc((long)HistoryDealGetInteger(d,DEAL_TIME)))+"|"+(w==DEAL_REASON_SL?"sl":w==DEAL_REASON_TP?"tp":w==DEAL_REASON_SO?"stopout":w==DEAL_REASON_EXPERT?"ea":"manual")+"\n"; key+=IntegerToString((long)d); st+=h;
         }
      }
-   static long sentAt=0; if(key==last && now-sentAt<900) return;                  // something happened, or every 15 minutes
-   string acc="ACC|"+VER+"|"+IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))+"|"+Clean(AccountInfoString(ACCOUNT_SERVER))+"|"+AccountInfoString(ACCOUNT_CURRENCY)+"|"+DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE),2)+"|"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+"|"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE),2)+"|"+IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE))+"|"+Clean(Block()==""?"running":Block())+"|"+LimitsLine()+"\n", rep=acc+st+Skips(); StringReplace(rep,"\n","\\n");
+   string acc="ACC|"+VER+"|"+IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))+"|"+Clean(AccountInfoString(ACCOUNT_SERVER))+"|"+AccountInfoString(ACCOUNT_CURRENCY)+"|"+DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE),2)+"|"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+"|"+DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE),2)+"|"+IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE))+"|"+Clean(Block()==""?"running":Block())+"|"+LimitsLine()+"\n", rep=acc+st+Skips(); return rep;
+  }
+void Report()
+  {
+   if(g_test || ReportUrl=="" || StringLen(ReportToken)<8) return; static long next=0, sentAt=0; static int fails=0; static string last=""; long now=UtcNow(); if(now<next) return; next=now+60;
+   string key, rep=BuildReport(key); if(key==last && now-sentAt<900) return; StringReplace(rep,"\n","\\n");      // when something happened, else every 15 minutes
    char data[], res[]; string rh; int nb=StringToCharArray("{\"bot\":\"one\",\"rep\":\""+rep+"\"}",data,0,WHOLE_ARRAY,CP_UTF8); if(nb>0) ArrayResize(data,nb-1);
    int code=WebRequest("POST",ReportUrl,"Content-Type: application/json\r\nAuthorization: Bearer "+ReportToken+"\r\n",4000,data,res,rh);   // the answer is never read
    if(code==200) { fails=0; last=key; sentAt=now; } else { fails++; next=now+MathMin(3600,60*(long)MathPow(2,MathMin(fails,6))); if(fails==1) Print("EpicalOne: the website did not take the report (",code,"). Trading is not affected"); }
