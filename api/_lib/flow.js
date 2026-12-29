@@ -3,7 +3,7 @@
 //   events: bot settings with the time they were saved ({ t, set, keep }) and bot trades closed by hand ({ t, close, price })
 //   trades: the user's own journal. Simulated money only: nothing here reaches a broker or the other bots.
 const { db } = require('./store');
-const KEY = 'exp:flow', MAX_EVENTS = 400, MAX_TRADES = 1000, KINDS = ['control', 'defense', 'exhaustion', 'shift'], MARKETS = ['BTC', 'Gold'];
+const KEY = 'exp:flow', MAX_EVENTS = 400, MAX_TRADES = 1000, KINDS = ['control', 'defense', 'exhaustion', 'shift'], MARKETS = ['BTC', 'Gold', 'Silver'];
 const REASONS = ['Wall', 'Most traded price', "Yesterday's high or low", 'Label', 'Other'];
 const num = (x, lo, hi) => typeof x === 'number' && x >= lo && x <= hi;
 const some = (a, ok) => Array.isArray(a) && a.length > 0 && a.length <= ok.length && a.every((x) => ok.includes(x)) && new Set(a).size === a.length;
@@ -21,12 +21,13 @@ const act = {
     if (!some(s.kinds, KINDS)) return 'Choose at least one signal';
     if (!some(s.markets, MARKETS)) return 'Choose at least one market';
     const zones = s.zones ?? []; if (zones.length !== 0 && !some(zones, MARKETS)) return 'Unknown market for the zones rule';
+    const bubbles = s.bubbles ?? []; if (bubbles.length !== 0 && !some(bubbles, MARKETS)) return 'Unknown market for the bubble rule';
     if (d.events.length >= MAX_EVENTS) return 'Too many changes stored';
     const { risk, dayLimit, maxFall, wallet, tf, kinds, markets } = s;
-    d.events.push({ t: now, set: { on: s.on === true, risk, dayLimit, maxFall, wallet, tf, kinds, markets, zones }, ...(b.keep === true ? { keep: true } : {}) });
+    d.events.push({ t: now, set: { on: s.on === true, risk, dayLimit, maxFall, wallet, tf, kinds, markets, zones, bubbles }, ...(b.keep === true ? { keep: true } : {}) });
   },
   closebot(d, b, now) {
-    if (!/^(BTC|Gold)-\d{13}(-z)?$/.test(String(b.id)) || !num(b.price, 1, 1e7)) return 'Trade not found';
+    if (!/^(BTC|Gold|Silver)-\d{13}(-[zb])?$/.test(String(b.id)) || !num(b.price, 1, 1e7)) return 'Trade not found';
     if (d.events.some((e) => e.close === b.id)) return 'Already closed';
     if (d.events.length >= MAX_EVENTS) return 'Too many changes stored';
     d.events.push({ t: now, close: b.id, price: b.price });

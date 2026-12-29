@@ -641,6 +641,7 @@ async function run(opts = {}) {
       let want = quota.need(Q[b].own + Q[b].extra, nowMs), shown = 0;
       for (const c of quota.rank(ownCands[b])) {
         if (want <= 0) break;
+        if (b === 'ta41' && quota.heldWhy(accts[b].positions.map((p) => ({ ...p, x: p.own })), c.mk, c.side)) continue;   // A+ V1 (29 Dec): one trade per market and direction, as A+ V2
         if (news.NO_ENTRY.includes(b) && news.blockWhy(c.mk, newsEv, nowMs, own.ALL)) continue;   // ForexFactory (17 Dec)
         const r = b === 'usd' ? usdTrade(c.mk, c.m, c.cand, c.px, c.side, c.atr, { extra: true, why: c.why, rules: RULES_EXTRA }) : await ownExtra(c);
         const entry = { ...c.entry, id: `${c.entry.id}-x`, side: c.side, extra: true, score: c.score };

@@ -29,7 +29,7 @@ const plain = (x, ms) => {
 export class Feed {
   /** `turn`: resolves when this market may load its trade history (the open market goes first). */
   constructor(cfg, turn = Promise.resolve()) {
-    Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, hours: [], gaps: 0, prepended: 0, orders: new Orders(cfg.big[0]) });
+    Object.assign(this, { cfg, turn, heat: [], base: [], bars: [], book: new Book(), dead: false, sockets: {}, pending: [], lastId: null, firstId: null, filling: false, hours: [], old: {}, gaps: 0, prepended: 0, orders: new Orders(cfg.big[0]) });
     this.status = { trades: "connecting", book: "connecting", history: "waiting" };
     this.open("trades", `market/ws/${cfg.symbol.toLowerCase()}@aggTrade`, 90000, (m) => this.onTrade(m));
     this.open("book", `public/ws/${cfg.symbol.toLowerCase()}@depth@500ms`, 10000, (m) => this.onBook(m), () => { this.book.reset(); this.syncBook(); });
@@ -95,6 +95,11 @@ export class Feed {
       try { const k = await get("klines", { symbol: this.cfg.symbol, interval: "1h", limit: 499 }, 2), now = Date.now(); this.hours = k.filter((x) => x[6] < now && +x[5] > 0).map((x) => plain(x, 36e5)); return; } catch { await sleep(3000); }
     }
   }
+  /** Finished candles of a longer chart, loaded the first time that chart is opened. */
+  async loadOld(name, ms) {
+    if (this.old[name]) return; this.old[name] = [];
+    try { const k = await get("klines", { symbol: this.cfg.symbol, interval: name, limit: 1000 }, 5), now = Date.now(); this.old[name] = k.filter((x) => x[6] < now && +x[5] > 0).map((x) => plain(x, ms)); } catch { setTimeout(() => delete this.old[name], 5000); }
+  }
   /** Plain one-minute candles with delta (no price rows) for the time before the trade history. */
   async loadBars() {
     for (let n = 0; n < 5 && !this.dead; n++) {
@@ -111,7 +116,7 @@ export class Feed {
     const has = b.length > 1 && this.bars.some((x) => x.openTime === b[0].openTime);
     return this.bars.filter((x) => x.openTime < b[0].openTime || (has && x.openTime === b[0].openTime)).concat(has ? b.slice(1) : b);
   }
-  trim() { if (this.base.length > 1440) { this.base = this.base.slice(-1200); this.bars = []; this.loadHours(); this.orders.trim(this.base[0].openTime); } }
+  trim() { if (this.base.length > 1440) { this.base = this.base.slice(-1200); this.bars = []; this.old = {}; this.loadHours(); this.orders.trim(this.base[0].openTime); } }
   async history() {
     await Promise.race([this.turn, new Promise((r) => (this.now = r))]);
     const STEP = 4, MAX = 100;

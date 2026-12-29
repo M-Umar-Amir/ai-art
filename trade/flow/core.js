@@ -40,10 +40,10 @@ export function toTimeframe(base, tf, baseRow, row) {
   return row === baseRow ? out : out.map((c) => regroupRows(c, baseRow, row));
 }
 
-/** The 1h chart: finished exchange hours first, then hours built from minutes, starting at the first hour the minutes cover fully. */
-export function hourly(hours, minutes, baseRow, row) {
+/** Longer charts: finished exchange candles first, then candles built from minutes, starting at the first one the minutes cover fully. */
+export function hourly(hours, minutes, baseRow, row, H = 36e5) {
   if (!minutes.length) return hours;
-  const H = 36e5, first = Math.ceil(minutes[0].openTime / H) * H, old = hours.filter((h) => h.openTime < first), from = old.at(-1)?.closeTime ?? 0;
+  const first = Math.ceil(minutes[0].openTime / H) * H, old = hours.filter((h) => h.openTime < first), from = old.at(-1)?.closeTime ?? 0;
   return old.concat(toTimeframe(minutes.filter((c) => c.openTime >= from), H, baseRow, row));
 }
 

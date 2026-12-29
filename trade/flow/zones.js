@@ -1,11 +1,12 @@
-// Yesterday's zones and the 5-day direction. Same formula as the 28 Dec 2026 test (deepcharts-clone/test/zones_backtest.mjs).
+// Yesterday's zones. Same formula as the 28 Dec 2026 test (deepcharts-clone/test/zones_backtest.mjs).
 import { get } from "./feed.js";
+import { bigMinutes, BIG } from "./bubblerule.js";
 const DAY = 864e5, HOUR = 36e5, BIN = Math.log(1.0005);
-const isGold = (symbol) => symbol === "XAUUSDT";
-/** Trading day number. Bitcoin's day starts 00:00 UTC, gold's 22:00 UTC. */
-export const dayOf = (symbol, t) => Math.floor((t + (isGold(symbol) ? 2 * HOUR : 0)) / DAY);
-/** Gold weekend, Friday 22:00 to Sunday 23:00 UTC: thin trading that would distort the zones. */
-export const closed = (symbol, t) => { if (!isGold(symbol)) return false; const h = (t / HOUR + 72) % 168; return h >= 118 && h < 167; };
+const isMetal = (symbol) => symbol === "XAUUSDT" || symbol === "XAGUSDT";
+/** Trading day number. Bitcoin's day starts 00:00 UTC, gold's and silver's 22:00 UTC. */
+export const dayOf = (symbol, t) => Math.floor((t + (isMetal(symbol) ? 2 * HOUR : 0)) / DAY);
+/** Metals weekend, Friday 22:00 to Sunday 23:00 UTC: thin trading that would distort the zones. */
+export const closed = (symbol, t) => { if (!isMetal(symbol)) return false; const h = (t / HOUR + 72) % 168; return h >= 118 && h < 167; };
 
 /** One finished day from one-minute rows [time, open, high, low, close, volume]. */
 export function profile(rows) {
@@ -20,56 +21,56 @@ export function profile(rows) {
   while (s < 0.7 * tot && (a > bot || z < top)) { const u = z < top ? P.get(z + 1) || 0 : -1, w = a > bot ? P.get(a - 1) || 0 : -1; if (u >= w) { z++; s += u; } else { a--; s += w; } }
   return { hi, lo, vah: Math.exp((z + 1) * BIN), val: Math.exp(a * BIN), poc: Math.exp((poc + 0.5) * BIN) };
 }
-/** Zones for trading day `day`, from finished days only. dir: +1 value stepping up, -1 down, 0 mixed, null not enough days. */
-export function zonesFor(symbol, rows, day) {
-  const by = new Map();
-  for (const r of rows) { const d = dayOf(symbol, r[0]); if (d >= day || closed(symbol, r[0])) continue; if (!by.has(d)) by.set(d, []); by.get(d).push(r); }
-  const days = [...by.keys()].sort((a, b) => a - b).slice(-5).map((d) => profile(by.get(d)));
-  if (!days.length) return null;
-  let dir = null;
-  if (days.length === 5) { const m = days.map((d) => (d.vah + d.val) / 2); let up = 0; for (let i = 1; i < 5; i++) if (m[i] > m[i - 1]) up++; dir = up >= 3 && m[4] > m[0] ? 1 : up <= 1 && m[4] < m[0] ? -1 : 0; }
-  return { day, from: [...by.keys()].sort((a, b) => a - b).at(-1), dir, ...days[4] ?? days.at(-1) };
-}
 export const listOf = (z) => [["Previous day high", z.hi], ["Value area high", z.vah], ["Most traded price", z.poc], ["Value area low", z.val], ["Previous day low", z.lo]].map(([name, price]) => ({ name, price }));
 
+/** Days to load before the first one that needs signals: five trading days for the usual size, over weekends and holidays. */
+export const BACK = 17;
 const have = {}, busy = {}, wait = {};
-/** Today's zones, or null while loading. Loads once per market and trading day, then keeps them in this browser. */
+/** Today's zones, or null while loading. Built from the finished days below, so every market and day loads once. */
 export function zones(symbol, now = Date.now()) {
-  const day = dayOf(symbol, now), key = "flow-zones-" + symbol;
+  const day = dayOf(symbol, now);
   if (have[symbol]?.day === day) return have[symbol];
-  try { const s = JSON.parse(localStorage[key]); if (s.day === day && s.from && s.hi > 0) return (have[symbol] = s); } catch {}
   if (!busy[symbol] && now > (wait[symbol] || 0)) {
     busy[symbol] = true;
-    load(symbol, day).then((z) => { if (!z) throw 0; have[symbol] = z; try { localStorage[key] = JSON.stringify(z); } catch {} })
+    dayProfiles(symbol, day - BACK, now).then(({ list, big }) => { if (!list.length) throw 0; have[symbol] = { day, from: list.at(-1).day, ...list.at(-1), day, days: list, big }; })
       .catch(() => (wait[symbol] = Date.now() + 30000)).finally(() => (busy[symbol] = false));
   }
   return null; // never yesterday's zones on a new day
 }
-async function load(symbol, day) {
-  const end = day * DAY - (isGold(symbol) ? 2 * HOUR : 0), from = end - (isGold(symbol) ? 8 : 5) * DAY, at = [];
-  for (let t = from; t < end; t += 6e7) at.push(t);
-  const parts = await Promise.all(at.map((t) => get("klines", { symbol, interval: "1m", startTime: t, endTime: Math.min(end, t + 6e7) - 1, limit: 1000 }, 5)));
-  const rows = parts.flat().map((k) => [k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]);
-  if (rows.length < ((end - from) / 6e4) * 0.98) throw new Error("candles missing");
-  return zonesFor(symbol, rows, day);
-}
 
-// ---- finished days for the practice bot's zones rule: a day never changes, so each one is loaded once and kept in this browser ----
+// ---- finished days: a day never changes, so each one is loaded once and kept in this browser ----
+/** The usual size: volume and minutes of the last five finished trading days. One day was not enough: after a quiet holiday everything looked big. */
+export const usual = (days) => { const l = days.slice(-5); return l.length < 5 ? null : { vol: l.reduce((s, d) => s + d.vol, 0), min: l.reduce((s, d) => s + d.min, 0) }; };
+/** list: zones per trading day. big: minutes with a big one-sided push (bubblerule.js), compared with the five trading days before. */
 export async function dayProfiles(symbol, fromDay, now = Date.now(), fetchRows = minutes) {
-  const key = "flow-days-" + symbol, upto = dayOf(symbol, now) - 1, list = []; let kept = {}; try { kept = JSON.parse(localStorage[key]) || {}; } catch {}
-  const miss = []; for (let d = fromDay; d <= upto; d++) if (!(d in kept)) miss.push(d);
+  const key = "flow-days2-" + symbol, upto = dayOf(symbol, now) - 1, list = [], big = []; let kept = {}; try { kept = JSON.parse(localStorage[key]) || {}; } catch {}
+  const before = (d) => { const l = []; for (let q = d - 1; l.length < 5; q--) { if (!(q in kept)) return null; if (kept[q]) l.push(kept[q]); } return usual(l); }; // null: not all five are loaded
+  for (;;) { // a second round when a day that failed earlier has come in and the days after it can now be judged
+  const miss = [], fresh = {}; for (let d = fromDay; d <= upto; d++) if (!(d in kept) || (kept[d] && !kept[d].big && before(d))) miss.push(d);
+  if (!miss.length) break;
   try {
-    for (let i = 0; i < miss.length; i += 6) await Promise.all(miss.slice(i, i + 6).map(async (d) => {
-      const start = d * DAY - (isGold(symbol) ? 2 * HOUR : 0); let open = 0; for (let t = start; t < start + DAY; t += HOUR) if (!closed(symbol, t)) open += 60;
+    for (let i = 0; i < miss.length; i += 6) { const got = await Promise.allSettled(miss.slice(i, i + 6).map(async (d) => {
+      const start = d * DAY - (isMetal(symbol) ? 2 * HOUR : 0); let open = 0; for (let t = start; t < start + DAY; t += HOUR) if (!closed(symbol, t)) open += 60;
       if (!open) return void (kept[d] = null);
       const rows = (await fetchRows(symbol, start, start + DAY)).filter((r) => !closed(symbol, r[0])); if (rows.length < open * 0.98) throw new Error("Binance candles are missing");
-      const { hi, lo, vah, val, poc } = profile(rows); kept[d] = { day: d, hi, lo, vah, val, poc };
-    }));
-  } finally { try { localStorage[key] = JSON.stringify(kept); } catch {} }
-  for (let d = fromDay; d <= upto; d++) if (kept[d]) list.push(kept[d]);
-  return { list, upto };
+      const { hi, lo, vah, val, poc } = profile(rows); fresh[d] = rows; kept[d] = { day: d, hi, lo, vah, val, poc, vol: rows.reduce((s, r) => s + r[5], 0), min: rows.length };
+    })), bad = got.find((x) => x.status === "rejected"); if (bad) throw bad.reason; }
+  } finally {
+    for (const d of Object.keys(fresh).map(Number).sort((a, b) => a - b)) { const p = before(d); if (p) kept[d].big = bigMinutes(fresh[d], p, BIG); }
+    try { localStorage[key] = JSON.stringify(kept); } catch {}
+  }
+  }
+  for (let d = fromDay; d <= upto; d++) if (kept[d]) { const { big: b, ...x } = kept[d]; list.push(x); if (b) big.push(...b); }
+  return { list, upto, big };
+}
+const today = {};
+/** Today's big minutes so far, finished minutes only. Asks the exchange for new minutes at most once every 20 seconds. */
+export async function todayBig(symbol, days, now = Date.now()) {
+  const day = dayOf(symbol, now); let s = today[symbol]; if (s?.day !== day) s = today[symbol] = { day, rows: [], at: 0 };
+  if (now - s.at > 20000) { s.at = now; const from = s.rows.length ? s.rows.at(-1)[0] + 6e4 : day * DAY - (isMetal(symbol) ? 2 * HOUR : 0); try { if (from + 6e4 <= now) for (const r of await minutes(symbol, from, now)) if (r[0] + 6e4 <= now && r[0] > (s.rows.at(-1)?.[0] ?? 0)) s.rows.push(r); } catch (e) { s.at = 0; throw e; } }
+  return bigMinutes(s.rows.filter((r) => !closed(symbol, r[0])), usual(days), BIG);
 }
 async function minutes(symbol, from, to) {
   const at = []; for (let t = from; t < to; t += 6e7) at.push(t);
-  return (await Promise.all(at.map((t) => get("klines", { symbol, interval: "1m", startTime: t, endTime: Math.min(to, t + 6e7) - 1, limit: 1000 }, 5)))).flat().map((k) => [k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]);
+  return (await Promise.all(at.map((t) => get("klines", { symbol, interval: "1m", startTime: t, endTime: Math.min(to, t + 6e7) - 1, limit: 1000 }, 5)))).flat().map((k) => [k[0], +k[1], +k[2], +k[3], +k[4], +k[5], 2 * k[9] - k[5]]);
 }

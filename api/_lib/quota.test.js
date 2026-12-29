@@ -28,3 +28,9 @@ test('24 Dec: the near-miss account takes one trade per market (not H1 and H4 bo
   assert.equal(quota.heldWhy([], 'ETH'), null);
   assert.match(fs.readFileSync(path.join(__dirname, 'versions.js'), 'utf8'), /V\[b\]\.extrasOnly && quota\.heldWhy\(accts\[b\]\.positions, c\.mk\)/);
 });
+
+test('29 Dec: Chart reader A+ V1 takes one extra trade per market and direction (its trades keep the market under own.mk)', () => {
+  const pos = [{ id: 'ta41-NASDAQ-H1-1-x', direction: 'BUY', own: { mk: 'NASDAQ' } }, { id: 'old', direction: 'SELL' }].map((p) => ({ ...p, x: p.own }));
+  assert.match(quota.heldWhy(pos, 'NASDAQ', 'BUY'), /already open/); assert.equal(quota.heldWhy(pos, 'NASDAQ', 'SELL'), null); assert.equal(quota.heldWhy(pos, 'GOLD', 'BUY'), null);
+  assert.ok(fs.readFileSync(path.join(__dirname, 'experiment.js'), 'utf8').includes("if (b === 'ta41' && quota.heldWhy(accts[b].positions.map((p) => ({ ...p, x: p.own })), c.mk, c.side)) continue;"));
+});

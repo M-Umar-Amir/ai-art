@@ -46,3 +46,30 @@ test('1h chart: old hours, then hours built from minutes, no hole and no double 
   const hours = Array.from({ length: 20 }, (_, i) => c(T0 + i * H, H)), min = (from, n) => Array.from({ length: n }, (_, i) => c(from + i * 60000, 60000));
   for (const [from, n] of [[T0 + 15.4 * H, 300], [T0 + 20.4 * H, 10], [T0 + 15 * H, 330]]) { const l = hourly(hours, min(from, n), 5, 5); assert.deepEqual(l.map((x) => x.openTime), Array.from({ length: 21 }, (_, i) => T0 + i * H)); }
 });
+// Bubble at a zone (29 Dec): yesterday's low is 47600; a big sell minute there in hour 40 and the hour closes below it -> sell at the open of hour 41, whatever the 5-day trend says.
+const big = [[T0 + 40 * H + 6e5, -8, 47500, 47700]], bdays = { BTC: { ...days.BTC, big } }, bset = { ...set, kinds: ['defense'], bubbles: ['BTC'] };
+const drop = (i) => (i === 40 ? { high: 48100, low: 47300, close: 47400 } : i > 40 ? { open: 47400, high: 47500, low: 47300, close: 47400 } : null), brun = async (n, f, ev = [{ t: T0 + 30 * H + 5, set: bset }], d = bdays) => (await bot).replay(ev, { 'BTC|1h': bars(n, f) }, T0 + n * H, d);
+test('bubble at a zone: goes with the bubble, ignores the trend, leaves after 48 hours, never changes later', async () => {
+  const up = { BTC: { ...bdays.BTC, list: days.BTC.list.map((d, i) => ({ ...d, vah: 48800 + i })) } };
+  for (const d of [bdays, up]) { const [t, ...rest] = (await brun(100, drop, undefined, d)).trades; assert.equal(rest.length, 0); assert.equal(t.id, `BTC-${T0 + 41 * H}-b`); assert.equal(t.dir, -1); assert.equal(t.entry, 47400); assert.ok(t.stop > 48100 && t.stop < 48200); assert.ok(t.risk <= 10); assert.equal(t.why, 'time limit'); assert.equal(t.closed, T0 + 89 * H); }
+  for (let n = 42; n < 100; n += 5) { const [x] = (await brun(n, drop)).trades; assert.equal(x.entry, 47400); assert.equal(!!x.closed, n >= 90); }
+});
+test('bubble at a zone: no trade when it is small, away from every zone, or the hour closes the other way', async () => {
+  for (const b of [[T0 + 40 * H + 6e5, -5, 47500, 47700], [T0 + 40 * H + 6e5, -8, 47800, 47900]]) assert.equal((await brun(60, drop, undefined, { BTC: { ...bdays.BTC, big: [b] } })).trades.length, 0);
+  assert.equal((await brun(60, (i) => (i === 40 ? { high: 48300, low: 47300, close: 48200 } : null))).trades.length, 0); assert.equal((await brun(60, drop, [{ t: T0 + 41 * H + 5, set: bset }])).trades.length, 0);
+});
+test('bubble at a zone: the stop moves behind a buying push that is rejected, and only closer', async () => {
+  const f = (i) => (i === 44 ? { open: 47000, high: 47250, low: 46600, close: 46700, delta: 90 } : i > 44 ? { open: 46700, high: 46800, low: 46600, close: 46700 } : i > 41 ? { open: 47000, high: 47100, low: 46900, close: 47000 } : drop(i));
+  const [a] = (await brun(44, f)).trades, [b] = (await brun(46, f)).trades; assert.ok(b.stop < a.stop && b.stop > 47250 && b.stop < 47300); const [c] = (await brun(60, (i) => (i === 50 ? { open: 46700, high: 47400, low: 46600, close: 47350 } : f(i)))).trades; assert.equal(c.why, 'stop'); assert.equal(c.exit, b.stop); assert.ok(c.result > 0);
+});
+test('finished days: a weekend first, a failed load, then complete, with the big minutes of every day that has a day before', async () => {
+  globalThis.localStorage = {}; const z = await import(pathToFileURL(path.join(__dirname, '../../trade/flow/zones.js')).href), s = 'XAUUSDT', now = Date.UTC(2026, 11, 29, 9), today = z.dayOf(s, now); let calls = 0;
+  const rows = async (_, a, b) => { calls++; return Array.from({ length: (b - a) / 6e4 }, (_, i) => [a + i * 6e4, 3600, 3601, 3599, 3600, 10, i === 700 ? 80 : 1]); };
+  const first = z.dayOf(s, now) - z.BACK; let r = await z.dayProfiles(s, first, now, rows); const N = r.list.length; assert.ok(N >= 10); assert.equal(r.big.length, N - 5); const n = calls; r = await z.dayProfiles(s, first, now, rows); assert.equal(calls, n); assert.equal(r.big.length, N - 5);
+  globalThis.localStorage = {}; const down = async (q, a, b) => { if (z.dayOf(s, a) === today - 5) throw new Error('down'); return rows(q, a, b); }; await assert.rejects(z.dayProfiles(s, first, now, down)); r = await z.dayProfiles(s, first, now, rows); assert.equal(r.list.length, N); assert.equal(r.big.length, N - 5);
+});
+test('settings: the bubble rule and silver are stored', async () => { assert.deepEqual((await flow.post({ act: 'settings', set: { ...bset, bubbles: ['Gold', 'Silver'] } })).events.at(-1).set.bubbles, ['Gold', 'Silver']); assert.ok((await flow.post({ act: 'settings', set: { ...bset, bubbles: ['SPY'] } })).error); assert.ok(!(await flow.post({ act: 'closebot', id: `Silver-${T0}-b`, price: 42 })).error); });
+test('bubble at a zone: the trades drawn on the chart are the trades of the bot', async () => {
+  const { prepareBubbles, simulate } = await import(pathToFileURL(path.join(__dirname, '../../trade/flow/bubblerule.js')).href), f = (i) => (i === 44 ? { open: 47000, high: 47250, low: 46600, close: 46700, delta: 90 } : i === 50 ? { open: 46700, high: 47400, low: 46600, close: 47350 } : i > 44 ? { open: 46700, high: 46800, low: 46600, close: 46700 } : i > 41 ? { open: 47000, high: 47100, low: 46900, close: 47000 } : drop(i));
+  const now = T0 + 60 * H, [t] = simulate(prepareBubbles('BTCUSDT', bars(60, f), H, days.BTC.list, big, days.BTC.upto, now), now, 40), [b] = (await brun(60, f)).trades; for (const k of ['opened', 'entry', 'stop', 'exit', 'closed']) assert.equal(t[k], b[k], k); assert.ok(t.r > 0);
+});

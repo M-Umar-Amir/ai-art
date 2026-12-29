@@ -2,6 +2,7 @@
 import { FootprintChart } from "./lib/chart.js";
 import { fitPrice, visibleRange, xOf, yOf, clamp } from "./lib/view.js";
 import { rowKey } from "./lib/footprint.js";
+import { drawTools } from "./tools.js";
 
 // One hue, dark to light: more resting size = lighter.
 const STOPS = [[24, 26, 32], [59, 32, 120], [124, 58, 237], [237, 233, 254]];
@@ -11,7 +12,7 @@ const RAMP = Array.from({ length: 256 }, (_, i) => {
 });
 
 export class FlowChart extends FootprintChart {
-  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, orders: [], showOrders: true, orderMin: 0, orderUnit: 1, zones: [], price: null, tf: 60000 };
+  extra = { heat: [], heatRow: 1, showHeat: true, labels: [], showLabels: true, orders: [], showOrders: true, orderMin: 0, orderUnit: 1, zones: [], simple: true, lines: [], rsi: null, trades: [], marks: [], drawings: [], price: null, tf: 60000 };
   off = document.createElement("canvas");
 
   update(candles, row, { decimals, reset = false }) {
@@ -44,8 +45,13 @@ export class FlowChart extends FootprintChart {
   }
   drawCandle(i, mode, rowPx, maxRow, plotH) {
     if (!this.heatDone) { this.heatDone = true; if (this.extra.showHeat) this.drawHeat(plotH); }
-    super.drawCandle(i, mode, rowPx, maxRow, plotH);
+    super.drawCandle(i, this.extra.simple ? "candle" : mode, rowPx, maxRow, plotH);
   }
+  /** Time and price of a point on the chart, and back. Works past the last candle too. */
+  timeAt(x) { const p = this.view.offset + x / this.view.candleWidth, n = this.candles.length, i = clamp(Math.floor(p), 0, n - 1); return this.candles[i].openTime + (p - i) * this.extra.tf; }
+  xAt(t) { const c = this.candles, n = c.length; let a = 0, z = n - 1; while (a < z) { const m = (a + z + 1) >> 1; c[m].openTime <= t ? (a = m) : (z = m - 1); } const f = (t - c[a].openTime) / this.extra.tf; return xOf(this.view, a) + (a === n - 1 || t < c[0].openTime ? f : Math.min(1, f)) * this.view.candleWidth; }
+  priceY(p) { return yOf(this.view, p, this.panes().plotH); }
+  yPrice(y) { return this.view.top - (y / this.panes().plotH) * (this.view.top - this.view.bottom); }
   drawHeat(plotH) {
     const { heat, heatRow, tf } = this.extra, v = this.view, W = Math.ceil(this.plotWidth() / 2);
     if (!heat.length) return;
@@ -84,10 +90,53 @@ export class FlowChart extends FootprintChart {
   }
   drawProfile(plotW, plotH) {
     super.drawProfile(plotW, plotH);
+    this.drawLines(plotW, plotH);
+    this.drawMarks(plotW, plotH);
     this.drawOrders(plotW, plotH);
     this.drawZones(plotW, plotH);
+    this.drawTrades(plotW, plotH);
+    drawTools(this, plotW, plotH);
     this.drawLevels(plotW, plotH);
     if (this.extra.showLabels) this.drawLabels(plotW, plotH);
+  }
+  /** Indicator lines: [{ color, width, dash, v: one value per candle }]. */
+  drawLines(plotW, plotH) {
+    const { ctx, view: v } = this, { from, to } = visibleRange(v, this.candles.length, plotW);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip(); ctx.lineJoin = "round";
+    for (const l of this.extra.lines) {
+      ctx.strokeStyle = l.color; ctx.lineWidth = l.width ?? 1.5; ctx.setLineDash(l.dash ?? []); ctx.beginPath(); let on = false;
+      for (let i = Math.max(0, from - 1); i <= to; i++) { const p = l.v[i]; if (p == null) { on = false; continue; } const x = xOf(v, i) + v.candleWidth / 2, y = yOf(v, p, plotH); on && !l.cut?.[i] ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; }
+      ctx.stroke();
+    }
+    ctx.restore(); ctx.lineWidth = 1;
+  }
+  /** Big one-sided minutes, the bubbles the bot reads (single orders are only known for the last hours): a ring. */
+  drawMarks(plotW, plotH) {
+    const { ctx } = this, th = this.opts.theme; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip(); ctx.lineWidth = 2;
+    for (const m of this.extra.marks) { const x = this.xAt(m.t); if (x < -40 || x > plotW + 40) continue; const y = yOf(this.view, m.price, plotH), r = clamp(3 * Math.sqrt(m.size), 6, 24); ctx.strokeStyle = m.dir > 0 ? th.up : th.down; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); }
+    ctx.restore(); ctx.lineWidth = 1;
+  }
+  /** The rule's trades: entry arrow, the stop as a stepped line, exit with its result. */
+  drawTrades(plotW, plotH) {
+    const { ctx } = this, th = this.opts.theme; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip(); ctx.font = "600 11px Plex, sans-serif"; ctx.textBaseline = "middle";
+    for (const t of this.extra.trades) {
+      const x0 = this.xAt(t.opened), x1 = t.closed ? this.xAt(t.closed) : plotW; if (x1 < 0 || x0 > plotW) continue;
+      const Y = (p) => yOf(this.view, p, plotH), c = t.dir > 0 ? th.up : th.down, y0 = Y(t.entry);
+      ctx.strokeStyle = th.poc; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.beginPath(); t.path.forEach(([at, p], i) => { const x = this.xAt(at); if (i) ctx.lineTo(x, Y(t.path[i - 1][1])); else ctx.moveTo(x, Y(p)); ctx.lineTo(x, Y(p)); }); ctx.lineTo(x1, Y(t.path.at(-1)[1])); ctx.stroke(); ctx.setLineDash([]);
+      const chip = (s, x, y, bg, fg) => { const w = ctx.measureText(s).width + 12; x = clamp(x, 0, plotW - w); ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x, y - 9, w, 18, 4); ctx.fill(); ctx.fillStyle = fg; ctx.textAlign = "left"; ctx.fillText(s, x + 6, y + 0.5); };
+      const s = t.dir > 0 ? 1 : -1; ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 - 6, y0 + s * 10); ctx.lineTo(x0 + 6, y0 + s * 10); ctx.fill();
+      chip(t.dir > 0 ? "Buy" : "Sell", x0 - 16, y0 + s * 20, c, th.background);
+      if (t.closed) { const y = Y(t.exit); ctx.fillStyle = th.text; ctx.beginPath(); ctx.arc(x1, y, 4, 0, 7); ctx.fill(); chip(`Out ${t.r >= 0 ? "+" : "−"}${Math.abs(t.r).toFixed(1)}× risk`, x1 + 8, y, th.text, th.background); }
+    }
+    ctx.restore(); ctx.lineWidth = 1;
+  }
+  drawCvd(from, to, plotW, top, h, mode) {
+    const r = this.extra.rsi; if (!r) return super.drawCvd(from, to, plotW, top, h, this.extra.simple ? "candle" : mode);
+    const { ctx, view: v } = this, th = this.opts.theme, y = (p) => top + 4 + ((100 - p) / 100) * (h - 8);
+    ctx.strokeStyle = th.grid; ctx.beginPath(); ctx.moveTo(0, top - 3.5); ctx.lineTo(this.width, top - 3.5); ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.rect(0, top, plotW, h); ctx.clip(); ctx.fillStyle = th.grid; ctx.fillRect(0, y(70), plotW, y(30) - y(70));
+    ctx.strokeStyle = th.accent; ctx.lineWidth = 2; ctx.beginPath(); let on = false; for (let i = Math.max(0, from - 1); i <= to; i++) { if (r[i] == null) continue; const x = xOf(v, i) + v.candleWidth / 2; on ? ctx.lineTo(x, y(r[i])) : ctx.moveTo(x, y(r[i])); on = true; } ctx.stroke(); ctx.restore(); ctx.lineWidth = 1;
+    ctx.fillStyle = th.muted; ctx.textAlign = "left"; ctx.fillText(`RSI 14: ${r.at(-1)?.toFixed(0) ?? "–"}`, plotW + 6, top + 8); for (const p of [70, 30]) ctx.fillText(p, plotW + this.profileW + 6, y(p));
   }
   /** One bubble per big market order, at its time and average price. Area follows size, up to a limit. */
   drawOrders(plotW, plotH) {
@@ -103,7 +152,7 @@ export class FlowChart extends FootprintChart {
       this.bubbles.push({ o, x: xOf(v, i) + ((o.time - start) / tf) * v.candleWidth, y: yOf(v, o.price, plotH), r: clamp(5 * Math.sqrt(o.qty / orderUnit), 3, 34) });
     }
     this.bubbles.sort((a, b) => b.o.qty - a.o.qty); // small ones end up on top
-    if (orderMin === null) this.bubbles.length = Math.min(60, this.bubbles.length); // Auto: the 60 largest on screen
+    if (orderMin === null) this.bubbles.length = Math.min(this.extra.simple ? (tf >= 9e5 ? 8 : 25) : 60, this.bubbles.length); // Auto: only the largest on screen
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
     ctx.textAlign = "center"; ctx.lineWidth = 1.5; ctx.font = "600 11px Plex, sans-serif";
     for (const { o, x, y, r } of this.bubbles) {
@@ -170,7 +219,7 @@ export class FlowChart extends FootprintChart {
     for (let i = from; i <= to; i++) {
       const x = xOf(v, i) + v.candleWidth / 2;
       if (i % every || x < 20 || x > plotW - 20) continue;
-      ctx.fillText(new Date(this.candles[i].openTime).toLocaleString("en-GB", { ...(this.extra.tf >= 36e5 ? { weekday: "short" } : {}), hour: "2-digit", minute: "2-digit" }).replace(",", ""), x, this.height - 11);
+      ctx.fillText(new Date(this.candles[i].openTime).toLocaleString("en-GB", { ...(this.extra.tf >= 9e5 ? { weekday: "short" } : {}), hour: "2-digit", minute: "2-digit" }).replace(",", ""), x, this.height - 11);
     }
   }
   drawCrosshair(plotW, plotH) {
