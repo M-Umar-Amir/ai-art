@@ -18,10 +18,11 @@ const act = {
     if (!num(s.maxFall, 5, 30)) return 'Total fall limit must be 5% to 30%';
     if (!num(s.wallet, 100, 1e6)) return 'Practice wallet must be $100 to $1,000,000';
     if (!['15m', '1h'].includes(s.tf)) return 'Unknown candle length';
-    if (!some(s.kinds, KINDS)) return 'Choose at least one signal';
+    const none = Array.isArray(s.kinds) && s.kinds.length === 0; if (!none && !some(s.kinds, KINDS)) return 'Unknown signal';
     if (!some(s.markets, MARKETS)) return 'Choose at least one market';
     const zones = s.zones ?? []; if (zones.length !== 0 && !some(zones, MARKETS)) return 'Unknown market for the zones rule';
     const bubbles = s.bubbles ?? []; if (bubbles.length !== 0 && !some(bubbles, MARKETS)) return 'Unknown market for the bubble rule';
+    if (none && !zones.length && !bubbles.length) return 'Choose at least one signal or rule';   // 29 Dec: the old signals may all be off while a zone or bubble rule runs
     if (d.events.length >= MAX_EVENTS) return 'Too many changes stored';
     const { risk, dayLimit, maxFall, wallet, tf, kinds, markets } = s;
     d.events.push({ t: now, set: { on: s.on === true, risk, dayLimit, maxFall, wallet, tf, kinds, markets, zones, bubbles }, ...(b.keep === true ? { keep: true } : {}) });

@@ -73,3 +73,10 @@ test('bubble at a zone: the trades drawn on the chart are the trades of the bot'
   const { prepareBubbles, simulate } = await import(pathToFileURL(path.join(__dirname, '../../trade/flow/bubblerule.js')).href), f = (i) => (i === 44 ? { open: 47000, high: 47250, low: 46600, close: 46700, delta: 90 } : i === 50 ? { open: 46700, high: 47400, low: 46600, close: 47350 } : i > 44 ? { open: 46700, high: 46800, low: 46600, close: 46700 } : i > 41 ? { open: 47000, high: 47100, low: 46900, close: 47000 } : drop(i));
   const now = T0 + 60 * H, [t] = simulate(prepareBubbles('BTCUSDT', bars(60, f), H, days.BTC.list, big, days.BTC.upto, now), now, 40), [b] = (await brun(60, f)).trades; for (const k of ['opened', 'entry', 'stop', 'exit', 'closed']) assert.equal(t[k], b[k], k); assert.ok(t.r > 0);
 });
+test('the old signals can all be off while a zone or bubble rule runs', async () => {
+  const off = { ...set, kinds: [] };
+  assert.match((await flow.post({ act: 'settings', set: off })).error, /at least one signal or rule/); assert.ok((await flow.post({ act: 'settings', set: { ...off, kinds: 'x', bubbles: ['Gold'] } })).error);
+  assert.deepEqual((await flow.post({ act: 'settings', set: { ...off, bubbles: ['Gold'] } })).events.at(-1).set.kinds, []);
+  assert.ok((await run(60, (i) => (i === 40 ? pump : i > 40 ? flat : null))).trades.length > 0, 'control trades here');
+  assert.equal((await run(60, (i) => (i === 40 ? pump : i > 40 ? flat : null), [{ t: T0 + 39 * H + 5, set: { ...off, bubbles: ['Gold'] } }])).trades.length, 0, 'and not when it is off');
+});
