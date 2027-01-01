@@ -205,7 +205,7 @@ async function phones() {
   const h = (await db().hgetall(K.subs)) || {};
   return Object.entries(h).map(([id, v]) => ({ id, ...parse(v) }));
 }
-async function sendAll(payload) {
+async function sendAll(payload, ttl = TTL_MS) {
   const v = vapid();
   if (!v) return { sent: 0, why: 'phone alerts are not set up on the server (VAPID keys missing)' };
   // web-push 4 is an ES module: Vercel's Node can't require() it (the test button failed on 13 Dec), so import it
@@ -215,10 +215,17 @@ async function sendAll(payload) {
   if (!list.length) return { sent: 0, phones: 0, why: 'No phone has alerts on yet. Press Turn on first (on iPhone: from the Home Screen app).' };
   let sent = 0, fail = '';
   await Promise.all(list.map(async (ph) => {
-    try { await webpush.sendNotification(ph.sub, JSON.stringify(payload), { TTL: Math.round(TTL_MS / 1000), urgency: 'high' }); sent++; }
+    try { await webpush.sendNotification(ph.sub, JSON.stringify(payload), { TTL: Math.round(ttl / 1000), urgency: 'high' }); sent++; }
     catch (e) { fail = e.statusCode ? `the phone's push service said ${e.statusCode}` : e.message; if (e.statusCode === 404 || e.statusCode === 410) await db().hdel(K.subs, ph.id); }   // 404/410: phone turned alerts off
   }));
   return { sent, phones: list.length, ...(sent ? {} : { why: `Not sent: ${fail}` }) };
+}
+
+// Which signals of the Signals tab reach the phones (1 Jan 2027): all (default) | medium | high | off. Read by api/_lib/sigalert.mjs.
+async function sigLevel(level) {
+  if (level === undefined) return (parse(await db().get('sig:cfg')) || {}).level || 'all';
+  if (!['all', 'medium', 'high', 'off'].includes(level)) return null;
+  await db().set('sig:cfg', JSON.stringify({ level })); return level;
 }
 
 // Recent questions for the page (the last day), newest first.
@@ -232,4 +239,4 @@ async function today(nowMs = Date.now()) {
   return { total: Number(d.total || 0), limit: PER_DAY, perBot: PER_BOT_DAY, questions: await recent(ids) };
 }
 
-module.exports = { createTest, lastTest, sameToken, openPrepared, closeUsd, TTL_MS, PER_BOT_DAY, PER_DAY, K, closeCall, allowed, create, get, answer, pub, subscribe, unsubscribe, phones, sendAll, today, vapid };
+module.exports = { sigLevel, createTest, lastTest, sameToken, openPrepared, closeUsd, TTL_MS, PER_BOT_DAY, PER_DAY, K, closeCall, allowed, create, get, answer, pub, subscribe, unsubscribe, phones, sendAll, today, vapid };

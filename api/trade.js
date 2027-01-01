@@ -586,10 +586,11 @@ module.exports = async (req, res) => {
         if (op === 'tpsymbols') return await tpSymbols(res);
         if (op === 'reopen') return await reopenPlan(res, req.query);
         if (op === 'notif-list') { const n = require('./_lib/notify'); return res.status(200).json({ ...(await n.config()), feed: await n.feed(50) }); }
-        if (op === 'ask-list') return res.status(200).json({ ...(await ask.today()), test: await ask.lastTest(), phones: (await ask.phones()).map((p) => ({ id: p.id, label: p.label, at: p.at })), ready: !!ask.vapid() });
+        if (op === 'ask-list') return res.status(200).json({ level: await ask.sigLevel(), ...(await ask.today()), test: await ask.lastTest(), phones: (await ask.phones()).map((p) => ({ id: p.id, label: p.label, at: p.at })), ready: !!ask.vapid() });
       } else if (req.method === 'POST') {
         if (op === 'push-sub') return res.status(200).json(await ask.subscribe(b.sub, b.label));
         if (op === 'one-test') { const sent = await ask.sendAll({ title: 'Trade Desk test', body: 'Alerts work on this phone.', tag: 'one-test', data: { url: '/trade?tab=settings' } }); return res.status(200).json({ sent: (sent && sent.sent) || 0 }); }
+        if (op === 'sig-level') { const r = await ask.sigLevel(b.level); return res.status(r ? 200 : 400).json(r ? { level: r } : { error: 'unknown choice' }); }
         if (op === 'push-unsub') return res.status(200).json(await ask.unsubscribe(b.endpoint));
         if (op === 'notif-level') return res.status(200).json(await require('./_lib/notify').setConfig(b));
         if (op === 'notif-latest') return res.status(200).json(await require('./_lib/notify').sendLatest(5));

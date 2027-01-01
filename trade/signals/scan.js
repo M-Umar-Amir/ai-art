@@ -19,7 +19,7 @@ export function scan(market, bars, days, now) {
       if (M.spread / s.dist > GATE || s.i < N - HOLD - 2) continue; const o = outcome(x, s, M.spread, M.night), age = N - 1 - s.i; if (o && N - 1 - o.j > 12) continue;
       const r = readings(x, s, M.spread, all);
       out.push({ id: `${market}-${style}-${s.strat}-${s.t}`, market, style, strat: s.strat, fam: STRATS[s.strat].fam, name: STRATS[s.strat].name, d: s.d, t: s.t, until: s.t + HOLD * S.ms, entry: s.entry, stop: s.stop, target: s.target, dist: s.dist, rr: STRATS[s.strat].rr, text: s.text, age, price, r,
-        conf: confidence(market, s.strat, style, r), state: o ? "done" : stateOf(market, s.entry, s.dist, s.t, S.ms, price, now), result: o && { r: o.r, why: o.why, t: o.end }, open: o ? null : (s.d * (price - s.entry)) / s.dist });
+        conf: confidence(market, s.strat, style, r), state: o ? "done" : stateOf(market, s.entry, s.dist, s.t, S.ms, price, now), result: o && { r: o.r, why: o.why, t: o.end, gross: (s.d * (o.exit - s.entry)) / s.dist }, open: o ? null : (s.d * (price - s.entry)) / s.dist });
     }
   }
   return out;

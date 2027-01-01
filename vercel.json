@@ -20,6 +20,15 @@
     }
   ],
   "functions": {
+    "api/trade-scan.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ],
+      "regions": ["hnd1"],
+      "maxDuration": 270
+    },
     "api/trade.js": {
       "maxDuration": 300
     },
@@ -28,6 +37,12 @@
     },
     "api/brand-ai.js": {
       "maxDuration": 300
+    }
+  },
+  "schedules": {
+    "trade-scan": {
+      "schedule": "*/5 * * * *",
+      "function": "api/trade-scan"
     }
   }
 }
