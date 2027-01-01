@@ -3,8 +3,8 @@
 //   events: bot settings with the time they were saved ({ t, set, keep }) and bot trades closed by hand ({ t, close, price })
 //   trades: the user's own journal. Simulated money only: nothing here reaches a broker or the other bots.
 const { db } = require('./store');
-const KEY = 'exp:flow', MAX_EVENTS = 400, MAX_TRADES = 1000, KINDS = ['control', 'defense', 'exhaustion', 'shift'], MARKETS = ['BTC', 'ETH', 'Gold', 'Silver', 'Oil', 'Nasdaq', 'SP500', 'Nvidia', 'Tesla']; // same list as trade/flow/markets.js
-const REASONS = ['Wall', 'Most traded price', "Yesterday's high or low", 'Label', 'Other'];
+const KEY = 'exp:flow', MAX_EVENTS = 400, MAX_TRADES = 1000, KINDS = ['control', 'defense', 'exhaustion', 'shift'], MARKETS = ['BTC', 'ETH', 'Gold', 'Silver', 'Oil', 'Brent', 'Gas', 'Copper', 'Platinum', 'Palladium', 'Nasdaq', 'SP500', 'Nvidia', 'Tesla']; // same list as trade/flow/markets.js
+const REASONS = ['Wall', 'Most traded price', "Yesterday's high or low", 'Label', 'Signal', 'Other'];
 const num = (x, lo, hi) => typeof x === 'number' && x >= lo && x <= hi;
 const some = (a, ok) => Array.isArray(a) && a.length > 0 && a.length <= ok.length && a.every((x) => ok.includes(x)) && new Set(a).size === a.length;
 const read = async () => { const v = await db().get(KEY); return v ? (typeof v === 'string' ? JSON.parse(v) : v) : { events: [], trades: [] }; };

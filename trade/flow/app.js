@@ -6,7 +6,8 @@ import { drawLadder } from "./lib/ladder-chart.js";
 import { formatVolume } from "./lib/view.js";
 import { Options, FundOptions } from "./options.js";
 import { MARKETS, usOpen } from "./markets.js";
-import { BUBBLE_EVIDENCE, BUBBLE_TRADES } from "./evidence.js";
+import { ruleRecord } from "../signals/score.js";
+import { prepare as prepareZones, simulateZones } from "./zonerule.js";
 import { plan, SPECS } from "./plan.js";
 import { api } from "./store.js";
 import { zones, listOf, todayBig, dayOf } from "./zones.js";
@@ -18,12 +19,13 @@ import { decimalsOf } from "./lib/footprint.js";
 
 const TFS = { "1m": 60000, "5m": 300000, "15m": 900000, "30m": 1800000, "1h": 3600000, "4h": 14400000 };
 const VIEWS = ["Candles", "Order flow"], IND = { ema20: ["EMA 20", "#56B4F0"], ema50: ["EMA 50", "#F0A83A"], ema200: ["EMA 200", "#F472B6"], vwap: ["VWAP (day)", "#EAECEF"], bb: ["Bollinger bands", "#929AA5"], rsi: ["RSI (lower pane)", "#A78BFA"] };
-const theme = { ...DARK, background: "#0B0E11", grid: "rgba(234,236,239,.07)", text: "#EAECEF", muted: "#929AA5", up: "#0ECB81", down: "#F6465D",
+const theme = { ...DARK, background: "#0C0D1A", grid: "rgba(190,184,255,.07)", text: "#EAECEF", muted: "#A3A6C2", up: "#0ECB81", down: "#F6465D",
   ask: "#5FE3AE", bid: "#FF8E9C", imbalanceBuy: "#0ECB81", imbalanceSell: "#F6465D", poc: "#F0A83A", accent: "#A78BFA", accentFill: "#7C3AED", crosshair: "rgba(234,236,239,.4)", font: "11px Plex, sans-serif" };
 const $ = (id) => document.getElementById(id);
-const S = { market: "BTC", tf: "1m", heat: true, labels: true, bubbles: true, zones: true, trades: true, view: "Candles", ind: { ema20: true, ema50: true }, row: {}, dom: {}, big: {} };
+const S = { market: "BTC", tf: "1m", heat: true, labels: true, bubbles: true, zones: true, trades: true, view: "Candles", ind: { ema20: true, ema50: true }, row: {}, dom: {}, big: {}, rule: "zone", rtf: "1h" };
 try { Object.assign(S, JSON.parse(localStorage.flow || "{}")); } catch {}
 if (!MARKETS[S.market]) S.market = "BTC"; if (!TFS[S.tf]) S.tf = "1m"; if (!VIEWS.includes(S.view)) S.view = "Candles";
+const RTF = { "30m": 1800000, "1h": 3600000, "2h": 7200000, "4h": 14400000 }, RULES = { zone: "Zones", bubble: "Big bubble" }; if (!RULES[S.rule]) S.rule = "zone"; if (!RTF[S.rtf]) S.rtf = "1h";
 const save = () => (localStorage.flow = JSON.stringify(S));
 
 await document.fonts.load("11px Plex");
@@ -72,11 +74,11 @@ function start() {
   chart.view = { ...chart.view, candleWidth: chart.view.candleWidth === 80 ? (S.view === "Candles" ? 10 : 118) : chart.view.candleWidth }; tools.open(S.market); rule = null;
   window.__flow = { options, feed, feeds, chart };
   $("opth").textContent = cfg.etf ? `${cfg.etf} options, open contracts` : `${S.market} options (Deribit)`; $("pressbox").hidden = !!cfg.etf; $("press").getContext("2d").clearRect(0, 0, 1e4, 1e4); $("pressd").textContent = ""; shown = 0;
-  const e = BUBBLE_EVIDENCE[S.market] * 10; $("sn").textContent = `The stop follows behind each push of the other side that gets rejected. Our test: ${e < 0 ? "−" : "+"}$${Math.abs(e).toFixed(2)} for each $10 risked, ${BUBBLE_TRADES[S.market]} trades, not proven.${e < 0 ? " It lost money here: do not follow it." : ""}`;
+  $("opt").hidden = !cfg.etf && cfg.group !== "Crypto"; ruleBox();
 }
 /** Options of the market on screen: a live connection for coins, one small record a day for the rest. */
 function openOptions() {
-  const want = cfg.etf ?? S.market; if (options.want === want) return; options.close?.();
+  const want = cfg.etf ?? S.market; if (options.want === want) return; options.close?.(); if (!cfg.etf && cfg.group !== "Crypto") return void (options = { want, levels: null, status: "none", series: () => [] });
   options = cfg.etf ? new FundOptions(cfg.etf, (s) => api("flow-opt&s=" + s), cfg.symbol === cfg.etf + "USDT" ? null : ((k) => async (t) => +(await get("klines", { symbol: k, interval: "1m", startTime: Math.floor(t / 6e4) * 6e4 - 6e4, limit: 1 }, 1))[0]?.[4])(cfg.symbol)) : new Options(S.market); options.want = want;
 }
 
@@ -184,11 +186,11 @@ const dc = $("dom");
 function dom(candle, q) {
   const r = dc.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), w = Math.round(r.width), h = Math.round(r.height);
   if (dc.width !== w * k || dc.height !== h * k) { dc.width = w * k; dc.height = h * k; }
-  const x = dc.getContext("2d"); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = "#181A20"; x.fillRect(0, 0, w, h);
+  const x = dc.getContext("2d"); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = "#15162A"; x.fillRect(0, 0, w, h);
   if (!q) return;
   const row = S.dom[S.market] ?? cfg.domRow, depth = Math.max(5, Math.floor((h / 18 - 1) / 2)), span = row * (depth + 2);
   const lad = buildLadder(feed.book.near(q.mid - span, q.mid + span), { rowSize: row, depth });
-  drawLadder(x, lad, { x: 0, y: 0, w, h }, { ...theme, background: "#181A20" }, decimalsOf(row));
+  drawLadder(x, lad, { x: 0, y: 0, w, h }, { ...theme, background: "#15162A" }, decimalsOf(row));
   const b = Math.round((lad.imbalance + 1) * 50);
   $("bal").style.width = b + "%"; $("balt").textContent = `Buy orders ${b}% · sell orders ${100 - b}%`;
 }
@@ -217,23 +219,33 @@ function pause() { for (const k in feeds) { feeds[k].close(); delete feeds[k]; }
 setInterval(() => { if (seen()) { away = 0; if (!feed) start(); } else if (feed && ++away >= 30) pause(); }, 2000);
 document.addEventListener("visibilitychange", () => { if (seen() && !feed) start(); });
 
-// ---- the bot's rule on this chart, always on one-hour candles ----
+// ---- the order-flow rule on this chart: the user picks the rule and its candle length, each choice shows its own test result ----
 const pushes = {}, H = 36e5;
+const say10 = (r) => (r ? `${r.avg < 0 ? "−" : "+"}$${Math.abs(r.avg * 10).toFixed(2)}` : "No test");
+function ruleBox() {
+  rule = null; const pick = (id, items, now, label, tap) => $(id).replaceChildren(...items.map((k) => { const b = document.createElement("button"), t = document.createElement("span"); b.type = "button"; t.textContent = label(k)[0]; b.append(t); if (label(k)[1]) { const q = document.createElement("small"), v = ruleRecord(S.rule, S.market, k); q.textContent = label(k)[1]; q.className = v ? (v.avg < 0 ? "dn" : "up") : ""; b.append(q); } b.setAttribute("aria-pressed", String(k === now)); b.onclick = () => { tap(k); save(); ruleBox(); }; return b; }));
+  pick("rk", Object.keys(RULES), S.rule, (k) => [RULES[k]], (k) => (S.rule = k)); pick("rt", Object.keys(RTF), S.rtf, (k) => [k, say10(ruleRecord(S.rule, S.market, k))], (k) => (S.rtf = k));
+  const r = ruleRecord(S.rule, S.market, S.rtf), best = S.rule === "zone" && S.rtf === "1h" && ["Gold", "Silver", "Oil"].includes(S.market);
+  $("sn").textContent = !r ? "Not tested on this market. Use it for learning only." : `${best ? "Our tested pick. " : ""}${r.n} trades in the test, won ${r.won}%, ${say10(r)} on average for each $10 risked, after costs. ${r.avg <= 0 ? "It lost money here: do not follow it." : best ? "Nine months of data on all three markets, so still not proof." : "Not one of our picks: the result may be luck."}`;
+}
 function readRule(z, minutes) {
-  const now = Date.now(), k = cfg.symbol, p = (pushes[k] ??= { at: 0, day: 0, big: [] }); if (!z || !feed.hours.length || !minutes.length) return;
+  const now = Date.now(), k = cfg.symbol, R = RTF[S.rtf], p = (pushes[k] ??= { at: 0, day: 0, big: [] }); if (S.rtf !== "1h") feed.loadOld(S.rtf, R); const old = S.rtf === "1h" ? feed.hours : feed.old[S.rtf] ?? []; if (!z || !old.length || !minutes.length) return;
   if (p.day !== z.day) Object.assign(p, { day: z.day, big: [], at: 0 });
   if (now - p.at > 25000) { p.at = now; todayBig(k, z.days, now).then((b) => { if (p.day === z.day) p.big = b; }).catch(() => (p.at = now - 20000)); }
   if (rule && now - rule.at < 2000) return;
-  const hours = hourly(feed.hours, minutes, cfg.base, cfg.base), last = hours.at(-1), big = z.big.concat(p.big), run = (at) => prepareBubbles(k, hours, H, z.days, big, z.day - 1, at), x = run(now), i = x.b.length - 1;
-  rule = { at: now, trades: simulate(x, now, SPECS[S.market].spread), marks: [...big.filter((m) => Math.abs(m[1]) >= BIG).reduce((o, m) => { const h = Math.floor(m[0] / H); if (!o.has(h) || Math.abs(m[1]) > o.get(h).size) o.set(h, { t: m[0] + 30000, price: (m[2] + m[3]) / 2, size: Math.abs(m[1]), dir: Math.sign(m[1]) }); return o; }, new Map()).values()], ar: x.ar[i] ?? 0, next: run(last.openTime + H).sig.get(i) ?? null, last };
+  const bars = hourly(old, minutes, cfg.base, cfg.base, R), last = bars.at(-1), big = z.big.concat(p.big), spread = SPECS[S.market].spread, zone = S.rule === "zone";
+  const run = (at) => (zone ? prepareZones(k, bars.map((c) => ({ ...c, closeTime: c.openTime + R })), { list: z.days, upto: z.day - 1 }, at) : prepareBubbles(k, bars, R, z.days, big, z.day - 1, at)), x = run(now), i = x.b.length - 1;
+  rule = { at: now, zone, tf: R, trades: zone ? simulateZones(x, now, spread, R) : simulate(x, now, spread), marks: [...big.filter((m) => Math.abs(m[1]) >= BIG).reduce((o, m) => { const h = Math.floor(m[0] / H); if (!o.has(h) || Math.abs(m[1]) > o.get(h).size) o.set(h, { t: m[0] + 30000, price: (m[2] + m[3]) / 2, size: Math.abs(m[1]), dir: Math.sign(m[1]) }); return o; }, new Map()).values()], ar: x.ar[i] ?? 0, next: run(last.openTime + R).sig.get(i) ?? null, last };
 }
 function setupPanel(z) {
   if (!z || !rule) { $("sh").textContent = "Loading"; $("sh").className = ""; $("sr").replaceChildren(); return; }
-  const f = (n) => n.toLocaleString("en-US", { minimumFractionDigits: cfg.dec, maximumFractionDigits: cfg.dec }), p = rule.last.close, near = listOf(z).sort((a, b) => Math.abs(a.price - p) - Math.abs(b.price - p))[0], e = 0.1 * rule.ar, c = rule.last;
+  const f = (n) => n.toLocaleString("en-US", { minimumFractionDigits: cfg.dec, maximumFractionDigits: cfg.dec }), p = rule.last.close, near = listOf(z).sort((a, b) => Math.abs(a.price - p) - Math.abs(b.price - p))[0], e = 0.1 * rule.ar, c = rule.last, left = Math.max(1, Math.ceil((c.openTime + rule.tf - Date.now()) / 6e4));
   const at = listOf(z).find((l) => c.low <= l.price + e && c.high >= l.price - e), m = rule.marks.at(-1), here = m && m.t >= c.openTime ? m : null, t = rule.trades.at(-1), open = t && !t.closed ? t : null, n = rule.next, big = (q) => `${q.dir > 0 ? "Buy" : "Sell"} bubble, ${q.size.toFixed(0)}× a usual minute, ${new Date(q.t).toLocaleString("en-GB", { ...(Date.now() - q.t > 72e6 ? { weekday: "short" } : {}), hour: "2-digit", minute: "2-digit" })}`;
-  $("sh").textContent = open ? `${open.dir > 0 ? "Buy" : "Sell"} running` : n ? `${n.d > 0 ? "Buy" : "Sell"} if the hour closes here` : at ? "At a zone, waiting for a bubble" : "No setup"; $("sh").className = open || n ? ((open?.dir ?? n.d) > 0 ? "up" : "dn") : "";
-  const rows = [["1. At a zone?", at ? `Yes: ${at.name.toLowerCase()}, ${f(at.price)}` : `No. Nearest: ${near.name.toLowerCase()}, ${(Math.abs(near.price / p - 1) * 100).toFixed(2)}% ${near.price > p ? "above" : "below"}`], ["2. Big bubble this hour?", here ? big(here) : m ? `No. Last: ${big(m)}` : "No"], ["3. Hour closes that way?", n ? `So far yes, ${Math.max(1, Math.ceil((c.openTime + H - Date.now()) / 6e4))} min left` : "Not yet"]];
-  if (open) rows.push(["Entry and stop now", `${f(open.entry)}, ${f(open.stop)}`]);
+  $("sh").textContent = open ? `${open.dir > 0 ? "Buy" : "Sell"} running` : n ? `${n.d > 0 ? "Buy" : "Sell"} if the candle closes here` : at ? (rule.zone ? "At a zone, waiting for order flow" : "At a zone, waiting for a bubble") : "No setup"; $("sh").className = open || n ? ((open?.dir ?? n.d) > 0 ? "up" : "dn") : "";
+  const rows = [["1. At a zone?", at ? `Yes: ${at.name.toLowerCase()}, ${f(at.price)}` : `No. Nearest: ${near.name.toLowerCase()}, ${(Math.abs(near.price / p - 1) * 100).toFixed(2)}% ${near.price > p ? "above" : "below"}`]];
+  if (rule.zone) rows.push(["2. Order flow agrees?", n ? "So far yes" : "Not yet"]); else rows.push(["2. Big bubble in this candle?", here ? big(here) : m ? `No. Last: ${big(m)}` : "No"]);
+  rows.push(["3. Candle closes that way?", n ? `So far yes, ${left} min left` : `Closes in ${left} min`]);
+  if (open) rows.push(["Entry", f(open.entry)], ["Stop now", f(open.stop)], ["Result so far", `${(open.dir * (p - open.entry)) / open.first < 0 ? "−" : "+"}${Math.abs((p - open.entry) / open.first).toFixed(1)}× the risk`]);
   $("sr").replaceChildren(...rows.map(([a, b]) => { const d = document.createElement("div"), q = document.createElement("dt"), v = document.createElement("dd"); q.textContent = a; v.textContent = b; d.append(q, v); return d; }));
 }
 function indicators(cs) {

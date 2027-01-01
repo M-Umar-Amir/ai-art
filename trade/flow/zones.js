@@ -70,7 +70,7 @@ export async function todayBig(symbol, days, now = Date.now()) {
   if (now - s.at > 20000) { s.at = now; const from = s.rows.length ? s.rows.at(-1)[0] + 6e4 : day * DAY - (rests(symbol) ? 2 * HOUR : 0); try { if (from + 6e4 <= now) for (const r of await minutes(symbol, from, now)) if (r[0] + 6e4 <= now && r[0] > (s.rows.at(-1)?.[0] ?? 0)) s.rows.push(r); } catch (e) { s.at = 0; throw e; } }
   return bigMinutes(s.rows.filter((r) => !closed(symbol, r[0])), usual(days), BIG);
 }
-async function minutes(symbol, from, to) {
+export async function minutes(symbol, from, to, cap) {
   const at = []; for (let t = from; t < to; t += 6e7) at.push(t);
-  return (await Promise.all(at.map((t) => get("klines", { symbol, interval: "1m", startTime: t, endTime: Math.min(to, t + 6e7) - 1, limit: 1000 }, 5)))).flat().map((k) => [k[0], +k[1], +k[2], +k[3], +k[4], +k[5], 2 * k[9] - k[5]]);
+  return (await Promise.all(at.map((t) => get("klines", { symbol, interval: "1m", startTime: t, endTime: Math.min(to, t + 6e7) - 1, limit: 1000 }, 5, cap)))).flat().map((k) => [k[0], +k[1], +k[2], +k[3], +k[4], +k[5], 2 * k[9] - k[5]]);
 }

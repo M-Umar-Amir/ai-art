@@ -55,11 +55,29 @@ export function entryAt(x, n) {
   return { dir: s.d, dist: Math.max(s.d * (x.b[n].open - s.st) + 0.1 * x.ar[n - 1], x.ar[n - 1]), text: `${ZONE_TEXT[s.k]} ${s.d > 0 ? "up" : "down"}` };
 }
 /** What finished candle j does to an open trade: { exit: "time" | "signal" } or { stop } (new stop) or null. `m` = the trade's memory. */
-export function manage(x, j, t, m) {
-  const c = x.b[j], d = t.dir; if (c.openTime + HOUR >= t.until) return { exit: "time" };
+export function manage(x, j, t, m, tf = HOUR) {
+  const c = x.b[j], d = t.dir; if (c.openTime + tf >= t.until) return { exit: "time" };
   if ((x.ab[j] === d || x.ex[j] === d) && x.touch[j]) return { exit: "signal" };
   let stop = null;
   if (m.on && d * (c.close - m.front) > 0) { const s = m.back - d * 0.1 * x.ar[j]; if (d * (s - t.stop) > 0 && d * (c.close - s) > 0) stop = s; m.on = false; } // trapped traders gave up: stop goes behind them
   if (x.ab[j] === -d) { m.on = true; m.front = d > 0 ? c.high : c.low; m.back = d > 0 ? c.low : c.high; }
   return stop === null ? null : { stop };
+}
+
+/** The rule's trades on these candles of length tf: entry, how the stop moved, exit. One at a time, 48 candles at most, no costs. The website,
+ *  the chart and the history test (trading-automation/signal-lab) all use this one. */
+export function simulateZones(x, now, spread = 0, tf = HOUR) {
+  const out = []; let free = 0;
+  for (const i of x.sig.keys()) {
+    const n = i + 1, c0 = x.b[n]; if (!c0 || n < free) continue; const e = entryAt(x, n); if (spread / e.dist > 0.16) continue;
+    const t = { dir: e.dir, entry: c0.open, stop: c0.open - e.dir * e.dist, first: e.dist, opened: c0.openTime, until: c0.openTime + ZONE_HOLD * tf, text: e.text, closed: null, path: [] }, m = {}; t.path.push([c0.openTime, t.stop]); let j = n;
+    for (; j < x.b.length; j++) {
+      const c = x.b[j], end = c.openTime + tf, live = end > now; let px = null, at = end;
+      if (t.dir * (c.open - t.stop) <= 0) { px = c.open; at = c.openTime; t.why = "stop"; } else if (t.dir > 0 ? c.low <= t.stop : c.high >= t.stop) { px = t.stop; t.why = "stop"; }
+      else if (live) break; else { const a = manage(x, j, t, m, tf); if (a?.exit) { px = c.close; t.why = a.exit === "time" ? "time limit" : "push ran out at a zone"; } else if (a) { t.stop = a.stop; t.path.push([end, t.stop]); } }
+      if (px !== null) { t.exit = px; t.closed = at; t.r = (t.dir * (px - t.entry)) / t.first; break; }
+    }
+    free = j + 1; out.push(t); if (!t.closed) break;
+  }
+  return out;
 }

@@ -17,6 +17,9 @@ const deal = (d, pl) => `DEAL|${d}|${d}|eo-NASDAQ-will-1791417600|US100Cash|SELL
   await one.store([acc(), pos, deal(2, -12.34)].join('\n'), now + 120000, send); assert.strictEqual(sent.length, 1, 'once each');
   await one.store([acc('day loss limit'), deal(2, -12.34)].join('\n'), now + 180000, send); assert.match(sent[1].title, /stopped/);
   await one.store([acc('running', 8), pos].join('\n'), now + 240000, send); assert.strictEqual(sent.length, 2, 'another account is quiet');
+  const gold = 'POS|12|eo-GOLD-zone-1791417600-84|GOLD|SELL|0.01|3500|3520|1|1791431000'; await one.store([acc(), pos].join('\n'), now + 300000, send); sent.length = 0;
+  await one.store([acc(), pos, gold].join('\n'), now + 360000, send); assert.strictEqual(sent.length, 1); assert.match(sent[0].body, /^Confidence 8\.4 of 10\. 0\.01 lots/); assert.ok(!/zone/i.test(sent[0].body));
+  assert.strictEqual(one.parse([acc(), gold].join('\n'), now).pos[0].conf, 8.4); assert.strictEqual(r.pos[0].conf, null, 'version 1.00 sends none');
   assert.ok(!/[<>]/.test(JSON.stringify(one.parse([acc(), 'POS|1|eo-BTC-big-1|<img>|BUY|1|1|1|1|1'].join('\n'), now).pos)), 'no markup gets in');
   console.log('one.test.js ok');
 })().catch((e) => { console.error(e); process.exit(1); });

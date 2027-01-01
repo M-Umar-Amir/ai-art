@@ -1,7 +1,9 @@
-import { api } from "./store.js"; import { EVIDENCE, ZONE_EVIDENCE, BUBBLE_EVIDENCE } from "./evidence.js"; import { replay, needs, zoneNeeds, settle, value, MARKETS, TF, KINDS, DEFAULTS } from "./bot.js"; import { dayProfiles, dayOf, todayBig, BACK } from "./zones.js";
+import { api } from "./store.js"; import { EVIDENCE } from "./evidence.js"; import { ruleRecord, PICKS } from "../signals/score.js"; import { replay, needs, zoneNeeds, settle, value, MARKETS, TF, KINDS, DEFAULTS } from "./bot.js"; import { dayProfiles, dayOf, todayBig, BACK } from "./zones.js";
 const $ = (id) => document.getElementById(id), el = (t, s, c) => { const e = document.createElement(t); if (s != null) e.textContent = s; if (c) e.className = c; return e; };
 const money = (n) => (n < 0 ? "−$" : "+$") + Math.abs(n).toFixed(2), day = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const KIND = { control: "Control", defense: "Defense", exhaustion: "Exhaustion", shift: "Shift" };
+// Ready mixes. "Tested pick" is the only one that also held in the month kept aside (December 2026).
+const PRESETS = { "Tested pick": ["Zones rule on gold, silver and US oil: about 7 trades a week in our test, +$3.04 on average for each $10 risked.", { zones: PICKS, bubbles: [], kinds: [] }], "More trades": ["The tested pick plus big bubbles on gold and silver. More trades, but the added part has far fewer test trades behind it.", { zones: PICKS, bubbles: ["Gold", "Silver"], kinds: [] }] };
 let S, draft, who = "All", drawn = "";
 // ---- data: our one small record once, everything else from Binance's public candles in this browser ----
 let rec = null, bars = {}, days = {}, last = {}, busy = false;
@@ -44,9 +46,12 @@ function form() {
   pick("tf", S.tfs, (x) => draft.tf === x, (x) => (draft.tf = x));
   const box = (id, items, key, name, side) => $(id).replaceChildren(...items.map((x) => { const l = el("label", null, "c"), i = el("input"); i.type = "checkbox"; i.checked = draft[key].includes(x); i.onchange = () => { draft[key] = items.filter((y) => (y === x ? i.checked : draft[key].includes(y))); form(); }; l.append(i, el("span", name(x)), el("span", side(x), "dim")); return l; }));
   box("kd", S.kinds, "kinds", (x) => KIND[x], (k) => (draft.markets.length ? draft.markets : ["BTC", "Gold"]).map((m) => { const e = S.evidence[`${m}:${draft.tf}:${k}`]; return e === undefined ? "" : `${m} ${money(e * 10)}`; }).filter(Boolean).join(" · "));
-  box("bb", S.markets, "bubbles", (x) => MARKETS[x].name, (m) => money(BUBBLE_EVIDENCE[m] * 10));
+  const tested = (rule) => S.markets.filter((m) => ruleRecord(rule, m)), made = (rule) => (m) => { const q = ruleRecord(rule, m); return `${money(q.avg * 10)} · ${q.n} trades`; };
+  box("bb", tested("bubble"), "bubbles", (x) => MARKETS[x].name, made("bubble"));
+  const same = (p) => ["zones", "bubbles", "kinds"].every((k) => [...draft[k]].sort().join() === [...p[k]].sort().join()), on = Object.keys(PRESETS).find((k) => same(PRESETS[k][1]));
+  pick("ps", [...Object.keys(PRESETS), "Your own mix"], (x) => x === (on ?? "Your own mix"), (x) => PRESETS[x] && Object.assign(draft, structuredClone(PRESETS[x][1]))); $("pd").textContent = on ? PRESETS[on][0] : "Any rule on any market below. Each line shows what it made in our test.";
   box("mk", S.markets.filter((m) => m === "BTC" || m === "Gold"), "markets", (x) => (x === "BTC" ? "Bitcoin" : x), () => "");
-  box("zn", S.markets.filter((m) => m in ZONE_EVIDENCE), "zones", (x) => (x === "BTC" ? "Bitcoin" : x), (m) => money(ZONE_EVIDENCE[m] * 10));
+  box("zn", tested("zone"), "zones", (x) => MARKETS[x].name, made("zone"));
 }
 $("f").onsubmit = (e) => { e.preventDefault(); act("settings", { ...draft, ...Object.fromEntries(["wallet", "risk", "dayLimit", "maxFall"].map((k) => [k, +$(k).value])) }, "Settings saved."); };
 $("go").onclick = () => act("settings", { on: !S.set.on });

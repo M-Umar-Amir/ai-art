@@ -1,5 +1,7 @@
 // Turns the bot's last report (api/_lib/one.js) into what the Bot and Signals panels show. No page code here, so it can be tested.
-export const RULES = { big: ["Big candle", "Bitcoin, Ethereum"], dip: ["Index dip", "6 stock indices"], open: ["Nasdaq open", "Nasdaq"], will: ["Williams breakout", "Nasdaq"] };
+export const RULES = { big: ["Big candle", "Bitcoin, Ethereum"], dip: ["Index dip", "6 stock indices"], open: ["Nasdaq open", "Nasdaq"], will: ["Williams breakout", "Nasdaq"], zone: ["Order-flow zones", "Gold, silver, oil"] };
+/** Confidence of a trade as the bot sent it; older trades have none. */
+export const sure = (v) => (v == null ? "–" : v.toFixed(1));
 export const ruleKey = (r) => (r === "openS" ? "open" : r);
 export const money = (n) => (n < 0 ? "−$" : "+$") + Math.abs(n).toFixed(2);
 export const pct = (n) => (n < 0 ? "−" : "+") + Math.abs(n).toFixed(2) + "%";
@@ -26,7 +28,7 @@ export function curve(r) { let b = r.acct.balance; const out = [{ t: Date.parse(
 /** Open, closed, waiting and skipped, newest first. */
 export function signals(r) {
   const at = (x) => Date.parse(x) || 0;
-  return [...r.pos.map((p) => ({ kind: "open", at: at(p.opened_at), mk: p.mk || p.symbol, rule: ruleKey(p.rule), side: p.side, price: p.open, sl: p.sl, pl: p.pl, text: "Open now" })), ...r.ord.map((o) => ({ kind: "open", at: at(o.placed_at), mk: o.mk || o.symbol, rule: ruleKey(o.rule), side: o.side, price: o.limit, sl: o.sl, pl: null, text: "Waiting for its price" })),
-    ...r.deals.map((d) => ({ kind: "done", at: at(d.closed_at), mk: d.mk || d.symbol, rule: ruleKey(d.rule), side: d.side, price: d.open, exit: d.close, pl: d.pl, text: { sl: "Stop loss", tp: "Target", ea: "Closed on time by the bot", manual: "Closed by hand", stopout: "Closed by the broker: not enough margin" }[d.how] ?? "Closed" })),
-    ...r.skips.map((s) => ({ kind: "skip", at: at(s.at), mk: s.mk, rule: ruleKey(s.rule), side: "", pl: null, text: "Skipped: " + s.why }))].sort((a, b) => b.at - a.at);
+  return [...r.pos.map((p) => ({ kind: "open", at: at(p.opened_at), mk: p.mk || p.symbol, rule: ruleKey(p.rule), conf: p.conf, side: p.side, price: p.open, sl: p.sl, pl: p.pl, text: "Open now" })), ...r.ord.map((o) => ({ kind: "open", at: at(o.placed_at), mk: o.mk || o.symbol, rule: ruleKey(o.rule), conf: o.conf, side: o.side, price: o.limit, sl: o.sl, pl: null, text: "Waiting for its price" })),
+    ...r.deals.map((d) => ({ kind: "done", at: at(d.closed_at), mk: d.mk || d.symbol, rule: ruleKey(d.rule), conf: d.conf, side: d.side, price: d.open, exit: d.close, pl: d.pl, text: { sl: "Stop loss", tp: "Target", ea: "Closed on time by the bot", manual: "Closed by hand", stopout: "Closed by the broker: not enough margin" }[d.how] ?? "Closed" })),
+    ...r.skips.map((s) => ({ kind: "skip", at: at(s.at), mk: s.mk, rule: ruleKey(s.rule), conf: s.conf, side: "", pl: null, text: "Skipped: " + s.why }))].sort((a, b) => b.at - a.at);
 }

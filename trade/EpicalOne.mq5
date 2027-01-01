@@ -1,8 +1,13 @@
 //+------------------------------------------------------------------------+
 //| EpicalOne.mq5                                                          |
 //| One bot, everything inside: rules, sizes, exits and safety limits run  |
-//| in this file from the broker's own candles. No website is needed. It   |
-//| never takes orders from the internet and uses no DLL.                  |
+//| in this file. It never takes orders from the internet, uses no DLL.    |
+//| Only the zones rule needs the internet: public Binance candles, read   |
+//| only. Without them it takes no zones trades; all else works offline.   |
+//|                                                                        |
+//| Confidence 0-10: 60% backtest of the rule, 40% a locked model that     |
+//| reads the signal. Rules without order flow: the backtest alone. Under  |
+//| MinConfidence nothing is traded. 8 was chosen on results to Aug 2026.  |
 //|                                                                        |
 //| Rules (each has an on/off switch):                                     |
 //|  big   BTC, ETH 1-hour: candle body over 2.5 ATR -> follow it. Stop    |
@@ -16,6 +21,8 @@
 //|        OFF by default: it made about nothing in 2022-24.               |
 //|  will  Nasdaq: 09:30 open +/- half of yesterday's range, only with     |
 //|        daily Williams %R. Stop and target half that range. Out 16:00.  |
+//|  zone  Gold, silver, oil 1-hour: order flow at yesterday's key prices. |
+//|        The stop moves behind trapped traders, out after 48 hours.      |
 //| Left out on purpose, they lost in long tests with real costs: Chart    |
 //| reader 5, A+ V1/V2 extras, EWP, pullback orders, Dollar, RSI flips.    |
 //|                                                                        |
@@ -24,18 +31,20 @@
 //| limits, a cap on open risk, spread, margin and price-age checks.       |
 //+------------------------------------------------------------------------+
 #property copyright "Epical Studio"
-#property version   "1.00"
-#property description "One offline bot with strict risk limits. Demo account by default."
+#property version   "1.10"
+#property description "One bot with strict risk limits that only takes high-confidence trades. Demo account by default."
 #include <Trade\Trade.mqh>
 
 input group "Security"
 input long   LiveAccount    = 0;      // Real money: type this account's number. 0 = demo accounts only
 input long   Magic          = 26122901; // Tags this EA's trades. Do not change while trades are open
+input group "Confidence"
+input double MinConfidence  = 8.0;    // Only trade at this confidence or higher (0-10). 8 = high
 input group "Risk"
 input double RiskScale      = 1.0;    // 1 = normal risk, 0.5 = half
 input double MaxTradeRisk   = 1.5;    // Never risk more than this % of the wallet on one trade
 input double MaxOpenRisk    = 4.0;    // Never more than this % at risk in all trades together
-input double MaxGroupRisk   = 2.5;    // Never more than this % at risk in crypto, or in indices
+input double MaxGroupRisk   = 2.5;    // Never more than this % at risk in one group (crypto, indices, metals, energy)
 input double DayStop        = 3.0;    // No new trades today after losing this %
 input double DayClose       = 5.0;    // Close everything after losing this % in one day
 input double WeekStop       = 6.0;    // No new trades this week after losing this %
@@ -51,6 +60,8 @@ input bool   UseOpen        = false;  // Nasdaq opening break. OFF: about zero i
 input double OpenRisk       = 0.5;    //   risk %
 input bool   UseWill        = true;   // Nasdaq Williams breakout
 input double WillRisk       = 0.5;    //   risk %
+input bool   UseZone        = true;   // Gold, silver, oil: order flow at yesterday's prices
+input double ZoneRisk       = 1.0;    //   risk %
 input group "Other"
 input string SymbolMap      = "";     // Broker names if not found, e.g. "NASDAQ=USTEC;BTC=BTCUSD"
 input bool   Push           = true;   // Phone messages (set your MetaQuotes ID in Tools > Options > Notifications)
@@ -58,21 +69,27 @@ input string ReportUrl      = "";     // Optional: website address that shows th
 input string ReportToken    = "";     // Optional: token for that address
 input group "Strategy tester only"
 input int    TestWipeHours  = 0;      // Forget everything every N hours, as after a crash
+input bool   TestNoData     = false;  // Every third day without order-flow data
 input int    TestStripHours = 0;      // Remove a stop loss every N hours, to see it come back
 
-#define VER "EO 1.00"
+#define VER "EO 1.10"
 CTrade trade;
 bool g_test = false;
 
-struct Rec { string rule, mk, sym; long key; int st; ulong tk; double dist, sl; long next; string why; long at; };   // st: 0 skipped, 1 order, 2 trade, 3 done
+struct Rec { string rule, mk, sym; long key; int st; ulong tk; double dist, sl, conf; long next; string why; long at; };   // st: 0 skipped, 1 order, 2 trade, 3 done
 Rec R[];
 string IdOf(const string rule, const string mk, long key) { return "EO " + rule + " " + mk + " " + IntegerToString(key); }
-bool ParseId(const string c, string &rule, string &mk, long &key) { string f[]; if(StringSplit(c, ' ', f)!=4 || f[0]!="EO") return false; rule=f[1]; mk=f[2]; key=StringToInteger(f[3]); return key>0; }
+bool ParseId(const string c, string &rule, string &mk, long &key) { string f[]; int n=StringSplit(c, ' ', f); if((n!=4 && n!=5) || f[0]!="EO") return false; rule=f[1]; mk=f[2]; key=StringToInteger(f[3]); return key>0; }
+/** Confidence is the last word of the trade comment, times ten. -1 = a trade of version 1.00. */
+double ConfIn(const string c) { string f[]; return StringSplit(c, ' ', f)==5 ? StringToInteger(f[4])/10.0 : -1; }
+bool SameId(const string c, const string id) { return c==id || StringFind(c, id+" ")==0; }
+/** Backtest scores of the rules that need no order flow (XM data 2022 to Dec 2026, mt5/tester/rule_conf.py). */
+double RuleConf(const string rule) { return rule=="big" ? 10.0 : rule=="dip" ? 8.5 : rule=="will" ? 8.2 : rule=="open" || rule=="openS" ? 2.9 : 0; }
 int Find(const string rule, const string mk, long key) { for(int i=0;i<ArraySize(R);i++) if(R[i].key==key && R[i].rule==rule && R[i].mk==mk) return i; return -1; }
 int Add(const string rule, const string mk, long key, const string sym, const string why="")
   {
    int n=ArraySize(R); if(n>400) { for(int i=0;i<n;i++) if(R[i].st==0 || R[i].st==3) { ArrayRemove(R, i, 1); n--; if(n<300) break; i--; } n=ArraySize(R); }
-   ArrayResize(R, n+1); R[n].rule=rule; R[n].mk=mk; R[n].key=key; R[n].sym=sym; R[n].st=0; R[n].tk=0; R[n].dist=0; R[n].sl=0; R[n].next=0; R[n].why=why; R[n].at=UtcNow();
+   ArrayResize(R, n+1); R[n].rule=rule; R[n].mk=mk; R[n].key=key; R[n].sym=sym; R[n].st=0; R[n].tk=0; R[n].dist=0; R[n].sl=0; R[n].conf=RuleConf(rule); R[n].next=0; R[n].why=why; R[n].at=UtcNow();
    if(why!="") Print("EpicalOne: ", rule, " ", mk, " skipped: ", why);
    return n;
   }
@@ -116,6 +133,9 @@ string Cands(const string mk)
    if(mk=="DAX")    return "GER40Cash,DE40,GER40,DE30";
    if(mk=="NI225")  return "JP225Cash,JP225";
    if(mk=="UKX")    return "UK100Cash,UK100";
+   if(mk=="GOLD")   return "GOLD,XAUUSD";
+   if(mk=="SILVER") return "SILVER,XAGUSD";
+   if(mk=="OIL")    return "OILCash,XTIUSD,USOIL,WTI";
    return mk;
   }
 bool Tradeable(const string s) { bool custom=false; return SymbolExist(s, custom) && !custom && SymbolInfoInteger(s, SYMBOL_TRADE_MODE)==SYMBOL_TRADE_MODE_FULL; }
@@ -132,7 +152,7 @@ string Resolve(const string mk)
    int n=ArraySize(g_mapK); ArrayResize(g_mapK, n+1); ArrayResize(g_mapV, n+1); g_mapK[n]=mk; g_mapV[n]=found;
    Print("EpicalOne: ", mk, " -> ", found=="" ? "not found here (add it in SymbolMap)" : found); return found;
   }
-string GroupOf(const string mk) { return mk=="BTC" || mk=="ETH" ? "crypto" : "index"; }
+string GroupOf(const string mk) { return mk=="BTC" || mk=="ETH" ? "crypto" : mk=="GOLD" || mk=="SILVER" ? "metals" : mk=="OIL" ? "energy" : "index"; }
 
 //---------------------------------------------------------------- broker helpers
 double Norm(const string sym, double p) { double ts=SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE); if(ts<=0) ts=SymbolInfoDouble(sym, SYMBOL_POINT); return NormalizeDouble(MathRound(p/ts)*ts, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS)); }
@@ -268,10 +288,10 @@ double Size(const string sym, const string mk, bool buy, double price, double sl
 /** Was this signal already traded? Asks the broker, not our memory: no double trade after a crash. */
 bool Traded(const string id)
   {
-   ulong t; for(int i=PositionsTotal()-1;i>=0;i--) if(MinePos(i,t) && PositionGetString(POSITION_COMMENT)==id) return true;
-   for(int i=OrdersTotal()-1;i>=0;i--) if(MineOrd(i,t) && OrderGetString(ORDER_COMMENT)==id) return true;
+   ulong t; for(int i=PositionsTotal()-1;i>=0;i--) if(MinePos(i,t) && SameId(PositionGetString(POSITION_COMMENT),id)) return true;
+   for(int i=OrdersTotal()-1;i>=0;i--) if(MineOrd(i,t) && SameId(OrderGetString(ORDER_COMMENT),id)) return true;
    if(!HistorySelect((datetime)(Srv()-3*86400),(datetime)(Srv()+86400))) return true;                       // no answer: do not trade
-   for(int i=HistoryOrdersTotal()-1;i>=0;i--) { t=HistoryOrderGetTicket(i); if(t>0 && HistoryOrderGetInteger(t,ORDER_MAGIC)==Magic && HistoryOrderGetString(t,ORDER_COMMENT)==id && HistoryOrderGetInteger(t,ORDER_STATE)!=ORDER_STATE_REJECTED) return true; }
+   for(int i=HistoryOrdersTotal()-1;i>=0;i--) { t=HistoryOrderGetTicket(i); if(t>0 && HistoryOrderGetInteger(t,ORDER_MAGIC)==Magic && SameId(HistoryOrderGetString(t,ORDER_COMMENT),id) && HistoryOrderGetInteger(t,ORDER_STATE)!=ORDER_STATE_REJECTED) return true; }
    return false;
   }
 
@@ -280,6 +300,7 @@ struct Wait { string rule, mk, sym; long key; bool buy; double slD, tpD, pct; lo
 void Place(const string rule, const string mk, long key, const string sym, bool buy, int kind, double lev, double slD, double tpD, double pct, long until=0)
   {
    int r=Find(rule,mk,key); if(r<0) r=Add(rule,mk,key,sym); string id=IdOf(rule,mk,key), why=Block(); if(why!="") { R[r].why=why; Print("EpicalOne: ",id," skipped: ",why); return; }
+   if(R[r].conf<MinConfidence-0.001) { R[r].why=StringFormat("confidence %.1f is under %.1f",R[r].conf,MinConfidence); Print("EpicalOne: ",id," skipped: ",R[r].why); return; }
    if(Traded(id)) { R[r].why="already traded"; return; }
    if(PriceAge(sym)>(kind==0?180:900)) { why="the price is old"; }
    double ask=SymbolInfoDouble(sym,SYMBOL_ASK), bid=SymbolInfoDouble(sym,SYMBOL_BID); bool now=kind==0 || (buy?ask>=lev:bid<=lev); double px=now?(buy?ask:bid):Norm(sym,lev), s=buy?1:-1;
@@ -287,14 +308,14 @@ void Place(const string rule, const string mk, long key, const string sym, bool 
    double sl=Norm(sym,px-s*slD), tp=tpD>0?Norm(sym,px+s*tpD):0, lots=0; if(why=="" || (why=="the price is old" && kind==0)) { string w=""; lots=Size(sym,mk,buy,px,sl,pct,w); if(w!="") why=w; }
    if(why=="the price is old" && kind==0) { Queue(rule,mk,key,sym,buy,slD,tpD,pct); R[r].why="waiting for the market to open"; return; }
    if(why!="" || lots<=0) { R[r].why=why; Print("EpicalOne: ",id," skipped: ",why); return; }
-   trade.SetTypeFillingBySymbol(sym); bool ok; datetime ex=0; ENUM_ORDER_TYPE_TIME tt=ORDER_TIME_GTC;
+   string tag=id+" "+IntegerToString((int)MathRound(R[r].conf*10)); trade.SetTypeFillingBySymbol(sym); bool ok; datetime ex=0; ENUM_ORDER_TYPE_TIME tt=ORDER_TIME_GTC;
    if(!now && until>0 && (SymbolInfoInteger(sym,SYMBOL_EXPIRATION_MODE)&SYMBOL_EXPIRATION_SPECIFIED)!=0) { tt=ORDER_TIME_SPECIFIED; ex=(datetime)UtcToSrv(until); }
-   if(now) ok=buy?trade.Buy(lots,sym,0,sl,tp,id):trade.Sell(lots,sym,0,sl,tp,id); else ok=buy?trade.BuyStop(lots,px,sym,sl,tp,tt,ex,id):trade.SellStop(lots,px,sym,sl,tp,tt,ex,id);
+   if(now) ok=buy?trade.Buy(lots,sym,0,sl,tp,tag):trade.Sell(lots,sym,0,sl,tp,tag); else ok=buy?trade.BuyStop(lots,px,sym,sl,tp,tt,ex,tag):trade.SellStop(lots,px,sym,sl,tp,tt,ex,tag);
    uint rc=trade.ResultRetcode();
    if(kind==0 && rc==TRADE_RETCODE_MARKET_CLOSED) { Queue(rule,mk,key,sym,buy,slD,tpD,pct); R[r].why="waiting for the market to open"; return; }
    if(!ok || trade.ResultOrder()==0) { R[r].why="the broker refused it: "+trade.ResultRetcodeDescription(); Tell(id+" refused: "+trade.ResultRetcodeDescription()); return; }      // never sent twice
    R[r].st=now?2:1; R[r].tk=trade.ResultOrder(); R[r].dist=slD; R[r].sl=sl; R[r].why=""; g_nDay++;
-   Tell(StringFormat("%s %s %s lots%s, stop %s",buy?"BUY":"SELL",sym,DoubleToString(lots,2),now?"":" waiting at "+DoubleToString(px,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS)),DoubleToString(sl,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS))),true); Save();
+   Tell(StringFormat("Confidence %.1f: %s %s %s lots%s, stop %s",R[r].conf,buy?"BUY":"SELL",sym,DoubleToString(lots,2),now?"":" waiting at "+DoubleToString(px,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS)),DoubleToString(sl,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS))),true); Save();
   }
 void Queue(const string rule, const string mk, long key, const string sym, bool buy, double slD, double tpD, double pct)
   {
@@ -387,6 +408,169 @@ void Nasdaq()
   }
 long SessUtc(long day, int minute) { long local=day*86400+minute*60, utc=local+18000; return local-NyOff(utc); }
 
+//---------------------------------------------------------------- order flow at yesterday's prices (gold, silver, oil). Same rule and numbers as the website:
+// trade/flow/zones.js, trade/flow/zonerule.js, trade/signals/score.js. Candles come from Binance's public data and are only numbers to this EA:
+// they are checked, they can never raise the risk, and without them there is simply no zones trade.
+#define ZHOST "https://fapi.binance.com"
+#define ZHOLD 48
+#define ZBACK 17
+#define ZBARS 1000
+string ZM[3]={"GOLD","SILVER","OIL"}, ZS[3]={"XAUUSDT","XAGUSDT","CLUSDT"}; double ZSPR[3]={0.35,0.035,0.05}, ZBT[3]={10.0,8.4,5.7};
+double ZW[9]={0.04599,0.01862,0.00159,-0.00375,0.05104,-0.03179,0.01384,-0.00851,-0.04124}, ZC=-0.14045, ZQ[101]={-0.34728,-0.25762,-0.23484,-0.21978,-0.20862,-0.20068,-0.19421,-0.18876,-0.18397,-0.17994,-0.17604,-0.17303,-0.1703,-0.16757,-0.16502,-0.16257,-0.1603,-0.15803,-0.15585,-0.15379,-0.15182,-0.14971,-0.14775,-0.14592,-0.14409,-0.14224,-0.14054,-0.13887,-0.13727,-0.13561,-0.13397,-0.13228,-0.13058,-0.12902,-0.12732,-0.12568,-0.12405,-0.1224,-0.1208,-0.11913,-0.11756,-0.11593,-0.1144,-0.11282,-0.11124,-0.1097,-0.10803,-0.10649,-0.10486,-0.10331,-0.10178,-0.1003,-0.09885,-0.09736,-0.0958,-0.09433,-0.09277,-0.09122,-0.08971,-0.08823,-0.08683,-0.08543,-0.08397,-0.08256,-0.08104,-0.0795,-0.07809,-0.07654,-0.07508,-0.07358,-0.07203,-0.07045,-0.06888,-0.06727,-0.06561,-0.06401,-0.06223,-0.06051,-0.05866,-0.05685,-0.05504,-0.05312,-0.05131,-0.04922,-0.04694,-0.04442,-0.04195,-0.03932,-0.03607,-0.03275,-0.0291,-0.02507,-0.01981,-0.01423,-0.00694,0.00221,0.01566,0.03291,0.04781,0.06513,0.16713};
+struct FBar { long t; double o,h,l,c,v,d; };                    // t in UTC seconds, d = bought minus sold
+struct FDay { int m; long day; bool empty; double z[5]; };       // high, low, value area high, value area low, most traded price
+FDay FD[]; long g_fdone[3]={0,0,0}, g_fnext=0, g_fok[3]={0,0,0}, g_fdown=0; int g_ffail=0; string g_ferr="";
+bool ZShut(long t) { int h=(int)((t/3600+72)%168); return h>=118 && h<167; }   // the weekend, Friday 22:00 to Sunday 23:00 UTC
+long ZDay(long t) { return (t+7200)/86400; }
+string FlowText() { if(g_ferr!="") return "no data ("+g_ferr+"): no zones trades, the rest works"; long a=0; for(int i=0;i<3;i++) a=MathMax(a,g_fok[i]); return a==0?"loading":"ok, last read "+TimeToString((datetime)a,TIME_MINUTES)+" UTC"; }
+bool FlowBad(const string why)
+  {
+   g_ferr=why; g_ffail++; g_fnext=UtcNow()+MathMin(300,15*(long)MathPow(2,MathMin(g_ffail-1,5))); if(g_fdown==0) g_fdown=UtcNow();
+   static long said=0; if(UtcNow()-g_fdown>=1800 && said!=g_fdown) { said=g_fdown; Tell("no order-flow data for 30 minutes ("+why+"). No new gold, silver or oil trades; open trades keep their stops and everything else goes on"); } return false;
+  }
+/** "[[time,"open","high",...12 fields],...]" to candles. Anything odd: nothing is used. */
+bool FlowParse(string s, int sec, FBar &b[])
+  {
+   StringReplace(s,"[",""); StringReplace(s,"]",""); StringReplace(s,"\"",""); string f[]; int n=StringSplit(s,',',f); if(n<12 || n%12!=0) return false; n/=12; ArrayResize(b,n);
+   for(int i=0;i<n;i++)
+     {
+      int q=i*12; b[i].t=StringToInteger(f[q])/1000; b[i].o=StringToDouble(f[q+1]); b[i].h=StringToDouble(f[q+2]); b[i].l=StringToDouble(f[q+3]); b[i].c=StringToDouble(f[q+4]); b[i].v=StringToDouble(f[q+5]); double y=StringToDouble(f[q+9]); b[i].d=2*y-b[i].v;
+      if(b[i].t%sec!=0 || (i>0 && b[i].t<=b[i-1].t) || !(b[i].l>0) || b[i].h<MathMax(b[i].o,b[i].c) || b[i].l>MathMin(b[i].o,b[i].c) || b[i].h>b[i].l*1.5 || b[i].v<0 || y<0 || y>b[i].v*1.000001) return false;
+     }
+   return true;
+  }
+bool FlowGet(int m, const string iv, int sec, long from, int lim, FBar &b[])
+  {
+   if(g_test) return FlowFile(m,sec,from,lim,b);
+   string url=ZHOST+"/fapi/v1/klines?symbol="+ZS[m]+"&interval="+iv+"&limit="+IntegerToString(lim)+(from>0?"&startTime="+IntegerToString(from*1000)+"&endTime="+IntegerToString((from+86400)*1000-1):""), rh; char d[], r[]; ResetLastError();
+   int code=WebRequest("GET",url,"",3000,d,r,rh);
+   if(code==-1) return FlowBad(GetLastError()==4014?"allow "+ZHOST+" in Tools > Options > Expert Advisors":"no internet or Binance is down");
+   if(code==418 || code==429) { FlowBad("Binance asks to wait"); g_fnext=UtcNow()+600; return false; } if(code!=200) return FlowBad("Binance answered "+IntegerToString(code));
+   if(ArraySize(r)>3000000 || !FlowParse(CharArrayToString(r,0,WHOLE_ARRAY,CP_UTF8),sec,b)) return FlowBad("the data looked wrong"); return true;
+  }
+/** Strategy tester only: one-minute candles from a file, because the tester has no internet. */
+struct FRaw { double t,o,h,l,c,v,y; };
+FRaw FR0[], FR1[], FR2[];
+bool FlowFile(int m, int sec, long from, int lim, FBar &b[])
+  {
+   if(m==0) return FlowCut(FR0,m,sec,from,lim,b); if(m==1) return FlowCut(FR1,m,sec,from,lim,b); return FlowCut(FR2,m,sec,from,lim,b);
+  }
+bool FlowCut(FRaw &a[], int m, int sec, long from, int lim, FBar &b[])
+  {
+   if(TestNoData && (UtcNow()/86400)%3==0) return FlowBad("test: no internet"); int n=ArraySize(a); if(n==0) { int h=FileOpen("flow_"+ZS[m]+".bin",FILE_READ|FILE_BIN|FILE_COMMON|FILE_SHARE_READ); if(h==INVALID_HANDLE) return FlowBad("no test file"); FileReadArray(h,a); FileClose(h); n=ArraySize(a); }
+   long now=UtcNow(), t0=from>0?from:(now/sec-lim+1)*sec, t1=from>0?from+lim*sec:now+1; int lo=0, hi=n; while(lo<hi) { int q=(lo+hi)/2; if(a[q].t/1000<t0) lo=q+1; else hi=q; }
+   ArrayResize(b,0,lim+1); int k=0; for(int i=lo;i<n && a[i].t/1000<t1;i++) { long t=((long)(a[i].t/1000)/sec)*sec; if(k==0 || b[k-1].t!=t) { ArrayResize(b,k+1,lim+1); b[k].t=t; b[k].o=a[i].o; b[k].h=a[i].h; b[k].l=a[i].l; b[k].v=0; b[k].d=0; k++; } b[k-1].h=MathMax(b[k-1].h,a[i].h); b[k-1].l=MathMin(b[k-1].l,a[i].l); b[k-1].c=a[i].c; b[k-1].v+=a[i].v; b[k-1].d+=2*a[i].y-a[i].v; }
+   return k>0?true:FlowBad("test file ended");
+  }
+int DayAt(int m, long day) { for(int i=ArraySize(FD)-1;i>=0;i--) if(FD[i].m==m && FD[i].day==day) return i; return -1; }
+/** The prices of one finished day, from its one-minute candles. */
+bool LoadDay(int m, long day)
+  {
+   long start=day*86400-7200; int open=0; for(long t=start;t<start+86400;t+=3600) if(!ZShut(t)) open+=60; FDay x; x.m=m; x.day=day; x.empty=open==0; ArrayInitialize(x.z,0);
+   if(open>0)
+     {
+      FBar r[]; if(!FlowGet(m,"1m",60,start,1440,r)) return false; double bin=MathLog(1.0005), hi=0, lo=1e18, tot=0; int n=0; for(int i=0;i<ArraySize(r);i++) { if(ZShut(r[i].t) || r[i].t>=start+86400) continue; n++; hi=MathMax(hi,r[i].h); lo=MathMin(lo,r[i].l); tot+=r[i].v; }
+      if(n<open*0.98) return FlowBad("candles are missing"); int b0=(int)MathFloor(MathLog(lo)/bin), nb=(int)MathFloor(MathLog(hi)/bin)-b0+1; double P[]; ArrayResize(P,nb); ArrayInitialize(P,0);
+      for(int i=0;i<ArraySize(r);i++) { if(ZShut(r[i].t) || r[i].t>=start+86400) continue; int a=(int)MathFloor(MathLog(r[i].l)/bin)-b0, z=(int)MathFloor(MathLog(r[i].h)/bin)-b0; for(int q=a;q<=z;q++) P[q]+=r[i].v/(z-a+1); }
+      int poc=0; for(int q=1;q<nb;q++) if(P[q]>P[poc]) poc=q; int a=poc, z=poc; double s=P[poc]; while(s<0.7*tot && (a>0 || z<nb-1)) { double u=z<nb-1?P[z+1]:-1, w=a>0?P[a-1]:-1; if(u>=w) { z++; s+=u; } else { a--; s+=w; } }
+      x.z[0]=hi; x.z[1]=lo; x.z[2]=MathExp((b0+z+1)*bin); x.z[3]=MathExp((b0+a)*bin); x.z[4]=MathExp((b0+poc+0.5)*bin);
+     }
+   int k=ArraySize(FD); for(int i=k-1;i>=0;i--) if(FD[i].m==m && FD[i].day<day-40) { ArrayRemove(FD,i,1); k--; } ArrayResize(FD,k+1,64); FD[k]=x; return true;
+  }
+//--- the rule on finished candles
+FBar X[]; double Xar[], Xad[], Xav[]; int Xq[], Xtr[], Xab[], Xex[], Xup[]; bool Xto[]; int g_xn=0, g_xm=0;
+int Sgn(double v) { return v>0?1:v<0?-1:0; }
+bool NearZ(int i, double z) { return X[i].l<=z+0.1*Xar[i] && X[i].h>=z-0.1*Xar[i]; }
+/** All numbers per candle. n = the finished ones; X[n] is the running candle (only its open is used). */
+void Prepare(int m, const FBar &raw[], long upto)
+  {
+   int all=0, n; ArrayResize(X,ArraySize(raw)); for(int i=0;i<ArraySize(raw);i++) if(!ZShut(raw[i].t)) X[all++]=raw[i]; ArrayResize(X,all); n=all-1; g_xn=n; g_xm=m;
+   ArrayResize(Xar,all); ArrayResize(Xad,all); ArrayResize(Xav,all); ArrayResize(Xq,all); ArrayResize(Xtr,all); ArrayResize(Xab,all); ArrayResize(Xex,all); ArrayResize(Xup,all); ArrayResize(Xto,all);
+   int L[]; for(int k=0;k<ArraySize(FD);k++) if(FD[k].m==m && !FD[k].empty) { int c=ArraySize(L); ArrayResize(L,c+1); while(c>0 && FD[L[c-1]].day>FD[k].day) { L[c]=L[c-1]; c--; } L[c]=k; }
+   int nl=ArraySize(L), g=0;
+   for(int i=0;i<all;i++)
+     {
+      long dd=ZDay(X[i].t); while(g<nl && FD[L[g]].day<dd) g++; Xq[i]=g>0 && dd<=upto+1?L[g-1]:-1; Xtr[i]=0; Xab[i]=Xex[i]=Xup[i]=0; Xto[i]=false; Xar[i]=Xad[i]=Xav[i]=0;
+      if(Xq[i]>=0 && g>=5) { double v[5]; int u=0; for(int j=0;j<5;j++) v[j]=(FD[L[g-5+j]].z[2]+FD[L[g-5+j]].z[3])/2; for(int j=1;j<5;j++) if(v[j]>v[j-1]) u++; Xtr[i]=u>=3 && v[4]>v[0]?1:u<=1 && v[4]<v[0]?-1:0; }
+      if(i<20) continue; double ar=0, ad=0, av=0; for(int j=i-20;j<i;j++) { ar+=X[j].h-X[j].l; ad+=MathAbs(X[j].d); av+=X[j].v; } Xar[i]=ar/=20; Xad[i]=ad/=20; Xav[i]=av/=20; if(i>=n) continue;
+      int sd=Sgn(X[i].d); if(MathAbs(X[i].d)>=1.5*ad && X[i].v>=1.2*av && sd*(X[i].c-X[i].o)<=0.25*ar) Xab[i]=sd;
+      double s=0, mh=0, ml=1e18, mv=X[i-1].c-X[i-6].c; for(int j=i-5;j<i;j++) { s+=X[j].d; mh=MathMax(mh,X[j].h); ml=MathMin(ml,X[j].l); }
+      Xup[i]=mv>0 && X[i].h>=mh?1:mv<0 && X[i].l<=ml?-1:0; if(Xup[i]>0 && s>=2.5*ad && X[i].d<=0.25*ad) Xex[i]=1; else if(Xup[i]<0 && s<=-2.5*ad && X[i].d>=-0.25*ad) Xex[i]=-1;
+      if(Xq[i]>=0) for(int z=0;z<5;z++) if(NearZ(i,FD[Xq[i]].z[z])) { Xto[i]=true; break; }
+     }
+  }
+/** Signal of finished candle i: side and the price behind which the stop goes. */
+bool ZSignal(int i, int &side, double &st)
+  {
+   if(i<26 || i>=g_xn || Xq[i]<0) return false; int q=Xq[i], p=i-1, kd[3]={0,0,0}, kz[3]={0,0,0}; double ks[3]={0,0,0};      // break, trapped, tired
+   for(int z=0;z<5;z++)
+     {
+      double v=FD[q].z[z], rg=X[p].h-X[p].l, body=X[p].c-X[p].o; int d=Sgn(body);
+      if(kd[0]==0 && Xq[p]==q && rg>0 && d!=0 && d*(X[p].o-v)<=0 && d*(X[p].c-v)>0 && d*(X[i].c-v)>0 && d*body>=0.5*Xar[p] && (d>0?X[p].c-X[p].l:X[p].h-X[p].c)/rg>=0.67 && d*X[p].d>=1.5*Xad[p]) { kd[0]=d; kz[0]=z; ks[0]=d>0?MathMin(X[p].l,X[i].l):MathMax(X[p].h,X[i].h); }
+      for(int j=i-1;j>=i-3;j--) if(Xab[j]!=0 && Xq[j]==q && NearZ(j,v))
+        {
+         int s=-Xab[j]; bool first=s<0?X[i].c<X[j].l:X[i].c>X[j].h; double w=s<0?X[j].h:X[j].l; for(int k=j+1;k<=i;k++) { if(k<i && (s<0?X[k].c<X[j].l:X[k].c>X[j].h)) first=false; w=s<0?MathMax(w,X[k].h):MathMin(w,X[k].l); }
+         if(first) { if(kd[1]==0) { kd[1]=s; kz[1]=z; ks[1]=w; } break; }
+        }
+      int u=Xup[i]; if(kd[2]==0 && u!=0 && Xex[i]==u && NearZ(i,v) && u*(X[i].c-X[i].o)<0) { kd[2]=-u; kz[2]=z; ks[2]=u>0?X[i].h:X[i].l; }
+     }
+   int k=kd[0]!=0?0:kd[1]!=0?1:kd[2]!=0?2:-1; if(k<0 || kd[k]==-Xtr[i]) return false; side=kd[k]; st=ks[k]; double c=X[i].c; return c>FD[q].z[2]?side>0:c<FD[q].z[3]?side<0:kz[k]!=4;
+  }
+/** 60% backtest of this rule on this market, 40% the model on this candle. -1 = no fair reading. */
+double ZConf(int i, int d, double st)
+  {
+   double raw=d*(X[i].c-st)+0.1*Xar[i], ar=Xar[i], ad=Xad[i]; if(!(ar>0) || raw<=0 || raw>4*ar || i<220) return -1; double dist=MathMax(raw,ar), e50=X[0].c, e200=X[0].c, f5=0, f20=0, pv=0, vv=0; long day=-1;
+   for(int j=0;j<=i;j++) { e50+=2.0/51*(X[j].c-e50); e200+=2.0/201*(X[j].c-e200); if(j>i-20) f20+=X[j].d; if(j>i-5) f5+=X[j].d; if(ZDay(X[j].t)!=day) { day=ZDay(X[j].t); pv=vv=0; } pv+=(X[j].h+X[j].l+X[j].c)/3*X[j].v; vv+=X[j].v; }
+   double vw=vv>0?pv/vv:X[i].c, f[9]; f[0]=d*X[i].d/(ad>0?2*ad:1); f[1]=d*f5/(ad>0?5*ad:1); f[2]=d*f20/(ad>0?10*ad:1); f[3]=Sgn(d*(e50-e200)); f[4]=Sgn(d*(X[i].c-e200)); f[5]=d*(vw-X[i].c)/(2*ar); f[6]=Xav[i]>0?X[i].v/Xav[i]-1:0; f[7]=0; f[8]=MathMin(1,ZSPR[g_xm]/dist/0.16);
+   double p=ZC; for(int k=0;k<9;k++) p+=ZW[k]*MathMax(-1,MathMin(1,f[k])); double s=0; if(p>=ZQ[100]) s=10; else if(p>ZQ[0]) { int k=1; while(ZQ[k]<p) k++; double g=ZQ[k]-ZQ[k-1]; s=(k-1+(p-ZQ[k-1])/(g!=0?g:1))/10; }
+   return MathFloor((0.6*ZBT[g_xm]+0.4*s)*10+0.5)/10;
+  }
+/** What the finished candles since the entry did to this trade: 0 = goes on with stop `off` (distance from the entry, minus = loss side), 1 = leave. */
+int Replay(long key, int d, double &off, string &why)
+  {
+   int n=-1; for(int i=g_xn;i>=0;i--) if(X[i].t==key) { n=i; break; } int side; double st; if(n<1 || !ZSignal(n-1,side,st) || side!=d) return -1;
+   double e=X[n].o, stop=e-d*MathMax(d*(e-st)+0.1*Xar[n-1],Xar[n-1]), front=0, back=0; bool on=false;
+   for(int j=n;j<g_xn;j++)
+     {
+      if(d>0?X[j].l<=stop:X[j].h>=stop) { why="closed: its stop was hit in the order-flow prices"; return 1; } if(X[j].t+3600>=key+ZHOLD*3600) { why="closed: 48 hours"; return 1; }
+      if((Xab[j]==d || Xex[j]==d) && Xto[j]) { why="closed: the push ran out at a zone"; return 1; }
+      if(on && d*(X[j].c-front)>0) { double s=back-d*0.1*Xar[j]; if(d*(s-stop)>0 && d*(X[j].c-s)>0) stop=s; on=false; } if(Xab[j]==-d) { on=true; front=d>0?X[j].h:X[j].l; back=d>0?X[j].l:X[j].h; }
+     }
+   off=d*(stop-e); return 0;
+  }
+struct ZMove { ulong id; double off; }; ZMove ZV[];      // stops to bring closer; kept until the broker has taken them
+void Flow()
+  {
+   if(!UseZone) return; long now=UtcNow(), hr=now/3600*3600; MoveStops(); if(now<g_fnext) return;
+   for(int m=0;m<3;m++)
+     {
+      if(g_fdone[m]==hr || ZShut(hr)) continue; string mk=ZM[m], sym=Resolve(mk); bool open=HasOpen("zone",mk); if(sym=="" || (0.6*ZBT[m]+4<MinConfidence && !open)) { g_fdone[m]=hr; continue; }   // this market cannot reach the line: nothing to ask for
+      long day=ZDay(now); for(long q=day-ZBACK;q<day;q++) if(DayAt(m,q)<0) { if(!LoadDay(m,q)) return; if(!g_test) return; }                             // one question per round, so stops are never kept waiting
+      FBar b[]; if(!FlowGet(m,"1h",3600,0,ZBARS,b)) return; int nb=ArraySize(b); if(nb<300 || b[nb-1].t<hr || b[nb-2].t!=hr-3600) { if(now-hr>300) FlowBad("the newest candle is missing"); else g_fnext=now+5; if(now-hr<=3600) return; }
+      if(g_ffail>0 && g_fdown>0 && now-g_fdown>=1800) Tell("order-flow data is back"); g_ferr=""; g_ffail=0; g_fdown=0; g_fok[m]=now; g_fdone[m]=hr; Prepare(m,b,day-1); bool left=false;
+      for(int r=0;r<ArraySize(R);r++) if(R[r].rule=="zone" && R[r].mk==mk && R[r].st==2)
+        {
+         ulong pt; if(!PosOf(R[r].tk,pt) || !PositionSelectByTicket(pt)) continue; double off=0; string why=""; int a=Replay(R[r].key,PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?1:-1,off,why);
+         if(a==1) { R[r].why=why; left=true; } else if(a==0) { int q=0; while(q<ArraySize(ZV) && ZV[q].id!=R[r].tk) q++; if(q==ArraySize(ZV)) ArrayResize(ZV,q+1); ZV[q].id=R[r].tk; ZV[q].off=off; }
+        }
+      if(left && now-hr<=480) { g_fdone[m]=0; g_fnext=now+10; return; }      // leave first, then look again: a new signal may come on the same candle
+      int side; double st; if(!ZSignal(g_xn-1,side,st) || open || Find("zone",mk,hr)>=0) continue; double e=X[g_xn].o, dist=MathMax(side*(e-st)+0.1*Xar[g_xn-1],Xar[g_xn-1]), cf=ZConf(g_xn-1,side,st), px=SymbolInfoDouble(sym,SYMBOL_BID);
+      int r=Add("zone",mk,hr,sym); R[r].conf=cf; if(now-hr>600) R[r].why="the order-flow data came too late"; else if(cf<0) R[r].why="confidence not known"; else if(MathAbs(px/e-1)>0.03) R[r].why="Binance and the broker disagree on the price"; else if(MathAbs(b[nb-1].c-e)>0.25*dist) R[r].why="the price has already moved";
+      if(R[r].why!="") { Print("EpicalOne: ",IdOf("zone",mk,hr)," skipped: ",R[r].why); continue; } Place("zone",mk,hr,sym,side>0,0,0,dist,0,ZoneRisk);
+     }
+  }
+void MoveStops()
+  {
+   for(int q=ArraySize(ZV)-1;q>=0;q--)
+     {
+      ulong pt; int r=-1; for(int i=0;i<ArraySize(R);i++) if(R[i].tk==ZV[q].id && R[i].st==2) r=i; if(r<0 || !PosOf(ZV[q].id,pt) || !PositionSelectByTicket(pt)) { ArrayRemove(ZV,q,1); continue; }
+      string sym=PositionGetString(POSITION_SYMBOL); int d=PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?1:-1; double o=PositionGetDouble(POSITION_PRICE_OPEN), sl=PositionGetDouble(POSITION_SL), want=Norm(sym,o+d*ZV[q].off), px=d>0?SymbolInfoDouble(sym,SYMBOL_BID):SymbolInfoDouble(sym,SYMBOL_ASK);
+      if(sl<=0) continue; if(d*(want-sl)<=SymbolInfoDouble(sym,SYMBOL_POINT)) { ArrayRemove(ZV,q,1); continue; }                                          // only ever closer
+      if(d*(px-want)<=SymbolInfoInteger(sym,SYMBOL_TRADE_STOPS_LEVEL)*SymbolInfoDouble(sym,SYMBOL_POINT)) { R[r].why="closed: the price is already behind the new stop"; ArrayRemove(ZV,q,1); continue; }
+      if(Try(r) && trade.PositionModify(pt,want,PositionGetDouble(POSITION_TP))) { R[r].sl=want; if(!g_test) Tell(StringFormat("%s stop moved to %s",sym,DoubleToString(want,(int)SymbolInfoInteger(sym,SYMBOL_DIGITS))),false); ArrayRemove(ZV,q,1); }
+     }
+  }
+
 //---------------------------------------------------------------- open trades
 bool Try(int r) { long n=UtcNow(); if(n<R[r].next) return false; R[r].next=n+20; return true; }        // a refused close or change is tried again every 20 seconds
 void Done(int r, const string why) { R[r].st=3; R[r].why=why; R[r].at=UtcNow(); Print("EpicalOne: ",IdOf(R[r].rule,R[r].mk,R[r].key)," ",why); }
@@ -400,7 +584,7 @@ void Rebuild()
       if(!MinePos(i,t)) continue; ulong id=(ulong)PositionGetInteger(POSITION_IDENTIFIER); bool have=false; for(int q=0;q<ArraySize(R);q++) if(R[q].tk==id && (R[q].st==1 || R[q].st==2)) { have=true; break; } if(have) continue;
       string sym=PositionGetString(POSITION_SYMBOL); double o=PositionGetDouble(POSITION_PRICE_OPEN), s=PositionGetDouble(POSITION_SL), first=0; if(!ParseId(PositionGetString(POSITION_COMMENT),rule,mk,key)) { rule="lost"; mk=MkOfSym(sym); key=SrvToUtc((long)PositionGetInteger(POSITION_TIME)); }
       if(HistorySelectByPosition((long)id)) for(int q=0;q<HistoryOrdersTotal() && first<=0;q++) { ulong h=HistoryOrderGetTicket(q); if(h==id) first=HistoryOrderGetDouble(h,ORDER_SL); }
-      int r=Find(rule,mk,key); if(r<0) r=Add(rule,mk,key,sym); R[r].sym=sym; R[r].st=2; R[r].tk=id; R[r].sl=s>0?s:first; R[r].dist=first>0?MathAbs(o-first):s>0?MathAbs(o-s):0; Print("EpicalOne: took over ",sym," trade ",id," (",rule,")");
+      int r=Find(rule,mk,key); if(r<0) r=Add(rule,mk,key,sym); if(ConfIn(PositionGetString(POSITION_COMMENT))>=0) R[r].conf=ConfIn(PositionGetString(POSITION_COMMENT)); R[r].sym=sym; R[r].st=2; R[r].tk=id; R[r].sl=s>0?s:first; R[r].dist=first>0?MathAbs(o-first):s>0?MathAbs(o-s):0; Print("EpicalOne: took over ",sym," trade ",id," (",rule,")");
      }
    for(int i=OrdersTotal()-1;i>=0;i--)
      {
@@ -449,7 +633,7 @@ void Manage()
         }
       if(!PosOf(R[r].tk,pt)) { if(g_test || TerminalInfoInteger(TERMINAL_CONNECTED)) { Done(r,"closed (stop, target or by hand)"); if(!g_test) Tell(sym+" trade closed by its stop, its target or by hand"); } continue; }
       if(!PositionSelectByTicket(pt)) continue; datetime ot=(datetime)PositionGetInteger(POSITION_TIME); bool buy=PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY; string why="";
-      if(sess) { if(ny/86400!=R[r].key/86400 || mod>=960) why="closed at 16:00 New York"; } else if(rule=="big") { if(iBarShift(sym,PERIOD_H1,ot,false)>=20) why="closed: 20 hours"; } else if(rule=="dip") { if(iBarShift(sym,PERIOD_D1,ot,false)>=20) why="closed: 20 days"; }
+      if(sess) { if(ny/86400!=R[r].key/86400 || mod>=960) why="closed at 16:00 New York"; } else if(rule=="big") { if(iBarShift(sym,PERIOD_H1,ot,false)>=20) why="closed: 20 hours"; } else if(rule=="zone") { if(UtcNow()>=R[r].key+ZHOLD*3600) why="closed: 48 hours"; else if(R[r].why!="" ) why=R[r].why; } else if(rule=="dip") { if(iBarShift(sym,PERIOD_D1,ot,false)>=20) why="closed: 20 days"; }
       if(why!="") { if(Try(r) && trade.PositionClose(pt)) { Done(r,why); if(!g_test) Tell(sym+" "+why); } continue; }
       double sl=PositionGetDouble(POSITION_SL); if(sl>0 && sl!=R[r].sl) R[r].sl=sl;
       if(rule=="open" || rule=="openS")      // break-even at +1R
@@ -467,13 +651,13 @@ void CloseAll()
 //---------------------------------------------------------------- the optional one-way report: account, trades, last 200 closed trades
 string Clean(string s) { StringReplace(s,"|","/"); StringReplace(s,"\\","/"); StringReplace(s,"\"","'"); StringReplace(s,"\r"," "); StringReplace(s,"\n"," "); return s; }
 string Px(const string s, double v) { return DoubleToString(v,(int)SymbolInfoInteger(s,SYMBOL_DIGITS)); }
-string SiteId(const string c) { string rule,mk; long key; return ParseId(c,rule,mk,key)?"eo-"+mk+"-"+rule+"-"+IntegerToString(key):""; }
+string SiteId(const string c) { string rule,mk; long key; return ParseId(c,rule,mk,key)?"eo-"+mk+"-"+rule+"-"+IntegerToString(key)+(ConfIn(c)>=0?"-"+IntegerToString((int)MathRound(ConfIn(c)*10)):""):""; }
 /** today %, week %, from the best %, at risk %, the limits and the rules that are on. */
 string LimitsLine()
   {
    double eq=AccountInfoDouble(ACCOUNT_EQUITY), bal=MathMax(1,AccountInfoDouble(ACCOUNT_BALANCE));
    return StringFormat("%.2f|%.2f|%.2f|%.2f|%g/%g/%g/%g/%g|%s%s%s%s|%s",g_dayRef>0?100*(eq/g_dayRef-1):0,g_weekRef>0?100*(eq/g_weekRef-1):0,g_peak>0?100*(eq/g_peak-1):0,100*RiskNow("")/bal,DayStop,DayClose,WeekStop,MaxFall,MaxOpenRisk,
-          UseBig?StringFormat("big:%g ",BigRisk*RiskScale):"",UseDip?StringFormat("dip:%g ",DipRisk*RiskScale):"",UseOpen?StringFormat("open:%g ",OpenRisk*RiskScale):"",UseWill?StringFormat("will:%g",WillRisk*RiskScale):"",AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?"real":"demo");
+          UseBig?StringFormat("big:%g ",BigRisk*RiskScale):"",UseDip?StringFormat("dip:%g ",DipRisk*RiskScale):"",UseOpen?StringFormat("open:%g ",OpenRisk*RiskScale):"",(UseWill?StringFormat("will:%g ",WillRisk*RiskScale):"")+(UseZone?StringFormat("zone:%g",ZoneRisk*RiskScale):""),AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?"real":"demo");
   }
 string Skips() { string o=""; int c=0; for(int i=ArraySize(R)-1;i>=0 && c<40;i--) if(R[i].st==0 && R[i].why!="") { o+="SKIP|eo-"+R[i].mk+"-"+R[i].rule+"-"+IntegerToString(R[i].key)+"|"+StringSubstr(Clean(R[i].why),0,110)+"|"+IntegerToString(R[i].at)+"\n"; c++; } return o; }
 /** The report text. key changes only when something happened, not with every price tick. */
@@ -512,7 +696,7 @@ void Show(const string extra="")
    if(g_test) return; int p=0,o=0; for(int i=0;i<ArraySize(R);i++) { if(R[i].st==2) p++; if(R[i].st==1) o++; } string b=extra!=""?extra:Block(); double eq=AccountInfoDouble(ACCOUNT_EQUITY), bal=MathMax(1,AccountInfoDouble(ACCOUNT_BALANCE)); long next=0; for(int i=0;i<ArraySize(NW);i++) if(NW[i].t>UtcNow() && (next==0 || NW[i].t<next)) next=NW[i].t;
    string skip=""; int c=0; for(int i=ArraySize(R)-1;i>=0 && c<3;i--) if(R[i].st==0 && R[i].why!="") { skip+="\n   "+R[i].mk+" "+R[i].rule+": "+R[i].why; c++; }
    Comment("EpicalOne ",VER,"   ",AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?"REAL MONEY":"demo","\n","State: ",b==""?"running":"no new trades, "+b,"\n",StringFormat("Wallet $%.2f   Today %+.2f%% (limit -%.1f%%)   Week %+.2f%% (limit -%.1f%%)\n",eq,g_dayRef>0?100*(eq/g_dayRef-1):0,DayStop,g_weekRef>0?100*(eq/g_weekRef-1):0,WeekStop),StringFormat("From the best $%.2f: %.2f%% (off at -%.0f%%)\n",g_peak,g_peak>0?100*(eq/g_peak-1):0,MaxFall),
-           StringFormat("Trades %d   Orders %d   At risk %.2f%% (limit %.1f%%)\n",p,o,100*RiskNow("")/bal,MaxOpenRisk),"Next big news: ",next>0?TimeToString((datetime)next)+" UTC":g_newsOk?"none in 2 days":"calendar not available",g_missing==""?"":"\nNot found here: "+g_missing,skip==""?"":"\nLast skipped:"+skip);
+           StringFormat("Trades %d   Orders %d   At risk %.2f%% (limit %.1f%%)\n",p,o,100*RiskNow("")/bal,MaxOpenRisk),UseZone?"Order flow: "+FlowText()+"\n":"","Next big news: ",next>0?TimeToString((datetime)next)+" UTC":g_newsOk?"none in 2 days":"calendar not available",g_missing==""?"":"\nNot found here: "+g_missing,skip==""?"":"\nLast skipped:"+skip);
    Btn("EO_pause",g_halt?"Restart after stop":g_pause?"Resume":"Pause new trades",12,g_halt||g_pause?C'14,110,70':C'70,76,88'); Btn("EO_close",g_armed>0?"Press again to close":"CLOSE ALL",188,C'170,40,55'); ChartRedraw();
   }
 void OnChartEvent(const int id, const long &l, const double &d, const string &s)
@@ -538,14 +722,14 @@ bool Setup()
    if(!Allowed() && Bad("this is a real-money account. To allow it, type its number in LiveAccount.")) return false;
    if(AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING && Bad("it needs a hedging account.")) return false;
    g_acc=AccountInfoInteger(ACCOUNT_LOGIN); Clocks(); if(!g_test) LoadState(); g_missing=""; ArrayResize(g_mapK,0); ArrayResize(g_mapV,0);
-   string mks[]={"BTC","ETH","SPX","DJI","NASDAQ","DAX","UKX","NI225"}; for(int i=0;i<ArraySize(mks);i++) Resolve(mks[i]);
+   string mks[]={"BTC","ETH","SPX","DJI","NASDAQ","DAX","UKX","NI225"}; for(int i=0;i<ArraySize(mks);i++) Resolve(mks[i]); for(int i=0;i<3 && UseZone;i++) Resolve(ZM[i]);
    Rebuild(); g_loaded=true; Print("EpicalOne ",VER," started on account ",g_acc,AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?" (REAL MONEY)":""); return true;
   }
 bool Known() { return g_test || (AccountInfoInteger(ACCOUNT_LOGIN)!=0 && AccountInfoString(ACCOUNT_CURRENCY)!="" && SymbolsTotal(false)>0); }
 int OnInit()
   {
    g_test=(bool)MQLInfoInteger(MQL_TESTER); g_funds=!g_test;
-   if((RiskScale<=0 || RiskScale>1.5 || MaxTradeRisk<=0 || MaxTradeRisk>2 || MaxOpenRisk<=0 || MaxOpenRisk>6 || MaxGroupRisk<=0 || MaxGroupRisk>MaxOpenRisk || DayStop<=0 || DayStop>5 || DayClose<DayStop || DayClose>8 || WeekStop<=0 || WeekStop>10 || MaxFall<=0 || MaxFall>25 || MaxTradesDay<1 || MaxTradesDay>20 || MathMax(MathMax(BigRisk,DipRisk),MathMax(OpenRisk,WillRisk))>MaxTradeRisk || MathMin(MathMin(BigRisk,DipRisk),MathMin(OpenRisk,WillRisk))<=0) && Bad("a risk setting is outside the safe range.")) return INIT_PARAMETERS_INCORRECT;
+   if((RiskScale<=0 || RiskScale>1.5 || MaxTradeRisk<=0 || MaxTradeRisk>2 || MaxOpenRisk<=0 || MaxOpenRisk>6 || MaxGroupRisk<=0 || MaxGroupRisk>MaxOpenRisk || DayStop<=0 || DayStop>5 || DayClose<DayStop || DayClose>8 || WeekStop<=0 || WeekStop>10 || MaxFall<=0 || MaxFall>25 || MaxTradesDay<1 || MaxTradesDay>20 || MathMax(MathMax(BigRisk,DipRisk),MathMax(OpenRisk,MathMax(WillRisk,ZoneRisk)))>MaxTradeRisk || MathMin(MathMin(BigRisk,DipRisk),MathMin(OpenRisk,MathMin(WillRisk,ZoneRisk)))<=0 || MinConfidence<0 || MinConfidence>10) && Bad("a risk or confidence setting is outside the safe range.")) return INIT_PARAMETERS_INCORRECT;
    trade.SetExpertMagicNumber(Magic); trade.SetDeviationInPoints(100); trade.LogLevel(LOG_LEVEL_ERRORS);
    if(Known() && !Setup()) return INIT_FAILED; EventSetTimer(g_test?5:2); return INIT_SUCCEEDED;
   }
@@ -562,7 +746,7 @@ void OnTimer()
    if(!Allowed()) { Bad("this is a real-money account."); ExpertRemove(); return; }
    if(!g_test && AccountInfoInteger(ACCOUNT_LOGIN)!=g_acc) { if(g_acc!=0 && AccountInfoInteger(ACCOUNT_LOGIN)!=0) { Tell("the account changed: attach the EA again"); ExpertRemove(); } return; }      // never carry limits to another account
    if(!g_test && !Owner()) { Show("another chart runs this EA"); return; } if(g_armed>0 && (long)TimeLocal()-g_armed>6) g_armed=0; static long c=0; if(UtcNow()-c>=60) { c=UtcNow(); Clocks(); }
-   if(g_test) TestFaults(); Limits(); Rebuild(); Guard(); CloseAll(); if(!g_flat) Manage(); LoadNews();
+   if(g_test) TestFaults(); Limits(); Rebuild(); Guard(); CloseAll(); if(!g_flat) Manage(); LoadNews(); if(!g_flat) Flow();
    if(Block()=="") { Retry(); Candles(); Nasdaq(); }
    Report(); Show();
   }
