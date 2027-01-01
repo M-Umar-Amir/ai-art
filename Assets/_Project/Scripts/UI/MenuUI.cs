@@ -38,13 +38,12 @@ namespace DallasDash.UI
         GameObject settingsReturn, crewPanel;
         float toastTimer, captionTimer, captionAge, popupTimer;
         Text captionTitle, captionSub, popup;
+        Image captionBack, toastBack;
         Image popupBack;
         GameObject shopPanel, missionsPanel;
         Text shopCoins, missionsFooter, bustedMissions;
         Text[] upgradeButtons, upgradeNames;
         Image[][] upgradePips;
-        Text bikeButton, scooterButton;
-        Image bikeCard, scooterCard;
         Text[] missionText, missionCount, missionReward;
         RectTransform[] missionBars;
 
@@ -120,8 +119,11 @@ namespace DallasDash.UI
             BuildChaseOverlays(root);
 
             // Scene captions (Loading Up, Ran the Red, The Pursuit, street banners) and quick stunt popups.
-            captionTitle = UiKit.Label(root, "", 118, new Vector2(0, 560), new Vector2(1000, 150), UiKit.Yellow);
-            captionSub = UiKit.Label(root, "", 40, new Vector2(0, 450), new Vector2(1000, 60), Color.white);
+            // Both lines sit on a dark panel (1 Jan 2027): plain text was unreadable against the bright sky and signs.
+            captionBack = UiKit.Panel(root, "Caption scrim", new Vector2(0, 440), new Vector2(960, 208), new Color(.02f, .03f, .08f, .78f));
+            captionBack.raycastTarget = false; captionBack.gameObject.SetActive(false);
+            captionTitle = UiKit.Label(root, "", 88, new Vector2(0, 474), new Vector2(900, 112), UiKit.Yellow);
+            captionSub = UiKit.Label(root, "", 38, new Vector2(0, 388), new Vector2(900, 56), Color.white);
             popupBack = UiKit.Panel(root, "Shout scrim", new Vector2(0, 250), new Vector2(900, 104), new Color(.02f, .03f, .08f, .72f));
             popupBack.raycastTarget = false; popupBack.gameObject.SetActive(false);
             popup = UiKit.Label(root, "", 72, new Vector2(0, 250), new Vector2(860, 96), UiKit.Yellow);
@@ -133,6 +135,8 @@ namespace DallasDash.UI
             prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 1f);
             prt.anchoredPosition = new Vector2(0, -100); // Moved up slightly to avoid overlap with top HUD elements
 
+            toastBack = UiKit.Panel(root, "Toast scrim", new Vector2(0, 520), new Vector2(900, 112), new Color(.02f, .03f, .08f, .92f));
+            toastBack.raycastTarget = false; toastBack.gameObject.SetActive(false);
             toast = UiKit.Label(root, "", 64, new Vector2(0, 520), new Vector2(900, 120), UiKit.Yellow);
             Refresh();
         }
@@ -188,7 +192,7 @@ namespace DallasDash.UI
             dailyRect.anchoredPosition = new Vector2(85f, -215f);
             titleKeep.Add(dailyBtn.gameObject);
             var badge = UiKit.Panel(dailyBtn.transform, "Badge", new Vector2(44, 44), new Vector2(48, 48), UiKit.Red);
-            badge.sprite = UiKit.Disc;
+            badge.sprite = UiKit.Round; badge.type = Image.Type.Simple;
             UiKit.Label(badge.transform, "!", 34, new Vector2(0, 1), new Vector2(48, 48), Color.white);
             badge.gameObject.AddComponent<UiPulse>().scale = 0.12f;
             dailyBadge = badge.GetComponentInChildren<Text>();
@@ -229,7 +233,7 @@ namespace DallasDash.UI
             daily = UiKit.Shade(root, "Daily").gameObject;
             var p = UiKit.FancyCard(daily.transform, new Vector2(0, 40), new Vector2(1020, 1180), UiKit.Gold).transform;
             UiKit.Header(p, "DAILY BONUS", 480, UiKit.Gold, 84);
-            UiKit.Label(p, "Ride every day to grow your streak. Miss a day and it starts over.", 34, new Vector2(0, 352), new Vector2(940, 65), UiKit.Cream);
+            UiKit.Label(p, "Come back every day for more burgers. Miss a day and it starts over.", 34, new Vector2(0, 352), new Vector2(940, 65), UiKit.Cream);
 
             int n = PlayerProfile.DailyRewards.Length;
             dayTiles = new Image[n];
@@ -249,7 +253,7 @@ namespace DallasDash.UI
             }
 
             claimButton = UiKit.Button(p, "CLAIM", new Vector2(0, -395), new Vector2(560, 140), UiKit.Green, Claim, 68);
-            UiKit.Button(p, "X", new Vector2(440, 510), new Vector2(115, 115), UiKit.Red, CloseDaily, 60);
+            UiKit.Button(p, "X", new Vector2(450, 530), new Vector2(115, 115), UiKit.Red, CloseDaily, 60);
             // A permanent, obvious way out, so the bonus can never trap the player on this screen.
             UiKit.Button(p, "LATER", new Vector2(0, -520), new Vector2(380, 95), UiKit.Blue, CloseDaily, 40);
             // Tapping the dimmed area outside the card also closes it.
@@ -294,7 +298,7 @@ namespace DallasDash.UI
                 bool isToday = i == today && can;
                 dayTiles[i].color = claimed ? UiKit.Green : isToday ? UiKit.Red : new Color(0.075f, 0.11f, 0.2f);
                 dayLabels[i].text = claimed ? "DONE" : $"{PlayerProfile.DailyRewards[i]:N0}";
-                dayIcons[i].sprite = Icons.Get(claimed ? "check" : i == dayTiles.Length - 1 ? "star" : "coin");
+                dayIcons[i].sprite = Icons.Get(claimed ? "check" : i == dayTiles.Length - 1 ? "star" : "burger");
                 dayTiles[i].transform.localScale = isToday ? Vector3.one * 1.06f : Vector3.one;
             }
             claimButton.interactable = can;
@@ -311,39 +315,39 @@ namespace DallasDash.UI
             var p = UiKit.FancyCard(settings.transform, new Vector2(0, 0), new Vector2(980, 1220), UiKit.Cyan).transform;
             UiKit.Header(p, "SETTINGS", 500, UiKit.Cyan, 84);
 
-            UiKit.Label(p, "GRAPHICS", 52, new Vector2(0, 360), new Vector2(840, 75), Color.white);
+            UiKit.Label(p, "GRAPHICS", 40, new Vector2(0, 372), new Vector2(860, 56), Color.white, TextAnchor.MiddleLeft);
             tierButtons = new Image[3];
             for (int i = 0; i < 3; i++)
             {
                 int tier = i;
-                var b = UiKit.Button(p, GameSettings.TierNames[i].ToUpper(), new Vector2(-290 + i * 290, 255), new Vector2(265, 115), UiKit.Blue, () => SetTier(tier), 46);
+                var b = UiKit.Button(p, GameSettings.TierNames[i].ToUpper(), new Vector2(-295 + i * 295, 275), new Vector2(270, 112), UiKit.Blue, () => SetTier(tier), 46);
                 tierButtons[i] = b.transform.Find("Face").GetComponent<Image>();
             }
-            UiKit.Label(p, "Low saves battery. High adds more lighting detail and glow.", 30, new Vector2(0, 170), new Vector2(860, 65), UiKit.Muted);
+            UiKit.Label(p, "Low runs smoothest and saves battery. High adds light and glow.", 28, new Vector2(0, 184), new Vector2(860, 48), UiKit.Muted, TextAnchor.MiddleLeft);
 
-            UiKit.Label(p, "MUSIC", 48, new Vector2(-310, 80), new Vector2(320, 65), Color.white, TextAnchor.MiddleLeft);
-            volume = UiKit.Slider(p, new Vector2(-75, 20), 620, PlayerProfile.MusicVolume, v =>
+            UiKit.Label(p, "MUSIC", 40, new Vector2(0, 88), new Vector2(860, 56), Color.white, TextAnchor.MiddleLeft);
+            volume = UiKit.Slider(p, new Vector2(0, 28), 860, PlayerProfile.MusicVolume, v =>
             {
                 PlayerProfile.MusicVolume = v;
                 if (PlayerProfile.Muted && v > 0f) { PlayerProfile.Muted = false; GameSettings.ApplyAudio(); }
                 RefreshSettings();
             });
-            UiKit.Label(p, "EFFECTS", 48, new Vector2(-310, -70), new Vector2(320, 65), Color.white, TextAnchor.MiddleLeft);
-            sfxVolume = UiKit.Slider(p, new Vector2(-75, -130), 620, PlayerProfile.SfxVolume, v =>
+            UiKit.Label(p, "SOUND EFFECTS", 40, new Vector2(0, -56), new Vector2(860, 56), Color.white, TextAnchor.MiddleLeft);
+            sfxVolume = UiKit.Slider(p, new Vector2(0, -116), 860, PlayerProfile.SfxVolume, v =>
             {
                 PlayerProfile.SfxVolume = v;
                 if (PlayerProfile.Muted && v > 0f) { PlayerProfile.Muted = false; GameSettings.ApplyAudio(); }
                 RefreshSettings();
             });
-            var mute = UiKit.Button(p, "MUTE", new Vector2(345, -60), new Vector2(190, 105), UiKit.Red, ToggleMute, 42);
+            var mute = UiKit.Button(p, "MUTE ALL", new Vector2(-221, -240), new Vector2(418, 112), UiKit.Blue, ToggleMute, 36);
             muteLabel = mute.GetComponentInChildren<Text>();
 
-            var vib = UiKit.Button(p, "VIBRATION: ON", new Vector2(-225, -305), new Vector2(430, 115), UiKit.Blue, ToggleHaptics, 40);
+            var vib = UiKit.Button(p, "VIBRATION: ON", new Vector2(221, -240), new Vector2(418, 112), UiKit.Blue, ToggleHaptics, 36);
             hapticsLabel = vib.GetComponentInChildren<Text>();
-            var motion = UiKit.Button(p, "MOTION: FULL", new Vector2(225, -305), new Vector2(430, 115), UiKit.Blue, ToggleMotion, 40);
+            var motion = UiKit.Button(p, "MOTION: FULL", new Vector2(0, -368), new Vector2(860, 112), UiKit.Blue, ToggleMotion, 36);
             motionLabel = motion.GetComponentInChildren<Text>();
 
-            UiKit.Button(p, "DONE", new Vector2(0, -485), new Vector2(440, 140), UiKit.Green, CloseSettings, 64);
+            UiKit.Button(p, "DONE", new Vector2(0, -516), new Vector2(860, 120), UiKit.Green, CloseSettings, 64);
             settings.SetActive(false);
         }
 
@@ -390,11 +394,11 @@ namespace DallasDash.UI
         void RefreshSettings()
         {
             hapticsLabel.text = PlayerProfile.Haptics ? "VIBRATION: ON" : "VIBRATION: OFF";
-            motionLabel.text = PlayerProfile.ReduceMotion ? "MOTION: REDUCED" : "MOTION: FULL";
+            motionLabel.text = PlayerProfile.ReduceMotion ? "CAMERA MOTION: REDUCED" : "CAMERA MOTION: FULL";
             sfxVolume.SetValueWithoutNotify(PlayerProfile.Muted ? 0f : PlayerProfile.SfxVolume);
             for (int i = 0; i < tierButtons.Length; i++)
                 tierButtons[i].color = i == PlayerProfile.Graphics ? UiKit.Yellow : new Color(0.075f, 0.11f, 0.2f);
-            muteLabel.text = PlayerProfile.Muted ? "UNMUTE" : "MUTE";
+            muteLabel.text = PlayerProfile.Muted ? "SOUND: OFF" : "SOUND: ON";
             volume.SetValueWithoutNotify(PlayerProfile.Muted ? 0f : PlayerProfile.MusicVolume);
         }
 
@@ -409,8 +413,8 @@ namespace DallasDash.UI
             // Add run stats display
             var statsPanel = UiKit.Panel(p, "Stats", new Vector2(0, 260), new Vector2(740, 130), new Color(0.04f, 0.06f, 0.14f, 0.75f));
             statsPanel.raycastTarget = false;
-            Text pauseScore = UiKit.Label(statsPanel.transform, "SCORE: 0", 38, new Vector2(-210, 4), new Vector2(320, 55), UiKit.Yellow);
-            Text pauseDist = UiKit.Label(statsPanel.transform, "DISTANCE: 0m", 34, new Vector2(210, 4), new Vector2(320, 55), Color.white);
+            Text pauseScore = UiKit.Label(statsPanel.transform, "SCORE 0", 38, new Vector2(-210, 4), new Vector2(320, 55), UiKit.Yellow);
+            Text pauseDist = UiKit.Label(statsPanel.transform, "DISTANCE 0 m", 34, new Vector2(210, 4), new Vector2(320, 55), Color.white);
             pauseScore.name = "PauseScore";
             pauseDist.name = "PauseDist";
 
@@ -442,7 +446,7 @@ namespace DallasDash.UI
             var rt = (RectTransform)catcher.transform; rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
             catcher.GetComponent<Image>().color = new Color(0, 0, 0, 0);
             catcher.GetComponent<Button>().onClick.AddListener(ExitPhotoMode);
-            var hint = UiKit.Label(photoOverlay.transform, "PHOTO MODE  /  TAP TO RETURN", 36, new Vector2(0, -860), new Vector2(900, 60), Color.white, TextAnchor.MiddleCenter, true);
+            var hint = UiKit.Label(photoOverlay.transform, "PHOTO MODE: TAP TO RETURN", 36, new Vector2(0, -860), new Vector2(900, 60), Color.white, TextAnchor.MiddleCenter, true);
             hint.raycastTarget = false;
             StartCoroutine(FadePhotoHint(hint));
         }
@@ -477,8 +481,8 @@ namespace DallasDash.UI
             // Update pause stats
             var scoreText = pause.transform.Find("FancyCard/Stats/PauseScore")?.GetComponent<Text>();
             var distText = pause.transform.Find("FancyCard/Stats/PauseDist")?.GetComponent<Text>();
-            if (scoreText) scoreText.text = $"SCORE: {GameManager.Instance.Score:N0}";
-            if (distText) distText.text = $"DISTANCE: {GameManager.Instance.Distance:0}m";
+            if (scoreText) scoreText.text = $"SCORE {GameManager.Instance.Score:N0}";
+            if (distText) distText.text = $"DISTANCE {GameManager.Instance.Distance:N0} m";
 
             pause.SetActive(true);
         }
@@ -543,26 +547,26 @@ namespace DallasDash.UI
             // stats; then one primary (DASH AGAIN) and one quiet secondary (MENU); missions folded into the card.
             var p = UiKit.FancyCard(busted.transform, new Vector2(0, -60), new Vector2(960, 1240), UiKit.Red).transform;
             courseResult = UiKit.Label(p, "BUSTED!", 64, new Vector2(0, 520), new Vector2(900, 90), UiKit.Red, TextAnchor.MiddleCenter, true);
-            var scoreBox = UiKit.Panel(p, "Score box", new Vector2(0, 340), new Vector2(860, 190), new Color(1f, 1f, 1f, .07f));
+            var scoreBox = UiKit.Panel(p, "Score box", new Vector2(0, 366), new Vector2(860, 176), new Color(1f, 1f, 1f, .07f));
             scoreBox.raycastTarget = false;
-            bustedScore = UiKit.Label(p, "", 120, new Vector2(0, 340), new Vector2(840, 150), Color.white, TextAnchor.MiddleCenter, true);
+            bustedScore = UiKit.Label(p, "", 120, new Vector2(0, 366), new Vector2(840, 150), Color.white, TextAnchor.MiddleCenter, true);
             bustedScore.fontSize = 120; bustedScore.resizeTextMaxSize = 120; bustedScore.resizeTextMinSize = 72;
-            bustedBest = UiKit.Label(p, "", 36, new Vector2(0, 212), new Vector2(900, 54), UiKit.Gold);
+            bustedBest = UiKit.Label(p, "", 36, new Vector2(0, 244), new Vector2(860, 48), UiKit.Gold);
             // Four stat tiles: burgers, near misses, revives, distance.
-            string[] tileIcons = { "burger", "star", "shield", "flag" }, tileNames = { "BURGERS", "NEAR MISSES", "REVIVES", "DISTANCE" };
+            string[] tileIcons = { "burger", "bolt", "bike", "flag" }, tileNames = { "BURGERS", "NEAR MISSES", "REVIVES", "DISTANCE" };
             for (int i = 0; i < 4; i++)
             {
-                var tile = UiKit.Panel(p, "Stat tile", new Vector2(-330 + i * 220, 120), new Vector2(200, 170), new Color(1f, 1f, 1f, .07f));
+                var tile = UiKit.Panel(p, "Stat tile", new Vector2(-330 + i * 220, 124), new Vector2(200, 168), new Color(1f, 1f, 1f, .07f));
                 tile.raycastTarget = false;
                 UiKit.Icon(tile.transform, tileIcons[i], new Vector2(0, 40), 54);
                 bustedTiles[i] = UiKit.Label(tile.transform, "", 38, new Vector2(0, -22), new Vector2(190, 50), Color.white);
-                UiKit.Label(tile.transform, tileNames[i], 20, new Vector2(0, -60), new Vector2(190, 28), UiKit.Muted);
+                UiKit.Label(tile.transform, tileNames[i], 24, new Vector2(0, -60), new Vector2(190, 32), UiKit.Muted);
             }
             bustedRun = UiKit.Label(p, "", 26, new Vector2(0, 10), new Vector2(880, 40), UiKit.Muted);
-            bustedCoins = UiKit.Label(p, "", 32, new Vector2(0, -2), new Vector2(880, 48), UiKit.Gold);
-            UiKit.Button(p, "DASH AGAIN", new Vector2(0, -120), new Vector2(760, 160), UiKit.Pink, Play, 56, "play").transform.Find("Face").gameObject.AddComponent<UiPulse>();
-            UiKit.Button(p, "MENU", new Vector2(0, -275), new Vector2(520, 110), new Color(.08f, .1f, .2f), () => GameManager.Instance.ToMenu(), 40);
-            var strip = UiKit.Panel(p, "Missions", new Vector2(0, -450), new Vector2(880, 250), new Color(1f, 1f, 1f, .05f));
+            bustedCoins = UiKit.Label(p, "", 32, new Vector2(0, 4), new Vector2(860, 48), UiKit.Cream);
+            UiKit.Button(p, "DASH AGAIN", new Vector2(0, -110), new Vector2(860, 152), UiKit.Pink, Play, 56, "play").transform.Find("Face").gameObject.AddComponent<UiPulse>();
+            UiKit.Button(p, "MENU", new Vector2(0, -258), new Vector2(860, 104), new Color(.13f, .17f, .29f), () => GameManager.Instance.ToMenu(), 40);
+            var strip = UiKit.Panel(p, "Missions", new Vector2(0, -462), new Vector2(860, 248), new Color(1f, 1f, 1f, .05f));
             strip.raycastTarget = false;
             UiKit.Icon(strip.transform, "list", new Vector2(-395, 82), 48);
             UiKit.Label(strip.transform, "MISSIONS", 32, new Vector2(-230, 82), new Vector2(280, 50), UiKit.Yellow, TextAnchor.MiddleLeft);
@@ -623,12 +627,13 @@ namespace DallasDash.UI
             nameRibbon.sprite = UiKit.Rounded;
             nameRibbon.raycastTarget = false;
             crewName = UiKit.Label(nameRibbon.transform, "", 60, Vector2.zero, new Vector2(620, 85), Color.white);
-            crewBlurb = UiKit.Label(p, "", 34, new Vector2(0, -575), new Vector2(940, 85), UiKit.Cream);
-            outfitButton = UiKit.Button(p, "", new Vector2(0, -670), new Vector2(840, 108), UiKit.Blue, ToggleCrewOutfit, 32).GetComponentInChildren<Text>();
+            crewBlurb = UiKit.Label(p, "", 34, new Vector2(0, -576), new Vector2(940, 64), UiKit.Cream);
+            outfitButton = UiKit.Button(p, "", new Vector2(0, n > 1 ? -664 : -712), new Vector2(840, 112), UiKit.Blue, ToggleCrewOutfit, 36).GetComponentInChildren<Text>();
             var b = UiKit.Button(p, "SELECT", new Vector2(0, -790), new Vector2(590, 118), UiKit.Green, () => PickCrew(crewIndex), 54);
             crewButton = b.GetComponentInChildren<Text>();
             crewButtonFace = b.transform.Find("Face").GetComponent<Image>();
             crewLockText = crewButton;
+            b.gameObject.SetActive(n > 1); // one rider: nothing to select
 
             UiKit.Button(p, "X", new Vector2(460, 800), new Vector2(115, 115), UiKit.Red, CloseCrew, 60);
             crewPanel.SetActive(false);
@@ -638,14 +643,14 @@ namespace DallasDash.UI
         {
             "nova" => "NOVA / THE HIGH FLYER\nNeon purple e-bike. Ability: extended air time.",
             "bolt" => "BOLT / THE ROBOT COURIER\nRolls on his own wheels. Ability: one-hit shield.",
-            _ => "ACE / THE SPEEDSTER\nHero e-bike. Ability: speed boost.",
+            _ => "The speedster. Tap BOOST for a burst of speed.",
         };
 
         static bool Unlocked(CharacterDef d) => true;
 
         void ToggleCrewOutfit()
         {
-            if (!Unlocked(crew[crewIndex])) { Toast("Unlock this crew member first"); return; }
+            if (!Unlocked(crew[crewIndex])) { Toast("Unlock this rider first"); return; }
             if (!DashInventory.ToggleOutfit(crewIndex)) Toast($"Need {BurgerPrices.Outfit - PlayerProfile.Burgers:N0} more burgers");
             RefreshCrew();
         }
@@ -696,8 +701,8 @@ namespace DallasDash.UI
             crewLock.gameObject.SetActive(!open);
             crewName.text = def.displayName.ToUpper();
             crewBlurb.text = Blurb(def);
-            outfitButton.text = DashInventory.Outfit(crewIndex) == 1 ? "ION OUTFIT EQUIPPED / USE ORIGINAL"
-                : DashInventory.OwnsOutfit(crewIndex) ? "EQUIP ION OUTFIT" : $"ION OUTFIT  /  {BurgerPrices.Outfit} BURGERS";
+            outfitButton.text = DashInventory.Outfit(crewIndex) == 1 ? "WEARING ION OUTFIT: TAP TO CHANGE BACK"
+                : DashInventory.OwnsOutfit(crewIndex) ? "WEAR ION OUTFIT" : $"ION OUTFIT: {BurgerPrices.Outfit:N0} BURGERS";
             crewButton.text = sel ? "RIDING" : "SELECT";
             crewButtonFace.color = Color.Lerp(sel ? UiKit.Yellow : UiKit.Green, Color.white, 0.12f);
             for (int i = 0; i < crewDots.Length; i++)
@@ -709,10 +714,10 @@ namespace DallasDash.UI
         void BuildShop(Transform root)
         {
             shopPanel = UiKit.Shade(root, "Shop").gameObject;
-            var p = UiKit.FancyCard(shopPanel.transform, new Vector2(0, 20), new Vector2(1040, 1720), UiKit.Orange).transform;
-            UiKit.Header(p, "SHOP", 760, UiKit.Orange, 88, 640);
-            shopCoins = UiKit.Pill(p, "burger", new Vector2(-300, 625), 360, UiKit.Yellow, out _);
-            UiKit.Label(p, "UPGRADES", 48, new Vector2(160, 625), new Vector2(420, 65), Color.white);
+            var p = UiKit.FancyCard(shopPanel.transform, new Vector2(0, 20), new Vector2(1040, 1320), UiKit.Orange).transform;
+            UiKit.Header(p, "SHOP", 560, UiKit.Orange, 84, 640);
+            shopCoins = UiKit.Pill(p, "burger", new Vector2(-300, 416), 360, UiKit.Yellow, out _);
+            UiKit.Label(p, "Upgrades make each power-up last longer.", 30, new Vector2(196, 416), new Vector2(568, 56), UiKit.Cream, TextAnchor.MiddleLeft);
 
             upgradeButtons = new Text[PowerUps.Count];
             upgradeNames = new Text[PowerUps.Count];
@@ -720,11 +725,11 @@ namespace DallasDash.UI
             for (int i = 0; i < PowerUps.Count; i++)
             {
                 int index = i;
-                float y = 455 - i * 155;
+                float y = 280 - i * 160;
                 var row = UiKit.Panel(p, PowerUps.Names[i], new Vector2(0, y), new Vector2(960, 145), new Color(0.085f, 0.12f, 0.22f));
                 UiKit.Icon(row.transform, PowerUps.IconKeys[i], new Vector2(-400, 0), 90);
                 upgradeNames[i] = UiKit.Label(row.transform, PowerUps.Names[i], 32, new Vector2(-80, 40), new Vector2(420, 65), Color.white, TextAnchor.MiddleLeft);
-                UiKit.Label(row.transform, PowerUps.Blurbs[i], 27, new Vector2(-60, 0), new Vector2(460, 48), UiKit.Cream, TextAnchor.MiddleLeft);
+                UiKit.Label(row.transform, PowerUps.Blurbs[i], 28, new Vector2(-60, 0), new Vector2(460, 48), UiKit.Cream, TextAnchor.MiddleLeft);
                 upgradePips[i] = new Image[PowerUps.MaxLevel];
                 for (int k = 0; k < PowerUps.MaxLevel; k++)
                 {
@@ -732,22 +737,11 @@ namespace DallasDash.UI
                     upgradePips[i][k].raycastTarget = false;
                 }
                 var b = UiKit.Button(row.transform, "", new Vector2(305, 0), new Vector2(305, 105), UiKit.Green, () => BuyUpgrade(index), 42);
-                UiKit.Icon(b.transform.Find("Face"), "burger", new Vector2(-100, 4), 85);
-                upgradeButtons[i] = UiKit.Label(b.transform.Find("Face"), "", 46, new Vector2(42, 4), new Vector2(210, 125), Color.white);
+                UiKit.Icon(b.transform.Find("Face"), "burger", new Vector2(-96, 0), 64);
+                upgradeButtons[i] = UiKit.Label(b.transform.Find("Face"), "", 42, new Vector2(36, 0), new Vector2(200, 92), Color.white);
             }
 
-            UiKit.Label(p, "CREW EQUIPMENT", 38, new Vector2(0, -500), new Vector2(840, 65), Color.white);
-            UiKit.Label(p, "ONE CURRENCY: BURGERS  ·  COLLECT THEM ON EVERY RUN", 32, new Vector2(0, -800), new Vector2(980, 42), UiKit.Cream, TextAnchor.MiddleCenter);
-            bikeCard = UiKit.Panel(p, "Courier e-bike", new Vector2(-240, -645), new Vector2(460, 245), new Color(0.085f, 0.12f, 0.22f));
-            UiKit.Label(bikeCard.transform, "COURIER E-BIKE", 36, new Vector2(0, 80), new Vector2(440, 55), Color.white);
-            UiKit.Label(bikeCard.transform, "ACE + NOVA", 32, new Vector2(0, 22), new Vector2(440, 45), UiKit.Cream);
-            bikeButton = UiKit.Label(bikeCard.transform, "AUTO EQUIPPED", 32, new Vector2(0, -65), new Vector2(440, 65), UiKit.Green);
-            scooterCard = UiKit.Panel(p, "Robot tires", new Vector2(240, -645), new Vector2(460, 245), new Color(0.085f, 0.12f, 0.22f));
-            UiKit.Label(scooterCard.transform, "MAGNETIC WHEEL", 36, new Vector2(0, 80), new Vector2(440, 55), Color.white);
-            UiKit.Label(scooterCard.transform, "BOLT", 32, new Vector2(0, 22), new Vector2(440, 45), UiKit.Cream);
-            scooterButton = UiKit.Label(scooterCard.transform, "NO EXTRA VEHICLE", 30, new Vector2(0, -65), new Vector2(440, 65), UiKit.Green);
-
-            UiKit.Button(p, "X", new Vector2(460, 800), new Vector2(115, 115), UiKit.Red, () => shopPanel.SetActive(false), 60);
+            UiKit.Button(p, "X", new Vector2(460, 600), new Vector2(115, 115), UiKit.Red, () => shopPanel.SetActive(false), 60);
             shopPanel.SetActive(false);
         }
 
@@ -782,9 +776,6 @@ namespace DallasDash.UI
                 upgradeButtons[i].text = lvl >= PowerUps.MaxLevel ? "MAX" : $"{PowerUps.UpgradeCost[lvl]:N0}";
                 upgradeNames[i].text = $"{PowerUps.Names[i]}  {PowerUps.Duration((PowerUp)i):0.#}s";
             }
-            bool robot = PlayerProfile.Character == 2;
-            bikeCard.color = robot ? new Color(0.075f, 0.11f, 0.2f) : new Color(0.15f, 0.45f, 0.3f);
-            scooterCard.color = robot ? new Color(0.15f, 0.45f, 0.3f) : new Color(0.075f, 0.11f, 0.2f);
             shopCoins.text = $"{PlayerProfile.Burgers:N0}";
         }
 
@@ -795,7 +786,7 @@ namespace DallasDash.UI
             missionsPanel = UiKit.Shade(root, "Missions").gameObject;
             var p = UiKit.Card(missionsPanel.transform, new Vector2(0, 40), new Vector2(980, 1240)).transform;
             UiKit.Header(p, "MISSIONS", 520, UiKit.Pink, 84, 800);
-            UiKit.Label(p, "Finish a mission for energy chips. A new one takes its place.", 30, new Vector2(0, 408), new Vector2(900, 50), UiKit.Cream);
+            UiKit.Label(p, "Finish a mission to win burgers. A new one takes its place.", 30, new Vector2(0, 408), new Vector2(900, 50), UiKit.Cream);
             missionText = new Text[Missions.Slots];
             missionCount = new Text[Missions.Slots];
             missionReward = new Text[Missions.Slots];
@@ -813,7 +804,7 @@ namespace DallasDash.UI
                 missionBars[i] = fill.rectTransform;
                 missionBars[i].pivot = new Vector2(0f, 0.5f);
                 missionCount[i] = UiKit.Label(row.transform, "", 30, new Vector2(-90, -78), new Vector2(660, 40), UiKit.Cream, TextAnchor.MiddleLeft);
-                UiKit.Icon(row.transform, "coin", new Vector2(330, 30), 90);
+                UiKit.Icon(row.transform, "burger", new Vector2(330, 30), 90);
                 missionReward[i] = UiKit.Label(row.transform, "", 40, new Vector2(330, -48), new Vector2(200, 50), UiKit.Yellow);
             }
             missionsFooter = UiKit.Label(p, "", 32, new Vector2(0, -470), new Vector2(900, 60), UiKit.Cream);
@@ -835,12 +826,10 @@ namespace DallasDash.UI
                 var m = list[i];
                 missionText[i].text = m.Text;
                 missionBars[i].localScale = new Vector3(Mathf.Clamp01(m.progress / (float)m.target), 1f, 1f);
-                missionCount[i].text = $"{Mathf.Min(m.progress, m.target):N0} / {m.target:N0}" + (m.PerRun ? "   best run" : "");
+                missionCount[i].text = $"{Mathf.Min(m.progress, m.target):N0} / {m.target:N0}" + (m.PerRun ? "  (best run)" : "");
                 missionReward[i].text = $"+{m.Reward:N0}";
             }
-            missionsFooter.text = Missions.ScooterEarned
-                ? $"Missions completed: {Missions.Level}"
-                : $"Missions completed: {Missions.Level}   -   Keep delivering for rewards";
+            missionsFooter.text = $"Missions completed: {Missions.Level:N0}";
         }
 
         // ---------- Ranks (leaderboard)
@@ -893,7 +882,7 @@ namespace DallasDash.UI
                 var r = runs[i];
                 string medal = i == 0 ? "<color=#FFCC26>" : i == 1 ? "<color=#E0E6F0>" : i == 2 ? "<color=#E39A5B>" : "<color=#FFFFFF>";
                 string when = ranksPeriod == BoardPeriod.Today ? r.When.ToLocalTime().ToString("HH:mm") : r.When.ToLocalTime().ToString("d MMM");
-                rankRows[i].text = $"{medal}#{i + 1}</color>   <color=#FFFFFF>{r.score:N0} pts</color>\n<size=23><color=#AEBFD9>{r.distance:N0} m  /  {r.burgers} collected  /  x{r.bestCombo}  /  {when}</color></size>";
+                rankRows[i].text = $"{medal}#{i + 1}</color>   <color=#FFFFFF>{r.score:N0} pts</color>\n<size=23><color=#AEBFD9>{r.distance:N0} m  ·  {r.burgers:N0} burgers  ·  combo x{r.bestCombo}  ·  {when}</color></size>";
             }
             ranksEmpty.gameObject.SetActive(runs.Count == 0);
         }
@@ -906,9 +895,16 @@ namespace DallasDash.UI
 
         public void Caption(string head, string sub, float seconds)
         {
-            captionTitle.fontSize = Mathf.Clamp((int)(1450f / Mathf.Max(1, head.Length)), 44, 100);
+            captionTitle.fontSize = Mathf.Clamp((int)(1450f / Mathf.Max(1, head.Length)), 44, 84);
+            captionTitle.resizeTextMaxSize = captionTitle.fontSize;
+            couponTime = 0f; if (couponPanel) couponPanel.SetActive(false); // a new message never prints over the coupon card
             captionTitle.text = head;
             captionSub.text = sub;
+            bool two = !string.IsNullOrEmpty(sub);
+            float wide = Mathf.Max(head.Length * captionTitle.fontSize * .62f, two ? sub.Length * 21f : 0f) + 96f;
+            captionBack.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(wide, 420f, 980f), two ? 208f : 136f);
+            captionBack.rectTransform.anchoredPosition = new Vector2(0, two ? 440f : 474f);
+            captionBack.gameObject.SetActive(!string.IsNullOrEmpty(head));
             captionTimer = seconds;
             captionAge = 0f;
         }
@@ -988,8 +984,8 @@ namespace DallasDash.UI
                 bustedScore.text = gm.Score.ToString("N0");
                 string best = gm.NewBest ? "NEW BEST SCORE!" : $"Best {PlayerProfile.BestScore:N0}";
                 var r = gm.LastRanks;
-                bustedBest.text = r.today <= 3 ? $"{best}   |   #{r.today} today" : best;
-                bustedCoins.text = $"10% coupon   {Mathf.Min(PlayerProfile.CouponProgress, BurgerPrices.CouponThreshold):N0} / {BurgerPrices.CouponThreshold:N0}";
+                bustedBest.text = r.today <= 3 ? $"{best}   ·   #{r.today} today" : best;
+                bustedCoins.text = $"10% coupon: {Mathf.Min(PlayerProfile.CouponProgress, BurgerPrices.CouponThreshold):N0} / {BurgerPrices.CouponThreshold:N0}";
                 var dash = DashRun.Instance;
                 courseResult.text = string.IsNullOrEmpty(DashRun.EndReason) ? "RUN OVER" : DashRun.EndReason;
                 courseResult.color = UiKit.Red;
@@ -1021,6 +1017,9 @@ namespace DallasDash.UI
         {
             toast.fontSize = Mathf.Clamp((int)(1350f / Mathf.Max(1, msg.Length)), 30, 64);
             toast.text = msg;
+            toastBack.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(msg.Length * toast.fontSize * .6f + 96f, 320f, 980f), 112f);
+            toastBack.transform.SetAsLastSibling(); toast.transform.SetAsLastSibling();
+            toastBack.gameObject.SetActive(true);
             toastTimer = 2f;
         }
 
@@ -1053,7 +1052,8 @@ namespace DallasDash.UI
                 captionTitle.transform.localScale = Vector3.one * (1f + Mathf.Max(0f, 0.15f - captionAge) * 3f);
                 captionTitle.color = new Color(UiKit.Yellow.r, UiKit.Yellow.g, UiKit.Yellow.b, punch);
                 captionSub.color = new Color(1f, 1f, 1f, punch);
-                if (captionTimer <= 0f) captionTitle.text = captionSub.text = "";
+                captionBack.color = new Color(.02f, .03f, .08f, .78f * punch);
+                if (captionTimer <= 0f) { captionTitle.text = captionSub.text = ""; captionBack.gameObject.SetActive(false); }
             }
             if (popupTimer > 0f)
             {
@@ -1066,7 +1066,8 @@ namespace DallasDash.UI
             {
                 toastTimer -= Time.unscaledDeltaTime;
                 toast.transform.localScale = Vector3.one * (1f + Mathf.Max(0f, toastTimer - 1.7f) * 1.5f);
-                if (toastTimer <= 0f) toast.text = "";
+                toastBack.transform.localScale = toast.transform.localScale;
+                if (toastTimer <= 0f) { toast.text = ""; toastBack.gameObject.SetActive(false); }
             }
             Coach();
         }

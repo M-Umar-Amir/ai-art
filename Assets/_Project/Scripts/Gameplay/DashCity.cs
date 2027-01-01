@@ -45,8 +45,8 @@ namespace DallasDash.Gameplay
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.52f, 0.34f, 0.38f);
             RenderSettings.fogStartDistance = 80f; RenderSettings.fogEndDistance = 320f;
-            RenderSettings.ambientSkyColor = new Color(0.30f, 0.28f, 0.50f);
-            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.30f, 0.38f);
+            RenderSettings.ambientSkyColor = new Color(0.28f, 0.31f, 0.46f);
+            RenderSettings.ambientEquatorColor = new Color(0.37f, 0.34f, 0.35f);
             RenderSettings.ambientGroundColor = new Color(0.08f, 0.06f, 0.10f);
             var dusk = Resources.Load<Material>("DuskSky");
             var night = Resources.Load<Material>("NightSky");
@@ -132,7 +132,7 @@ namespace DallasDash.Gameplay
             int d = DashRun.District;
             int block = Mathf.FloorToInt(z / 20f);
             var accent = Mat(track, "accent" + d, Accent(d), 0.8f);
-            var pink = Mat(track, "pink", new Color(1f, 0.12f, 0.5f), 0.8f);
+            var pink = Mat(track, "pink", new Color(0.95f, 0.14f, 0.08f), 0.8f);
             var ink = Mat(track, "ink", new Color(0.055f, 0.075f, 0.16f));
             var wall = Mat(track, "wall" + d, d == 1 ? new Color(0.32f, 0.48f, 0.55f) : d == 2 ? new Color(0.16f, 0.09f, 0.3f) : new Color(0.12f, 0.17f, 0.3f));
             var glass = Mat(track, "glass" + d, d == 1 ? new Color(0.16f, 0.5f, 0.56f) : new Color(0.13f, 0.23f, 0.43f));
@@ -251,7 +251,7 @@ namespace DallasDash.Gameplay
             float len = z1 - z0, mid = (z0 + z1) * 0.5f, ceiling = SurfaceTraversal.CeilingHeight;
             var soffit = Mat(track, "passageSoffit", new Color(0.09f, 0.1f, 0.14f));
             var cyan = Mat(track, "roofNeonCyan", new Color(0.1f, 0.85f, 1f), 2.2f);
-            var pink = Mat(track, "roofNeonPink", new Color(1f, 0.1f, 0.55f), 2.2f);
+            var pink = Mat(track, "roofNeonPink", new Color(1f, 0.16f, 0.08f), 2.2f);
             var upper = Mat(track, "passageUpper", new Color(0.26f, 0.25f, 0.36f));
             var warm = Mat(track, "occupied-window", new Color(1f, .65f, .3f), 1.1f);
             float wide = SurfaceTraversal.FacadeX * 2f;
@@ -296,7 +296,7 @@ namespace DallasDash.Gameplay
             var cool = Mat(track, "office-window", new Color(.35f, .65f, 1f), .65f);
             var dark = Mat(track, "architectural-glass", new Color(.085f, .18f, .23f));
             var cyan = Mat(track, "roofNeonCyan", new Color(0.1f, 0.85f, 1f), 2.2f);
-            var pink = Mat(track, "roofNeonPink", new Color(1f, 0.1f, 0.55f), 2.2f);
+            var pink = Mat(track, "roofNeonPink", new Color(1f, 0.16f, 0.08f), 2.2f);
             var steel = Mat(track, "roofSteel", new Color(0.16f, 0.18f, 0.21f));
             const float depth = 10f;
             Part(parent, new Vector3(face + side * depth * 0.5f, (baseY + top) * 0.5f, mid), new Vector3(depth, top - baseY, 20f), body);

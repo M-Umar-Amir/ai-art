@@ -549,7 +549,7 @@ namespace DallasDash.Gameplay
             var truss = DashCity.Mat(this, "trussAluminium", new Color(0.72f, 0.74f, 0.78f));
             var housing = DashCity.Mat(this, "trussLampHousing", new Color(0.05f, 0.05f, 0.06f));
             var warm = DashCity.Mat(this, "trussLampWarm", new Color(1f, 0.72f, 0.35f), 2.4f);
-            var pink = DashCity.Mat(this, "roofNeonPink", new Color(1f, 0.1f, 0.55f), 2.2f);
+            var pink = DashCity.Mat(this, "roofNeonPink", new Color(1f, 0.16f, 0.08f), 2.2f);
             // Square box-truss towers with cross bracing, and a header truss across the lane.
             foreach (float side in new[] { -1f, 1f })
             {
@@ -590,6 +590,7 @@ namespace DallasDash.Gameplay
                     if (!def.prefab) throw new InvalidOperationException("Missing food pickup model: " + def.id);
                     var item = Instantiate(def.prefab);
                     if (!def.prefab) { item.transform.localScale = Vector3.one * 0.7f; Tint(item, def.placeholderColor); }
+                    MergeParts(item);
                     item.AddComponent<PickupSpin>();
                     if (haloMaterial) Halo(item.transform);
                     return item;
@@ -1087,6 +1088,43 @@ namespace DallasDash.Gameplay
             float h = Random.Range(25f, 60f);
             float w = Random.Range(8f, 14f);
             Block(parent, new Vector3(side * Random.Range(34f, 60f), h / 2f, z + Random.Range(0f, segmentLength)), new Vector3(w, h, w), Pick(skylineMaterials));
+        }
+
+        static readonly Dictionary<string, Mesh> mergedParts = new();
+        static Material foodMaterial;
+        /// A food model is up to seven meshes that share one look (their baked maps are the same file), so each burger
+        /// cost seven draws. Merge them into one shared mesh per model (1 Jan 2027); anything unusual is left alone.
+        static void MergeParts(GameObject item)
+        {
+            var filters = item.GetComponentsInChildren<MeshFilter>();
+            if (filters.Length < 2) return;
+            var first = filters[0].GetComponent<MeshRenderer>();
+            if (!first || !first.sharedMaterial || !first.sharedMaterial.name.StartsWith("free-food-")) return;
+            string key = item.name;
+            if (!mergedParts.TryGetValue(key, out var mesh) || !mesh)
+            {
+                var pieces = new List<CombineInstance>();
+                foreach (var f in filters)
+                {
+                    if (!f.sharedMesh || !f.sharedMesh.isReadable) return;
+                    for (int sub = 0; sub < f.sharedMesh.subMeshCount; sub++)
+                        pieces.Add(new CombineInstance { mesh = f.sharedMesh, subMeshIndex = sub, transform = item.transform.worldToLocalMatrix * f.transform.localToWorldMatrix });
+                }
+                mesh = new Mesh { name = key + " merged", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                mesh.CombineMeshes(pieces.ToArray(), true, true); mesh.RecalculateBounds(); mesh.UploadMeshData(true);
+                mergedParts[key] = mesh;
+            }
+            if (!foodMaterial)
+            {
+                foodMaterial = new Material(first.sharedMaterial) { name = "Food" };
+                foodMaterial.SetFloat("_EmissionUsesAlbedo", 1f);
+                foodMaterial.SetColor("_EmissionColor", Color.white * .14f); // the dusk light left the burgers dull brown
+            }
+            var material = foodMaterial;
+            foreach (var f in filters) { Destroy(f.GetComponent<MeshRenderer>()); Destroy(f); }
+            var merged = new GameObject("Merged food"); merged.transform.SetParent(item.transform, false);
+            merged.AddComponent<MeshFilter>().sharedMesh = mesh;
+            merged.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
         /// Soft gold glow behind a burger, always facing the camera.

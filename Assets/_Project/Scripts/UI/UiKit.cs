@@ -26,6 +26,8 @@ namespace DallasDash.UI
         public static readonly Color Cyan = new(.45f, .82f, .94f);
         /// Nova's parkour line and the crew ribbons.
         public static readonly Color Purple = new(.68f, .42f, .94f);
+        /// Filled confirm button (claim, buy, revive): white text on it is above 4.5:1.
+        public static readonly Color Confirm = new(.1f, .47f, .27f);
         public static readonly Color Surface = new(.075f, .095f, .18f);
         public static readonly Color Muted = new(.65f, .72f, .82f);
         /// Additional colors for enhanced UI
@@ -49,6 +51,18 @@ namespace DallasDash.UI
             }
             texture.Apply();
             return Sprite.Create(texture, new Rect(0, 0, 96, 96), new Vector2(.5f, .5f));
+        }
+        static Sprite round;
+        /// A crisp, anti-aliased circle for round buttons and badges (Disc is a soft pool of light).
+        public static Sprite Round => round ? round : round = MakeRound();
+        static Sprite MakeRound()
+        {
+            const int n = 256;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                t.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(127f - Vector2.Distance(new Vector2(x, y), new Vector2(127.5f, 127.5f)) + .5f)));
+            t.Apply();
+            return Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(.5f, .5f));
         }
         public static Sprite Rounded => rounded ? rounded : rounded = MakeRounded(false);
         /// Same shape, lit from above: white at the top shading to grey at the bottom, so a tint becomes a gradient.
@@ -81,10 +95,13 @@ namespace DallasDash.UI
                 float u = x / (n - 1f);
                 float v = y / (n - 1f);
                 float brightness = Mathf.Lerp(0.85f, 1f, (u + v) * 0.5f);
-                t.SetPixel(x, y, new Color(brightness, brightness, brightness, 1f));
+                // Rounded like every other panel (1 Jan 2027): the square corners stuck out past each card's round rim.
+                float dx = Mathf.Max(0, Mathf.Max(20 - x, x - (n - 21))), dy = Mathf.Max(0, Mathf.Max(20 - y, y - (n - 21)));
+                float a = Mathf.Clamp01(20f - Mathf.Sqrt(dx * dx + dy * dy) + 0.5f);
+                t.SetPixel(x, y, new Color(brightness, brightness, brightness, a));
             }
             t.Apply();
-            return Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(8, 8, 8, 8));
+            return Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(20, 20, 20, 20));
         }
 
         static Sprite MakeSoft()
@@ -140,6 +157,9 @@ namespace DallasDash.UI
             var img = Centered(parent, name, pos, size).gameObject.AddComponent<Image>();
             img.sprite = Rounded;
             img.type = Image.Type.Sliced;
+            // Thin bars: shrink the 20 px corners to fit, or the slices squash into a lens shape.
+            float thin = Mathf.Min(size.x, size.y);
+            if (thin > 0f && thin < 40f) img.pixelsPerUnitMultiplier = 40f / thin;
             img.color = c;
             return img;
         }
@@ -292,9 +312,9 @@ namespace DallasDash.UI
         public static Button Button(Transform parent, string text, Vector2 pos, Vector2 size, Color c, UnityAction onClick, int fontSize = 56, string icon = null)
         {
             bool close = text == "X";
-            if (close) { c = Surface; text = "×"; fontSize = 38; }
-            else if (c == Green) c = new Color(.035f, .25f, .22f);
-            else if (c == Red) c = new Color(.32f, .045f, .13f);
+            if (close) { c = new Color(.16f, .2f, .32f); text = "×"; fontSize = 38; size = new Vector2(96, 96); pos -= new Vector2(12, 12); }
+            else if (c == Green) c = Confirm;
+            else if (c == Red) c = new Color(.4f, .07f, .07f);
             else if (c == Cyan) c = new Color(.035f, .24f, .3f);
             fontSize = Mathf.Min(fontSize, 44);
             var img = Panel(parent, text + " Button", pos, size, c);
@@ -305,10 +325,7 @@ namespace DallasDash.UI
             var face = Panel(img.transform, "Face", Vector2.zero, size, c);
             face.sprite = Rounded;
             face.raycastTarget = false;
-            // A soft gloss band along the top gives every button the same lit, toy-like surface.
-            var gloss = Panel(face.transform, "Gloss", new Vector2(0f, size.y * .24f), new Vector2(size.x * .84f, Mathf.Max(6f, size.y * .22f)), new Color(1f, 1f, 1f, .1f));
-            gloss.raycastTarget = false;
-            // Gloss band across the top half.
+            // Flat face (1 Jan 2027): the gloss strip across the top half read as a rendering fault on a phone.
             img.color = new Color(0, 0, 0, 0); // the root only catches taps
             img.gameObject.AddComponent<ButtonBounce>();
             var b = img.gameObject.AddComponent<Button>();
@@ -335,9 +352,9 @@ namespace DallasDash.UI
                 bool alone = string.IsNullOrEmpty(text);
                 float isz = size.y * 0.44f;
                 float ix = alone ? 0f : -size.x * 0.5f + isz * 0.5f + 28f;
-                var well = Panel(face.transform, "Icon well", new Vector2(ix, 4f), new Vector2(isz * 1.18f, isz * 1.18f), new Color(0f, 0f, 0f, .18f));
+                var well = Panel(face.transform, "Icon well", new Vector2(ix, 0f), new Vector2(isz * 1.18f, isz * 1.18f), new Color(0f, 0f, 0f, .18f));
                 well.raycastTarget = false;
-                Icon(face.transform, icon, new Vector2(ix, 4f), isz);
+                Icon(face.transform, icon, new Vector2(ix, 0f), isz);
                 if (!alone) Label(face.transform, text, fontSize, new Vector2(isz * .5f + 10f, 0), new Vector2(size.x - isz - 60, size.y - 12), Color.white);
             }
             else Label(face.transform, text, fontSize, Vector2.zero, size - new Vector2(24, 12), Color.white);

@@ -27,7 +27,7 @@ namespace DallasDash.Gameplay
             track = owner;
             var hull = DashCity.Mat(track, "skyTaxiHull", new Color(.06f, .07f, .12f));
             var cyan = DashCity.Mat(track, "roofNeonCyan", new Color(0.1f, 0.85f, 1f), 2.2f);
-            var pink = DashCity.Mat(track, "roofNeonPink", new Color(1f, 0.1f, 0.55f), 2.2f);
+            var pink = DashCity.Mat(track, "roofNeonPink", new Color(1f, 0.16f, 0.08f), 2.2f);
             var warm = DashCity.Mat(track, "occupied-window", new Color(1f, .65f, .3f), 1.1f);
             for (int i = 0; i < Count; i++)
             {

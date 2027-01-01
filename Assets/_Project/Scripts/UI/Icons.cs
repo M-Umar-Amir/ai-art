@@ -18,7 +18,7 @@ namespace DallasDash.UI
         static readonly Color Gold = new(1f, 0.78f, 0.16f), GoldDark = new(0.86f, 0.52f, 0.06f), GoldLight = new(1f, 0.93f, 0.55f);
         static readonly Color White = new(1f, 0.98f, 0.94f);
         static readonly Color NeonBlue = new(0.2f, 0.7f, 1f);
-        static readonly Color NeonPink = new(1f, 0.3f, 0.6f);
+        static readonly Color Flame = new(0.94f, 0.22f, 0.12f); // no pink anywhere (client, 25 Nov 2026)
         static readonly Color NeonGreen = new(0.3f, 0.95f, 0.5f);
         static readonly Color Red = new(0.94f, 0.22f, 0.15f);
         static readonly Color Cyan = new(0.45f, 0.82f, 0.94f);
@@ -168,13 +168,27 @@ namespace DallasDash.UI
                 new Layer(p => Box(p - new Vector2(0f, -0.38f), new Vector2(0.86f, 0.12f), 0.06f), Gold),
                 new Layer(p => Circle(p - new Vector2(0f, 0.52f), 0.12f), GoldLight),
             },
+            // 10% coupon: a gold ticket with a punched edge and a percent sign.
+            "ticket" => new[]
+            {
+                new Layer(p => Mathf.Max(Box(p, new Vector2(0.88f, 0.54f), 0.12f), Mathf.Max(-Circle(p - new Vector2(-0.9f, 0f), 0.2f), -Circle(p - new Vector2(0.9f, 0f), 0.2f))), Gold),
+                new Layer(p => Circle(p - new Vector2(-0.28f, 0.2f), 0.15f), Flame),
+                new Layer(p => Circle(p - new Vector2(0.28f, -0.2f), 0.15f), Flame),
+                new Layer(p => Box(new Vector2(p.x * 0.8f - p.y * 0.6f, p.x * 0.6f + p.y * 0.8f), new Vector2(0.06f, 0.42f), 0.05f), Flame),
+            },
+            // The chase meter: a blue police badge with a gold star.
+            "police" => new[]
+            {
+                new Layer(p => Mathf.Max(Circle(p - new Vector2(0f, 0.12f), 0.8f), -p.y - 0.82f), new Color(0.12f, 0.34f, 0.9f)),
+                new Layer(p => Star(p - new Vector2(0f, 0.08f), 0.5f, 0.22f) - 0.03f, Gold),
+            },
             "rocket" => new[]
             {
                 // Speed/boost icon
-                new Layer(p => Triangle(p - new Vector2(0f, 0.3f), 0.5f) - 0.06f, NeonPink),
+                new Layer(p => Triangle(p - new Vector2(0f, 0.3f), 0.5f) - 0.06f, Flame),
                 new Layer(p => Box(p - new Vector2(0f, -0.28f), new Vector2(0.18f, 0.32f), 0.06f), White),
-                new Layer(p => Triangle(p - new Vector2(-0.24f, -0.16f), 0.22f) - 0.04f, NeonPink),
-                new Layer(p => Triangle(p - new Vector2(0.24f, -0.16f), 0.22f) - 0.04f, NeonPink),
+                new Layer(p => Triangle(p - new Vector2(-0.24f, -0.16f), 0.22f) - 0.04f, Flame),
+                new Layer(p => Triangle(p - new Vector2(0.24f, -0.16f), 0.22f) - 0.04f, Flame),
                 new Layer(p => Circle(p - new Vector2(0f, 0.15f), 0.12f), new Color(0.9f, 0.95f, 1f)),
             },
             "map" => new[]
@@ -184,7 +198,7 @@ namespace DallasDash.UI
                 new Layer(p => Box(p - new Vector2(-0.24f, 0.22f), new Vector2(0.4f, 0.06f), 0.04f), new Color(0.4f, 0.5f, 0.7f)),
                 new Layer(p => Box(p - new Vector2(0.2f, -0.1f), new Vector2(0.32f, 0.06f), 0.04f), new Color(0.4f, 0.5f, 0.7f)),
                 new Layer(p => Box(p - new Vector2(-0.18f, -0.35f), new Vector2(0.28f, 0.06f), 0.04f), new Color(0.4f, 0.5f, 0.7f)),
-                new Layer(p => Star(p - new Vector2(0.1f, 0.22f), 0.14f, 0.06f) - 0.02f, NeonPink),
+                new Layer(p => Star(p - new Vector2(0.1f, 0.22f), 0.14f, 0.06f) - 0.02f, Flame),
             },
             "fuel" => new[]
             {

@@ -12,15 +12,15 @@ namespace DallasDash.Core
     {
         public const int Count = 6;
         public const int MaxLevel = 5;
-        public static readonly string[] Names = { "MAGNET PACK", "SPEED CORE", "DOUBLE SCORE", "GRAVITY BOOTS", "SHIELD DRONE", "DASH BATTERY" };
+        public static readonly string[] Names = { "MAGNET", "SPEED BOOST", "DOUBLE SCORE", "JUMP BOOTS", "SHIELD", "BOOST BATTERY" };
         public static readonly string[] Blurbs =
         {
             "Burgers fly to you.",
-            "Faster; hits bounce off.",
-            "Every point x2.",
-            "Longer jumps; ride gravity rails.",
-            "Absorbs one collision.",
-            "Recharges your crew ability.",
+            "Ride faster. Hits bounce off.",
+            "Every point counts twice.",
+            "Longer, higher jumps.",
+            "Takes one crash for you.",
+            "Recharges your boost.",
         };
         /// Icons.Get keys, HUD pill colours and token colours, in PowerUp order.
         public static readonly string[] IconKeys = { "magnet", "bolt", "x2", "boot", "shield", "bolt" };

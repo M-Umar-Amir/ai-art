@@ -45,6 +45,7 @@ namespace DallasDash.Gameplay
             return Pool.Rent(pool, () =>
             {
                 var item = Instantiate(def.prefab);
+                MergeParts(item);
                 if (spin) item.AddComponent<PickupSpin>();
                 if (spin && haloMaterial) Halo(item.transform);
                 return item;
@@ -65,7 +66,7 @@ namespace DallasDash.Gameplay
             float top = SurfaceTraversal.RoofHeight;
 
             var cyan = DashCity.Mat(this, "roofNeonCyan", new Color(0.1f, 0.85f, 1f), 2.2f);
-            var pink = DashCity.Mat(this, "roofNeonPink", new Color(1f, 0.1f, 0.55f), 2.2f);
+            var pink = DashCity.Mat(this, "roofNeonPink", new Color(1f, 0.16f, 0.08f), 2.2f);
             var amber = DashCity.Mat(this, "roofNeonAmber", new Color(1f, 0.55f, 0.1f), 1.8f);
             // Festivals: the rooftop course is under snow too.
             bool snowy = DashRun.District == 2;

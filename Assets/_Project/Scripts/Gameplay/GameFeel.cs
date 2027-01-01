@@ -250,7 +250,7 @@ namespace DallasDash.Gameplay
             main.startLifetime = 0.35f;
             main.startSpeed = -40f;
             main.startSize = 0.05f;
-            main.startColor = new Color(1f, 1f, 1f, 0.55f);
+            main.startColor = new Color(1f, 1f, 1f, 0.22f); // 0.55 read as scratches on the picture
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
             var shape = ps.shape;
             shape.shapeType = ParticleSystemShapeType.Circle;

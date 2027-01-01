@@ -21,7 +21,7 @@ namespace DallasDash.UI
         void LateUpdate()
         {
             if (!face || !button || labels == null) return;
-            if (face.color == UiKit.Green) face.color = new Color(.035f, .25f, .22f);
+            if (face.color == UiKit.Green) face.color = UiKit.Confirm;
             if (previous == face.color && enabledBefore == button.interactable) return;
             previous = face.color; enabledBefore = button.interactable;
             float light = previous.r * .213f + previous.g * .715f + previous.b * .072f;

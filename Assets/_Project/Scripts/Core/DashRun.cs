@@ -16,7 +16,7 @@ namespace DallasDash.Core
     {
         public static DashRun Instance { get; private set; }
         public static readonly string[] CrewNames = { "ACE", "NOVA", "BOLT" };
-        public static readonly string[] AbilityNames = { "SPEED BOOST", "AIR TIME", "SHIELD" };
+        public static readonly string[] AbilityNames = { "BOOST", "AIR TIME", "SHIELD" };
         static int Who => PlayerProfile.Character;
         /// Bolt is a robot on his own two wheels: there is no bike to fall off.
         public static bool RidesOwnWheels => Who == 2;
@@ -171,7 +171,7 @@ namespace DallasDash.Core
             if (!CanAct() || !PoliceActive || ReviveGrace > 0f) return;
             PoliceGap = Mathf.Max(0f, PoliceGap - Mathf.Max(0f, metres));
             if (PoliceGap <= 0f) { End("BUSTED!"); return; }
-            if (!string.IsNullOrEmpty(why) && PoliceGap < 8f) MenuUI.Instance?.Shout(why + "  /  COP CLOSING IN!");
+            if (!string.IsNullOrEmpty(why) && PoliceGap < 8f) MenuUI.Instance?.Shout(why.TrimEnd('!') + "! POLICE CLOSING IN");
         }
 
         bool CanAct() => GameManager.Instance && GameManager.Instance.State == RunState.Running && !GameManager.Instance.Paused && !AwaitingRevive;
@@ -273,7 +273,7 @@ namespace DallasDash.Core
             rider?.ResetRider();
             if (OnFoot) { Remount(); track?.ClearBikeReservation(); track?.RemoveParkedBike(); }
             track?.ClearAhead(gm.Distance, 45f);
-            MenuUI.Instance?.Caption("REVIVED!", "-" + BurgerPrices.Revive(Revives - 1).ToString("N0") + " burgers  /  keep riding", 1.6f);
+            MenuUI.Instance?.Caption("REVIVED!", "-" + BurgerPrices.Revive(Revives - 1).ToString("N0") + " burgers. Keep riding!", 1.6f);
             Haptics.Play(Haptics.Strength.Heavy);
             return true;
         }
@@ -369,7 +369,7 @@ namespace DallasDash.Core
                 float before = PoliceGap;
                 if (OnFoot) PoliceGap -= GainOnFoot * dt;
                 else PoliceGap = Mathf.Min(MaxGap, PoliceGap + LoseOnBike * dt * (Boost > 0f || DashTime > 0f ? 3f : 1f));
-                if (before > 6f && PoliceGap <= 6f) { MenuUI.Instance?.Shout("COP RIGHT BEHIND YOU!"); Haptics.Play(Haptics.Strength.Medium); }
+                if (before > 6f && PoliceGap <= 6f) { MenuUI.Instance?.Shout("POLICE RIGHT BEHIND YOU!"); Haptics.Play(Haptics.Strength.Medium); }
                 if (PoliceGap <= 0f) { PoliceGap = 0f; End("BUSTED!"); return; }
             }
 

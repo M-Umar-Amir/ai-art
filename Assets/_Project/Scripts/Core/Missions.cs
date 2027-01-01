@@ -22,7 +22,7 @@ namespace DallasDash.Core
             public int Reward => BurgerPrices.MissionReward(Level);
             public string Text => stat switch
             {
-                MissionStat.Burgers => $"Collect {target} food items and chips in one run",
+                MissionStat.Burgers => $"Collect {target:N0} burgers in one run",
                 MissionStat.Distance => $"Travel {target:N0} m in one run",
                 MissionStat.Score => $"Score {target:N0} points in one run",
                 MissionStat.NearMisses => $"Pull off {target} near misses",

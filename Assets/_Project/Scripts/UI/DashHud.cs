@@ -49,7 +49,7 @@ namespace DallasDash.UI
             var fuelPill = UiKit.Panel(root.transform, "Coupon", Vector2.zero, new Vector2(230, 72), new Color(.035f, .05f, .1f, .92f));
             fuelPill.raycastTarget = false;
             Pin(fuelPill.rectTransform, new Vector2(1, 1), new Vector2(-30, -36));
-            UiKit.Icon(fuelPill.transform, "star", new Vector2(-78, 2), 44);
+            UiKit.Icon(fuelPill.transform, "ticket", new Vector2(-78, 2), 52);
             fuelText = UiKit.Label(fuelPill.transform, "0%", 30, new Vector2(24, 10), new Vector2(118, 34), Color.white, TextAnchor.MiddleRight);
             var fuelTrack = UiKit.Panel(fuelPill.transform, "Track", new Vector2(24, -18), new Vector2(118, 8), new Color(1, 1, 1, .16f));
             fuelTrack.raycastTarget = false;
@@ -65,41 +65,42 @@ namespace DallasDash.UI
             foodText = UiKit.Label(foodPill.transform, "0", 34, new Vector2(24, 0), new Vector2(130, 52), Color.white, TextAnchor.MiddleRight);
 
             // ---------- Top centre: delivery clock, target and progress
-            var panel = UiKit.Panel(root.transform, "Delivery", new Vector2(0, 700), new Vector2(560, 150), UiKit.Navy);
+            var panel = UiKit.Panel(root.transform, "Delivery", Vector2.zero, new Vector2(480, 96), UiKit.Navy);
             panel.raycastTarget = false;
-            var rim = UiKit.Panel(panel.transform, "Rim", Vector2.zero, new Vector2(566, 156), new Color(.22f, .3f, .45f, .55f));
+            // Hung under the pause button, between the two columns of pills (they start 30 px in and are 230 wide).
+            Pin(panel.rectTransform, new Vector2(.5f, 1), new Vector2(0, -188));
+            var rim = UiKit.Panel(panel.transform, "Rim", Vector2.zero, new Vector2(484, 100), new Color(.22f, .3f, .45f, .55f));
             rim.raycastTarget = false;
             rim.transform.SetAsFirstSibling();
-            var face = UiKit.Panel(panel.transform, "Face", Vector2.zero, new Vector2(560, 150), new Color(.045f, .06f, .12f, 1f));
+            var face = UiKit.Panel(panel.transform, "Face", Vector2.zero, new Vector2(480, 96), new Color(.045f, .06f, .12f, .96f));
             face.sprite = UiKit.Gradient2D;
             face.raycastTarget = false;
 
-            // The chase: a siren icon, how far back the officer is, and a gauge that fills red as he closes in.
-            UiKit.Icon(panel.transform, "shield", new Vector2(-242, 30), 52);
-            deliveryNo = UiKit.Label(panel.transform, "POLICE", 38, new Vector2(-120, 30), new Vector2(200, 54), Color.white, TextAnchor.MiddleLeft);
-            UiKit.Icon(panel.transform, "flag", new Vector2(116, 28), 44);
-            deliveryDistance = UiKit.Label(panel.transform, "0 m", 34, new Vector2(200, 28), new Vector2(112, 54), UiKit.Cream, TextAnchor.MiddleLeft);
+            // The chase: a badge, how far back the officer is, and a gauge that runs green, gold, red as they close in.
+            UiKit.Icon(panel.transform, "police", new Vector2(-194, 0), 64);
+            deliveryNo = UiKit.Label(panel.transform, "POLICE", 34, new Vector2(-34, 14), new Vector2(232, 48), Color.white, TextAnchor.MiddleLeft);
+            deliveryDistance = UiKit.Label(panel.transform, "0 m", 34, new Vector2(156, 14), new Vector2(120, 48), UiKit.Cream, TextAnchor.MiddleRight);
             clock = UiKit.Label(panel.transform, "", 30, new Vector2(6, 28), new Vector2(150, 54), UiKit.Cream, TextAnchor.MiddleLeft);
             clock.gameObject.SetActive(false);
 
-            var track = UiKit.Panel(panel.transform, "Track", new Vector2(0, -48), new Vector2(500, 9), new Color(1, 1, 1, .14f));
+            var track = UiKit.Panel(panel.transform, "Track", new Vector2(33, -24), new Vector2(366, 12), new Color(1, 1, 1, .14f));
             track.raycastTarget = false;
-            deliveryBar = UiKit.Panel(track.transform, "Heat", Vector2.zero, new Vector2(500, 9), UiKit.Red);
+            deliveryBar = UiKit.Panel(track.transform, "Heat", Vector2.zero, new Vector2(366, 12), UiKit.Green);
             deliveryBar.raycastTarget = false;
             deliveryBar.rectTransform.pivot = new Vector2(0, .5f);
-            deliveryBar.rectTransform.anchoredPosition = new Vector2(-250, 0);
+            deliveryBar.rectTransform.anchoredPosition = new Vector2(-183, 0);
 
-            // ---------- Route shortcut chip: right column, under the fuel and food pills
-            routeChip = UiKit.Panel(root.transform, "Route chip", Vector2.zero, new Vector2(450, 52), UiKit.Surface);
+            // ---------- Coupon ahead: a gold chip centred under the police meter
+            routeChip = UiKit.Panel(root.transform, "Route chip", Vector2.zero, new Vector2(480, 64), UiKit.Surface);
             routeChip.sprite = UiKit.Rounded;
             routeChip.raycastTarget = false;
-            Pin(routeChip.rectTransform, new Vector2(1, 1), new Vector2(-30, -196));
-            UiKit.Icon(routeChip.transform, "rocket", new Vector2(-188, 0), 34);
-            routeText = UiKit.Label(routeChip.transform, "", 28, new Vector2(18, 0), new Vector2(380, 46), Color.white);
+            Pin(routeChip.rectTransform, new Vector2(.5f, 1), new Vector2(0, -296));
+            UiKit.Icon(routeChip.transform, "ticket", new Vector2(-200, 0), 50);
+            routeText = UiKit.Label(routeChip.transform, "", 30, new Vector2(28, 0), new Vector2(390, 52), Color.white);
             routeChip.gameObject.SetActive(false);
 
             // ---------- Movement hint: icon + two or three words
-            var hint = UiKit.Panel(root.transform, "Move hint", new Vector2(0, 498), new Vector2(320, 46), new Color(.035f, .05f, .1f, .8f));
+            var hint = UiKit.Panel(root.transform, "Move hint", new Vector2(0, 140), new Vector2(320, 64), new Color(.035f, .05f, .1f, .8f));
             hint.raycastTarget = false;
             movePill = hint.gameObject;
             moveIcon = UiKit.Icon(hint.transform, "arrow", new Vector2(-128, 0), 30);
@@ -114,24 +115,25 @@ namespace DallasDash.UI
 
             // ---------- Bottom right: crew ability with a charge gauge
             // A round boost button at the right thumb (target look, 11 Nov 2026), with a cyan rim and a charge bar.
-            ability = UiKit.Button(root.transform, "", new Vector2(400, -850), new Vector2(200, 200), new Color(.04f, .12f, .2f), () => DashRun.Instance?.TryAbility(), 24);
+            ability = UiKit.Button(root.transform, "", new Vector2(400, -850), new Vector2(200, 200), new Color(.05f, .14f, .24f), () => DashRun.Instance?.TryAbility(), 24);
             var abilityFace = ability.transform.Find("Face");
-            foreach (var part in ability.GetComponentsInChildren<Image>()) if (part.name is "Face" or "Rim") part.sprite = UiKit.Disc;
+            foreach (var part in ability.GetComponentsInChildren<Image>()) if (part.name is "Face" or "Rim") { part.sprite = UiKit.Round; part.type = Image.Type.Simple; }
+            var squareShadow = ability.transform.Find("Shadow"); if (squareShadow) squareShadow.gameObject.SetActive(false);
             var gloss = abilityFace.Find("Gloss"); if (gloss) gloss.gameObject.SetActive(false);
             var ring = UiKit.Panel(ability.transform, "Boost ring", Vector2.zero, new Vector2(212, 212), UiKit.Cyan);
-            ring.sprite = UiKit.Disc; ring.raycastTarget = false; ring.transform.SetSiblingIndex(1);
-            UiKit.Icon(abilityFace, "bolt", new Vector2(0, 42), 58);
-            abilityLabel = UiKit.Label(abilityFace, "", 24, new Vector2(0, -6), new Vector2(170, 34), Color.white);
-            var batteryTrack = UiKit.Panel(abilityFace, "Track", new Vector2(0, -42), new Vector2(110, 10), new Color(1, 1, 1, .16f));
+            ring.sprite = UiKit.Round; ring.type = Image.Type.Simple; ring.raycastTarget = false; ring.transform.SetSiblingIndex(1);
+            UiKit.Icon(abilityFace, "bolt", new Vector2(0, 46), 60);
+            abilityLabel = UiKit.Label(abilityFace, "", 32, new Vector2(0, -10), new Vector2(170, 42), Color.white);
+            var batteryTrack = UiKit.Panel(abilityFace, "Track", new Vector2(0, -44), new Vector2(110, 12), new Color(1, 1, 1, .16f));
             batteryTrack.raycastTarget = false;
-            batteryFill = UiKit.Panel(batteryTrack.transform, "Fill", Vector2.zero, new Vector2(110, 10), UiKit.Green);
+            batteryFill = UiKit.Panel(batteryTrack.transform, "Fill", Vector2.zero, new Vector2(110, 12), UiKit.Green);
             batteryFill.raycastTarget = false;
             batteryFill.rectTransform.pivot = new Vector2(0, .5f);
             batteryFill.rectTransform.anchoredPosition = new Vector2(-55, 0);
-            battery = UiKit.Label(abilityFace, "", 22, new Vector2(0, -70), new Vector2(160, 28), UiKit.Green);
+            battery = UiKit.Label(abilityFace, "", 24, new Vector2(0, -68), new Vector2(160, 32), new Color(.55f, .95f, .65f));
 
             // ---------- Bottom centre: dash
-            dash = UiKit.Button(root.transform, "DASH", new Vector2(0, -882), new Vector2(300, 96), UiKit.Pink, () => DashRun.Instance?.TryDeliveryDash(), 34, "rocket");
+            dash = UiKit.Button(root.transform, "DASH", new Vector2(0, -882), new Vector2(320, 112), UiKit.Pink, () => DashRun.Instance?.TryDeliveryDash(), 44);
             var dashPulse = dash.transform.Find("Face").gameObject.AddComponent<UiPulse>();
             dashPulse.scale = 0.008f; dashPulse.speed = 2f;
 
@@ -171,11 +173,11 @@ namespace DallasDash.UI
             // The chase meter: the officer's distance and how hot the pursuit is.
             {
                 float heat = run.Heat;
-                deliveryNo.text = heat > 0.75f ? "COP CLOSE!" : "POLICE";
-                deliveryNo.color = heat > 0.75f ? UiKit.Red : Color.white;
+                deliveryNo.text = heat > 0.75f ? "POLICE CLOSE!" : "POLICE";
+                deliveryNo.color = heat > 0.75f ? new Color(1f, .5f, .42f) : Color.white;
                 deliveryDistance.text = $"{run.PoliceGap:0} m";
                 deliveryBar.rectTransform.localScale = new Vector3(Mathf.Max(0.02f, heat), 1, 1);
-                deliveryBar.color = heat > 0.75f ? (Mathf.Repeat(Time.unscaledTime * 4f, 1f) < 0.5f ? UiKit.Red : UiKit.Yellow) : heat > 0.45f ? UiKit.Orange : UiKit.Red;
+                deliveryBar.color = heat > 0.75f ? (Mathf.Repeat(Time.unscaledTime * 4f, 1f) < 0.5f ? UiKit.Red : UiKit.Yellow) : heat > 0.45f ? UiKit.Yellow : UiKit.Green;
             }
 
             // 1 while wall running; the wall can be run anywhere, so there is no zone to announce.

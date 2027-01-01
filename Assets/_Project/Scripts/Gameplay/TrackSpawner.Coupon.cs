@@ -125,7 +125,7 @@ namespace DallasDash.Gameplay
             Register(root, TrackKind.Pickup, lane, 1.3f, 0, 0f);
             coupon = live[live.Count - 1];
             coupon.coupon = true;
-            MenuUI.Instance?.Caption("10% COUPON AHEAD!", "100,000 burgers collected  /  ride into it", 2.4f);
+            MenuUI.Instance?.Caption("10% COUPON AHEAD!", "100,000 burgers collected. Ride into it!", 2.4f);
             Haptics.Play(Haptics.Strength.Medium);
         }
 

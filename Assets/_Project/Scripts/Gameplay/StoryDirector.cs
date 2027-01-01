@@ -101,7 +101,7 @@ namespace DallasDash.Gameplay
             if (bag) bag.gameObject.SetActive(false);
 
             // ---- 14 On the Clock: the rider pulls away and the camera settles in behind for the run.
-            MenuUI.Instance.Caption("RAN THE RED!", "A cop is on your tail. Don't get caught.", 2.6f);
+            MenuUI.Instance.Caption("RAN THE RED!", "The police are on your tail. Don't get caught.", 2.6f);
             float z = CurbZ, speed = 4f, x = CurbX;
             for (float t = 0f; t < 2.6f; t += Time.deltaTime)
             {
@@ -121,7 +121,7 @@ namespace DallasDash.Gameplay
             }
 
             // ---- 15 The Route: what wins the chase, called out before the run takes over.
-            MenuUI.Instance.Caption("STAY ON THE BIKE", "Ride clean to pull away. Crash and the cop closes in.", 2.2f);
+            MenuUI.Instance.Caption("STAY ON THE BIKE", "Ride clean to pull away. Crash and the police close in.", 2.2f);
             yield return RideToStart(z, speed);
         }
 
@@ -132,7 +132,7 @@ namespace DallasDash.Gameplay
             follow.cinematic = true;
             look.Apply(PlayerProfile.Character, true);
             trafficLight.Set(TrafficLight.Phase.Green);
-            MenuUI.Instance.Caption("POLICE CHASE", "Don't get caught.", 1.4f);
+            MenuUI.Instance.Caption("POLICE CHASE", "Don't get caught", 1.4f);
             yield return RideToStart(-26f, 15f);
         }
 

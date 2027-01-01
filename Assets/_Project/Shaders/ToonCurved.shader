@@ -220,6 +220,9 @@ Shader "FoodInc/ToonCurved"
                     surface.normalTS = half3(0,0,1);
                     surface.occlusion = 1;
                     surface.emission = _EmissionColor.rgb * lerp(half3(1,1,1),albedo.rgb,_EmissionUsesAlbedo);
+                    // Brand red stays red (1 Jan 2027): backlit, the clipped red channel let the small blue part through
+                    // the grade and KFC red read as pink. Only red-dominant texels lose blue; white is untouched.
+                    surface.emission.b *= 1 - .75 * _EmissionUsesAlbedo * saturate(1 - 2 * albedo.g / max(albedo.r, 1e-3));
                     if (_EmissionMapOn > .5) surface.emission = _EmissionColor.rgb * SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, surfaceUV).rgb;
                     if (_WindowInterior > .5)
                     {

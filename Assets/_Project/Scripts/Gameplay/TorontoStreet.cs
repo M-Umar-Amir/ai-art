@@ -164,9 +164,9 @@ namespace DallasDash.Gameplay
         static void LitterBin(TrackSpawner track, Vector3 at, float side)
         {
             var body = DashCity.Mat(track, "torontoBinGrey", new Color(.28f, .3f, .31f));
-            var cap = DashCity.Mat(track, "torontoBinCap", new Color(.62f, .63f, .64f));
+            var cap = DetailCull.MarkDetail(DashCity.Mat(track, "torontoBinCap", new Color(.62f, .63f, .64f)));
             cap.SetFloat("_Metallic", .6f);
-            var slot = DashCity.Mat(track, "torontoBinSlot", new Color(.03f, .03f, .035f));
+            var slot = DetailCull.MarkDetail(DashCity.Mat(track, "torontoBinSlot", new Color(.03f, .03f, .035f)));
             Box(at + new Vector3(0f, 0.55f, 0f), new Vector3(0.5f, 1.1f, 1.05f), body);
             Box(at + new Vector3(0f, 1.13f, 0f), new Vector3(0.56f, 0.07f, 1.1f), cap);
             for (int i = -1; i <= 1; i++)
@@ -176,7 +176,7 @@ namespace DallasDash.Gameplay
         /// Toronto's post-and-ring bike stand: a short post with a ring in line with the kerb.
         static void PostAndRing(TrackSpawner track, Vector3 at)
         {
-            var steel = DashCity.Mat(track, "postRingSteel", new Color(.66f, .67f, .7f));
+            var steel = DetailCull.MarkDetail(DashCity.Mat(track, "postRingSteel", new Color(.66f, .67f, .7f)));
             steel.SetFloat("_Metallic", .85f); steel.SetFloat("_Smoothness", .7f);
             Cyl(at + new Vector3(0f, 0.45f, 0f), Quaternion.identity, new Vector3(0.06f, 0.45f, 0.06f), steel);
             const int n = 10;
