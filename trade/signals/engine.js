@@ -9,6 +9,8 @@ export const STYLES = {
   scalp: { name: "Scalping", tf: "5m", ms: 3e5 }, intraday: { name: "Intraday", tf: "15m", ms: 9e5 }, day: { name: "Day trade", tf: "1h", ms: 36e5 },
   swing: { name: "Swing", tf: "4h", ms: 144e5 }, position: { name: "Position", tf: "1d", ms: 864e5 },
 };
+// What the page and the phone alerts offer. Not 5m and 15m (2 Jan 2027): in 261,059 test signals the spread cost more there than the signals made.
+export const OFFER = Object.fromEntries(Object.entries(STYLES).filter(([, s]) => s.ms >= 36e5));
 // fam: group shown on screen. rr: target in multiples of the stop. max: longest candle length it makes sense on (ms).
 export const STRATS = {
   zone: { name: "Zone reaction", fam: "Order flow", rr: 2, max: 36e5, zones: true }, bubble: { name: "Big order at a zone", fam: "Order flow", rr: 2, max: 36e5, zones: true },

@@ -1,5 +1,5 @@
 // Phone alerts for every signal (1 Jan 2027). Pure: which candles are due, which signals are new, and the words. Used by api/_lib/sigalert.mjs.
-import { scan, ticket, STYLES, MARKETS } from "./scan.js";
+import { scan, ticket, STYLES, OFFER, MARKETS } from "./scan.js";
 import { level } from "./score.js";
 export const LEVELS = { all: 0, medium: 6, high: 8, off: Infinity };
 export const SINGLE = 8; // at most this many alerts of their own in one check; the others share a list, so none is left out
@@ -7,7 +7,7 @@ const LINES = 10;
 /** The last candle close of this style, in ms. */
 export const lastClose = (style, now) => Math.floor(now / STYLES[style].ms) * STYLES[style].ms;
 /** Styles of this market with a candle that closed since the last check. */
-export const due = (marks, market, now) => Object.keys(STYLES).filter((y) => (marks[`${market}:${y}`] ?? 0) < lastClose(y, now));
+export const due = (marks, market, now) => Object.keys(OFFER).filter((y) => (marks[`${market}:${y}`] ?? 0) < lastClose(y, now));
 /** Signals of finished candles after the mark. Older than one candle: too late to act on, so no alert. */
 export function fresh(market, bars, days, marks, now) {
   return scan(market, bars, days, now).filter((s) => { const m = marks[`${market}:${s.style}`]; return m !== undefined && s.t > m && s.t > now - STYLES[s.style].ms - 6e4; });

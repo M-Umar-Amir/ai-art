@@ -1,6 +1,7 @@
 // Candles for the Signals tab, straight from Binance's public data into this browser. Nothing goes through our own server.
-import { get } from "../flow/feed.js"; import { MARKETS } from "../flow/markets.js"; import { dayProfiles, dayOf, todayBig, minutes, BACK } from "../flow/zones.js"; import { STYLES } from "./engine.js"; import { PICKS } from "./score.js";
-const KEEP = (ms) => (ms < 36e5 ? 1500 : 1000); // the 200-candle average needs a long run-up to match the test
+import { get } from "../flow/feed.js"; import { MARKETS } from "../flow/markets.js"; import { dayProfiles, dayOf, todayBig, minutes, BACK } from "../flow/zones.js"; import { STYLES, OFFER } from "./engine.js"; import { PICKS } from "./score.js";
+const KEEP = (ms) => (ms < 36e5 ? 2 : 1000); // the 200-candle average needs a long run-up to match the test; 5-minute candles only give the latest price
+const LOAD = { scalp: STYLES.scalp, ...OFFER };
 // Requests a minute for this tab. Binance allows 2,400 and the chart may use 1,400, so less when the chart is open as well.
 const cap = () => (document.getElementById("ff")?.src ? 800 : 1200);
 const candle = (x) => ({ openTime: x[0], open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5], delta: 2 * x[9] - x[5] });
@@ -21,10 +22,10 @@ export class Source {
     if (this.busy) return; this.busy = true; const late = (at, ms) => !at || Math.floor((Date.now() - 2000) / ms) > Math.floor((at - 2000) / ms);
     try {
       const fix = async (k) => { const s = this.m[k]; if (!s.dayAt || late(s.dayAt, 3e5)) try { await this.days(k); s.dayError = null; this.changed(k); } catch (e) { s.dayError = e.message; } };
-      const top = this.order[0]; if (top !== ORDER[0] && !this.m[top].dayAt) try { await Promise.all(Object.keys(STYLES).map((y) => this.bars(top, y))); this.changed(top); await fix(top); } catch (e) { this.m[top].error = e.message; }
+      const top = this.order[0]; if (top !== ORDER[0] && !this.m[top].dayAt) try { await Promise.all(Object.keys(LOAD).map((y) => this.bars(top, y))); this.changed(top); await fix(top); } catch (e) { this.m[top].error = e.message; }
       if (!this.m[PICKS[0]].dayAt) await Promise.all(PICKS.map(async (k) => { try { await Promise.all([this.bars(k, "day"), this.bars(k, "scalp")]); await fix(k); } catch (e) { this.m[k].error = e.message; } })); // the picks are on top of the page: first visit loads them first
       for (let i = 0; i < ORDER.length; i += 4) await Promise.all(ORDER.slice(i, i + 4).map(async (k) => {
-        const s = this.m[k]; let moved = false; try { for (const [style, S] of Object.entries(STYLES)) if (late(s.at[style], style === "scalp" ? 6e4 : S.ms)) { await this.bars(k, style); moved = true; } s.error = null; } catch (e) { s.error = e.message; } if (moved) this.changed(k);
+        const s = this.m[k]; let moved = false; try { for (const [style, S] of Object.entries(LOAD)) if (late(s.at[style], style === "scalp" ? 6e4 : S.ms)) { await this.bars(k, style); moved = true; } s.error = null; } catch (e) { s.error = e.message; } if (moved) this.changed(k);
       }));
       for (const k of ORDER) await fix(k);
     } finally { this.busy = false; }

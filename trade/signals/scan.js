@@ -1,5 +1,5 @@
 // Turns candles into the lists on screen. No page and no network code, so it can be tested.
-import { STYLES, STRATS, HOLD, GATE, context, signals, readings, outcome } from "./engine.js";
+import { STYLES, OFFER, STRATS, HOLD, GATE, context, signals, readings, outcome } from "./engine.js";
 import { confidence, back, HIGH, PICKS } from "./score.js";
 import { prepare, simulateZones } from "../flow/zonerule.js";
 import { MARKETS, usOpen } from "../flow/markets.js"; import { closed } from "../flow/zones.js";
@@ -10,10 +10,10 @@ export const NEAR = 0.25; // an entry is still good when price is within a quart
 export const shut = (market, now) => closed(MARKETS[market].symbol, now) || (["Nvidia", "Tesla"].includes(market) && !usOpen(now));
 /** now = can be entered, run = already moving, shut = fresh but the real market is closed, done = finished. */
 function stateOf(market, entry, dist, t, tf, price, now) { const fresh = now - t < tf && Math.abs(price - entry) <= NEAR * dist; return fresh ? (shut(market, now) ? "shut" : "now") : "run"; }
-/** Live signals of one market. bars: { scalp: candles, ... }, days: finished days or null while they load. */
+/** Live signals of one market. bars: { day: candles, ... }, scalp only gives the latest price, days: finished days or null while they load. */
 export function scan(market, bars, days, now) {
   const M = MARKETS[market], out = [], price = (bars.scalp ?? Object.values(bars)[0])?.at(-1)?.close;
-  for (const [style, S] of Object.entries(STYLES)) {
+  for (const [style, S] of Object.entries(OFFER)) {
     const b = bars[style]; if (!b || b.length < 260) continue; const x = context(M.symbol, b, S.ms, now), all = signals(x, { days: days && S.ms <= 36e5 ? days : null, from: x.b[Math.max(0, x.b.length - 70)]?.openTime ?? 0 }), N = x.b.length;
     for (const s of all) {
       if (M.spread / s.dist > GATE || s.i < N - HOLD - 2) continue; const o = outcome(x, s, M.spread, M.night), age = N - 1 - s.i; if (o && N - 1 - o.j > 12) continue;
@@ -40,4 +40,4 @@ export function ticket({ market, d, price, dist, rr }, wallet, risk) {
 export const order = (t) => [`${t.side} ${t.symbol}`, t.lots ? `Lots ${t.lots}` : "", `Entry about ${t.entry}`, `Stop ${t.stop}`, t.target ? `Target ${t.target}` : "No fixed target: follow the stop on this page"].filter(Boolean).join("\n");
 /** Signals that pass the filters, newest first unless sorted by confidence. */
 export const choose = (list, f) => list.filter((s) => (f.style === "all" || s.style === f.style) && (f.fam === "all" || s.fam === f.fam) && (f.group === "all" || MARKETS[s.market].group === f.group) && (f.state === "all" || s.state === f.state) && s.conf >= f.min).sort((a, b) => (f.sort === "conf" ? b.conf - a.conf || b.t - a.t : b.t - a.t || b.conf - a.conf));
-export { HIGH, PICKS, STYLES, STRATS, MARKETS };
+export { HIGH, PICKS, STYLES, OFFER, STRATS, MARKETS };
