@@ -1,10 +1,10 @@
-import { api } from "./store.js"; import { EVIDENCE } from "./evidence.js"; import { ruleRecord, PICKS } from "../signals/score.js"; import { replay, needs, zoneNeeds, settle, value, MARKETS, TF, KINDS, DEFAULTS } from "./bot.js"; import { dayProfiles, dayOf, todayBig, BACK } from "./zones.js";
+import { api } from "./store.js"; import { EVIDENCE } from "./evidence.js"; import { ruleRecord, PICKS } from "../signals/score.js"; import { replay, needs, zoneNeeds, settle, value, MARKETS, TF, KINDS, DEFAULTS } from "./bot.js"; import { dayProfiles, dayOf, todayBig, closed as shut, BACK } from "./zones.js"; import { prepare, entryAt } from "./zonerule.js"; import { prepareBubbles, bubbleEntry } from "./bubblerule.js";
 const $ = (id) => document.getElementById(id), el = (t, s, c) => { const e = document.createElement(t); if (s != null) e.textContent = s; if (c) e.className = c; return e; };
 const money = (n) => (n < 0 ? "−$" : "+$") + Math.abs(n).toFixed(2), day = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const KIND = { control: "Control", defense: "Defense", exhaustion: "Exhaustion", shift: "Shift" };
 // Ready mixes. "Tested pick" is the only one that also held in the month kept aside (December 2026).
 const PRESETS = { "Tested pick": ["Zones rule on gold, silver and US oil: about 7 trades a week in our test, +$3.04 on average for each $10 risked.", { zones: PICKS, bubbles: [], kinds: [] }], "More trades": ["The tested pick plus big bubbles on gold and silver. More trades, but the added part has far fewer test trades behind it.", { zones: PICKS, bubbles: ["Gold", "Silver"], kinds: [] }] };
-let S, draft, who = "All", drawn = "";
+let S, draft, who = "All", many = 20;
 // ---- data: our one small record once, everything else from Binance's public candles in this browser ----
 let rec = null, bars = {}, days = {}, last = {}, busy = false;
 const klines = async (market, interval, startTime, limit) => { const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?${new URLSearchParams({ symbol: MARKETS[market].symbol, interval, startTime, limit })}`).catch(() => null); if (!r?.ok) throw new Error(`Binance prices did not load${r ? ` (${r.status})` : ""}`); return r.json(); };
@@ -60,6 +60,53 @@ const weekOf = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate
 const group = (list, key) => { const m = new Map(); for (const t of list) { const k = key(t); (m.get(k) ?? m.set(k, []).get(k)).push(t); } return m; };
 const line = (name, l) => [name, { n: l.length }, { n: Math.round((100 * l.filter((t) => t.result > 0).length) / l.length) + "%" }, { n: money(l.reduce((s, t) => s + t.result, 0)) }, { n: money(l.reduce((s, t) => s + t.r, 0) / l.length) }];
 
+// ---- the three trade lists ----
+const RULE = { zones: "Zones rule", bubbles: "Bubble at a zone" }, tone = (n) => (n > 0 ? "up" : n < 0 ? "dn" : ""), clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const px = (m, v) => v.toLocaleString("en-US", { minimumFractionDigits: MARKETS[m].dec, maximumFractionDigits: MARKETS[m].dec });
+const put = (p, ...k) => { p.append(...k.filter(Boolean)); return p; }, chip = (d) => el("span", d > 0 ? "▲ Buy" : "▼ Sell", "side"), timesRisk = (r) => `${r < 0 ? "−" : "+"}${Math.abs(r).toFixed(1)}× the risk`;
+const from = (t) => (t.by === "bot" ? [RULE[t.rule] ?? "Label", t.reason].filter((x, i, a) => a.indexOf(x) === i).join(" · ") : "My trade · " + t.reason), left = (ms) => { const m = Math.max(1, Math.ceil(ms / 6e4)); return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
+const title = (t, text) => put(el("div"), put(el("div", null, "nm"), el("span", MARKETS[t.market].name), chip(t.dir)), el("span", text, "sub"));
+const facts = (list) => put(el("dl"), ...list.map(([a, b, c]) => put(el("div"), el("dt", a), el("dd", b, c))));
+function openCard(t, now) {
+  const p = t.by === "bot" ? S.price[t.market] : last[t.market], atStop = value(t, t.stop, now), b = el("button", "Close now", "s"); b.type = "button"; b.onclick = () => act("close", { id: t.id });
+  return put(el("article", null, "card"), put(el("div", null, "top"), title(t, from(t)), put(el("div", null, "res"), el("b", money(t.open), tone(t.open)), el("span", timesRisk(t.open / t.risk), "sub"))),
+    facts([["Entry", px(t.market, t.entry)], ["Price now", p == null ? "Loading" : px(t.market, p)], ["Stop", px(t.market, t.stop)], ["If the stop is hit", money(atStop), tone(atStop)], ...(t.target ? [["Target", px(t.market, t.target)]] : []), ["Size", `${t.lots} lots`], ["Opened", day(t.opened)], ...(t.until ? [["Closes by", day(t.until)]] : [])]), put(el("div", null, "act"), b));
+}
+/** What the bot would open when the running hour closes, if it closes like this. Same rule code as the bot, with the price now as the entry. */
+function soon(now) {
+  const { set } = S, out = [], wait = [], H = TF["1h"], open = S.trades.filter((t) => t.by === "bot" && !t.closed);
+  for (const rule of ["zones", "bubbles"]) for (const m of set[rule] ?? []) {
+    const sym = MARKETS[m].symbol, b = bars[m + "|1h"], c = b?.at(-1), d = days[m]; if (!c || !d || open.some((t) => t.market === m && t.rule === rule)) continue;
+    const end = c.openTime + H; if (shut(sym, now) || shut(sym, end) || now >= end + 6e4) { wait.push({ m, rule, shut: shut(sym, now) }); continue; }
+    const B = [...b.map((x) => ({ ...x })), { openTime: end, closeTime: end + H, open: c.close, high: c.close, low: c.close, close: c.close, volume: 0, delta: 0 }], x = rule === "zones" ? prepare(sym, B, d, end) : prepareBubbles(sym, B, H, d.list, d.big.concat(d.today ?? []), d.upto, end), n = x.at.get(end), s = n && (rule === "zones" ? entryAt(x, n) : bubbleEntry(x, n));
+    if (s) out.push({ market: m, rule, dir: s.dir, text: s.text, price: c.close, stop: c.close - s.dir * s.dist, end }); else wait.push({ m, rule });
+  }
+  return { out, wait };
+}
+function pending(now) {
+  const { set } = S, box = $("pl"), paused = -S.today >= (S.equity - S.today) * set.dayLimit / 100, none = (t) => box.replaceChildren(el("p", t, "note")), count = (n) => { $("pn").textContent = n; $("pn").className = "cnt" + (n ? " live" : ""); }; count(0); $("pt").textContent = "";
+  if (who === "Mine") return none("Your own trades are saved when you enter them, so none of them wait."); if (!set.on) return none("The bot is off. It opens nothing new."); if (paused) return none("Today's loss limit is reached. The bot opens nothing new until tomorrow."); if (S.error) return none("Prices are not updating, so the next trades are not known.");
+  const { out, wait } = soon(now), next = (Math.floor(now / 36e5) + 1) * 36e5; count(out.length); $("pt").textContent = `Next check ${clock(next)}, in ${left(next - now)}`;
+  const names = (rule) => wait.filter((w) => w.rule === rule && !w.shut).map((w) => MARKETS[w.m].name).join(", "), rest = [...new Set(wait.filter((w) => w.shut).map((w) => MARKETS[w.m].name))].join(", ");
+  const watch = [names("zones") && `Zones rule: ${names("zones")}`, names("bubbles") && `Bubble at a zone: ${names("bubbles")}`, set.kinds.length && `Labels on ${set.tf} candles: ${set.markets.map((m) => MARKETS[m].name).join(", ")}`].filter(Boolean);
+  box.replaceChildren(...out.map((s) => put(el("article", null, "card"), put(el("div", null, "top"), title(s, `${RULE[s.rule]} · ${s.text}`), put(el("div", null, "res"), el("b", clock(s.end)), el("span", "opens then", "sub"))), facts([["Price now", px(s.market, s.price)], ["Stop, about", px(s.market, s.stop)]]), el("p", "Only if the hour closes like this. It can still disappear.", "sub"))),
+    ...[watch.length && el("p", `${out.length ? "Also watching" : "Nothing is about to open. Watching"}. ${watch.join(". ")}.`, "note"), rest && el("p", `Market closed now: ${rest}.`, "note")].filter(Boolean));
+}
+function lists() {
+  const now = Date.now(), mine = (t) => who === "All" || (who === "Bot") === (t.by === "bot"), L = S.trades.filter(mine), open = L.filter((t) => !t.closed).sort((a, b) => b.opened - a.opened), done = L.filter((t) => t.closed).sort((a, b) => b.closed - a.closed), sum = (l, k) => l.reduce((s, t) => s + t[k], 0);
+  $("who").replaceChildren(...["All", "Bot", "Mine"].map((n) => { const b = el("button", n); b.type = "button"; b.setAttribute("aria-pressed", String(n === who)); b.onclick = () => { who = n; many = 20; lists(); }; return b; }));
+  $("on").textContent = open.length; $("on").className = "cnt" + (open.length ? " live" : ""); $("os").replaceChildren(...(open.length ? ["Result now ", el("b", money(sum(open, "open")), tone(sum(open, "open")))] : []));
+  $("ol").replaceChildren(...(open.length ? open.map((t) => openCard(t, now)) : [el("p", "No open trades.", "note")]));
+  pending(now);
+  const won = done.filter((t) => t.result > 0).length; $("cn").textContent = done.length; $("cs").replaceChildren(...(done.length ? [`${won} won, ${done.length - won} not · `, el("b", money(sum(done, "result")), tone(sum(done, "result")))] : []));
+  const ul = el("ul", null, "cls"); for (const t of done.slice(0, many)) {
+    const b = t.by === "me" && el("button", "Correct result", "s"); if (b) { b.type = "button"; b.onclick = () => fix(t); }
+    ul.append(put(el("li"), title(t, from(t)), put(el("div"), el("span", t.exit == null ? px(t.market, t.entry) : `${px(t.market, t.entry)} → ${px(t.market, t.exit)}`), el("span", "Entry → exit", "sub")), put(el("div"), el("span", t.why[0].toUpperCase() + t.why.slice(1) + (t.fixed ? ", MT5 result" : "")), el("span", day(t.closed), "sub")), put(el("div", null, "res"), el("b", money(t.result), tone(t.result)), el("span", timesRisk(t.r), "sub")), b));
+  }
+  const more = done.length > many && el("button", `Show ${Math.min(20, done.length - many)} more`); if (more) { more.type = "button"; more.onclick = () => { many += 20; lists(); }; }
+  $("cl").replaceChildren(...(done.length ? [ul, more].filter(Boolean) : [el("p", "No closed trades yet.", "note")]));
+}
+
 function draw() {
   const { set } = S, bot = S.trades.filter((t) => t.by === "bot"), open = bot.filter((t) => !t.closed), wk = weekOf(Date.now());
   const stale = !!S.error;
@@ -73,13 +120,7 @@ function draw() {
   ns("line", { x1: 0, x2: W, y1: y(set.wallet), y2: y(set.wallet), stroke: "#474D57" }); ns("polyline", { points: pts.map((v, i) => `${x(i)},${y(v)}`).join(" "), fill: "none", stroke: "#A78BFA", "stroke-width": 2, "stroke-linejoin": "round" }); ns("circle", { cx: x(pts.length - 1), cy: y(pts.at(-1)), r: 4, fill: "#A78BFA" });
   $("eqd").textContent = done.length ? `${done.length} closed. Lowest $${lo.toFixed(2)}, highest $${hi.toFixed(2)}, start $${set.wallet}.` : "Starts with the first closed trade.";
 
-  $("who").replaceChildren(...["All", "Bot", "Mine"].map((n) => { const b = el("button", n); b.type = "button"; b.setAttribute("aria-pressed", String(n === who)); b.onclick = () => { who = n; drawn = ""; draw(); }; return b; }));
-  const mine = (t) => who === "All" || (who === "Bot") === (t.by === "bot"), list = S.trades.filter(mine).sort((a, b) => !!a.closed - !!b.closed || b.opened - a.opened);
-  $("empty").hidden = list.length > 0; $("tb").hidden = !list.length;
-  $("tb").replaceChildren(row(["Opened", "By", "Trade", "Entry", "Stop", "Reason", { n: "Result" }, "How it ended", ""], "th"), ...list.slice(0, 100).map((t) => {
-    const b = el("button", t.closed ? "Correct result" : "Close now", "s"); b.onclick = () => (t.closed ? fix(t) : act("close", { id: t.id }));
-    return row([day(t.opened), t.by === "bot" ? "Bot" : "Me", `${t.dir > 0 ? "▲ Buy" : "▼ Sell"} ${t.lots} ${t.market}`, t.entry.toFixed(MARKETS[t.market].dec), t.stop.toFixed(MARKETS[t.market].dec), t.reason, { n: money(t.closed ? t.result : t.open) }, t.closed ? t.why + (t.fixed ? ", MT5 result" : "") : "Open now", t.closed && t.by === "bot" ? "" : b]);
-  }));
+  lists();
 
   const own = S.trades.filter((t) => t.by === "me" && t.closed), src = own.length ? own : done, head = (a) => row([a, { n: "Trades" }, { n: "Won" }, { n: "Result" }, { n: "Average per $1 risked" }], "th");
   const weeks = [...group(src, (t) => weekOf(t.closed))].sort((a, b) => b[0] - a[0]).slice(0, 8);

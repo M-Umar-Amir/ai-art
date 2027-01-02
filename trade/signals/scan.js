@@ -38,6 +38,6 @@ export function ticket({ market, d, price, dist, rr }, wallet, risk) {
   return { symbol: mt5(market), side: d > 0 ? "Buy" : "Sell", entry: n(price), stop: n(price - d * dist), target: rr ? n(price + d * dist * rr) : null, away: n(dist), goal: rr ? n(dist * rr) : null, dec, ...p };
 }
 export const order = (t) => [`${t.side} ${t.symbol}`, t.lots ? `Lots ${t.lots}` : "", `Entry about ${t.entry}`, `Stop ${t.stop}`, t.target ? `Target ${t.target}` : "No fixed target: follow the stop on this page"].filter(Boolean).join("\n");
-/** Signals that pass the filters, best first. */
-export const choose = (list, f) => list.filter((s) => (f.style === "all" || s.style === f.style) && (f.fam === "all" || s.fam === f.fam) && (f.group === "all" || MARKETS[s.market].group === f.group) && (f.state === "all" || s.state === f.state) && s.conf >= f.min).sort((a, b) => b.conf - a.conf || b.t - a.t);
+/** Signals that pass the filters, newest first unless sorted by confidence. */
+export const choose = (list, f) => list.filter((s) => (f.style === "all" || s.style === f.style) && (f.fam === "all" || s.fam === f.fam) && (f.group === "all" || MARKETS[s.market].group === f.group) && (f.state === "all" || s.state === f.state) && s.conf >= f.min).sort((a, b) => (f.sort === "conf" ? b.conf - a.conf || b.t - a.t : b.t - a.t || b.conf - a.conf));
 export { HIGH, PICKS, STYLES, STRATS, MARKETS };
